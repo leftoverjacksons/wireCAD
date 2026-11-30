@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
-import { BlurredEnvMapGenerator, DenoiseMaterial, WebGLPathTracer } from 'three-gpu-pathtracer';
-import { CubeToEquirectGenerator } from 'three-gpu-pathtracer/src/utils/CubeToEquirectGenerator.js';
+import { DenoiseMaterial, WebGLPathTracer } from 'three-gpu-pathtracer';
+import { tracedStudio } from './traced-studio.js';
 
 /**
  * Frames the view must be still before tracing starts. A drag that pauses for a
@@ -67,21 +67,23 @@ export class PathTracing {
    * without blurring across a face's edge.
    */
   private readonly composite: DenoiseMaterial;
-  private readonly cubeEnvironment: THREE.CubeTexture;
+  private readonly studio: THREE.Texture;
   private bodiesKey = '';
   private sceneStale = true;
   private cameraStale = true;
   private stillFrames = 0;
   /** Whether the last frame laid a traced image over the bodies. */
   private showing = false;
+  /** Set once the tracer has failed, so it is not rebuilt every frame. */
+  private broken = false;
 
   constructor(
     private readonly renderer: THREE.WebGLRenderer,
     private readonly camera: THREE.OrthographicCamera,
     /** The same lights the rasteriser has, bar the hemisphere, which tracing has no model of. */
     lights: readonly THREE.DirectionalLight[],
-    /** The rasteriser's studio, as a cube: the tracer wants one it can turn into an equirect. */
-    environment: THREE.CubeTexture,
+    /** The rasteriser's studio, as the PMREM it lights the bodies with. */
+    studio: THREE.Texture,
     environmentIntensity: number,
   ) {
     for (const light of lights) {
@@ -90,7 +92,7 @@ export class PathTracing {
       copy.target.position.copy(light.target.position);
       this.scene.add(copy, copy.target);
     }
-    this.cubeEnvironment = environment;
+    this.studio = studio;
     this.scene.environmentIntensity = environmentIntensity * TRACED_EXPOSURE;
     this.scene.background = null;
 
@@ -129,20 +131,30 @@ export class PathTracing {
 
     this.stillFrames += 1;
     this.showing = false;
-    if (bodies.length === 0 || this.stillFrames <= SETTLE_FRAMES) return;
+    if (this.broken || bodies.length === 0 || this.stillFrames <= SETTLE_FRAMES) return;
 
-    const tracer = this.ensureTracer();
-    if (this.sceneStale) {
-      this.rebuild(bodies);
-      tracer.setScene(this.scene, this.camera);
-      this.sceneStale = false;
-      this.cameraStale = false;
-    } else if (this.cameraStale) {
-      tracer.updateCamera();
-      this.cameraStale = false;
+    let tracer: WebGLPathTracer;
+    try {
+      tracer = this.ensureTracer();
+      if (this.sceneStale) {
+        this.rebuild(bodies);
+        tracer.setScene(this.scene, this.camera);
+        this.sceneStale = false;
+        this.cameraStale = false;
+      } else if (this.cameraStale) {
+        tracer.updateCamera();
+        this.cameraStale = false;
+      }
+      if (tracer.samples < MAX_SAMPLES) tracer.renderSample();
+    } catch (error) {
+      // Once, not every frame: a tracer that cannot be built here will not be
+      // built on the next try either, and each try allocates a new one. With
+      // three 0.187 that ran the page out of memory in under a minute.
+      console.error('path tracing failed; the rasterised view carries on', error);
+      this.broken = true;
+      this.renderer.setRenderTarget(null);
+      return;
     }
-
-    if (tracer.samples < MAX_SAMPLES) tracer.renderSample();
 
     const opacity = Math.min(tracer.samples / OPAQUE_AT, 1);
     if (opacity <= 0) return;
@@ -161,11 +173,7 @@ export class PathTracing {
 
   private ensureTracer(): WebGLPathTracer {
     if (this.tracer !== null) return this.tracer;
-    const equirect = new CubeToEquirectGenerator(this.renderer).generate(this.cubeEnvironment);
-    const blurrer = new BlurredEnvMapGenerator(this.renderer);
-    this.scene.environment = blurrer.generate(equirect, ENVIRONMENT_BLUR);
-    blurrer.dispose();
-    equirect.dispose();
+    this.scene.environment = tracedStudio(this.renderer, this.studio, ENVIRONMENT_BLUR);
 
     const tracer = new WebGLPathTracer(this.renderer);
     // Composited here instead, so that it goes under the overlays and not over
