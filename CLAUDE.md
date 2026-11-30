@@ -75,6 +75,14 @@ architecture is in `README.md`.
 - **Path tracing is off where WebGL is emulated**, which is everywhere the
   suites run, so only `verify:trace` exercises it. Its shader takes a minute
   or more to compile in SwiftShader and blocks the page while it does.
+- **WebGPU does not work here.** Chromium offers an adapter with
+  `--enable-unsafe-webgpu`, then drops the instance: nothing it draws can be
+  seen or read back, and the GPU process takes the WebGL context down with
+  it. The opt-in `?tracer=webgpu` tracer is therefore unverified; only its
+  fallbacks are tested. A report from someone with a GPU outranks the suite.
+- **three-gpu-pathtracer's WebGL helpers predate three 0.187's PMREM** and
+  throw on the missing `cube_uv_reflection_fragment` chunk. The traced
+  studio is made by `src/traced-studio.ts` instead; do not reach for them.
 - **Pixels are converted at draw time.** Arrowheads, relation marks and an
   unplaced dimension's standoff are given in pixels and turned into millimetres
   using what a pixel is currently worth. Anything that changes that — a zoom —

@@ -2,12 +2,16 @@ import * as THREE from 'three';
 import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 import { DenoiseMaterial, WebGLPathTracer } from 'three-gpu-pathtracer';
 import { tracedStudio } from './traced-studio.js';
+import type { Tracer } from './tracing-common.js';
+import {
+  ENVIRONMENT_BLUR,
+  SETTLE_FRAMES,
+  TRACED_EXPOSURE,
+  bodiesSignature,
+  replaceStandIns,
+  tracedLights,
+} from './tracing-common.js';
 
-/**
- * Frames the view must be still before tracing starts. A drag that pauses for a
- * frame or two should not pay for building the scene's BVH.
- */
-const SETTLE_FRAMES = 4;
 /**
  * Samples per pixel at which tracing stops. The image has stopped visibly
  * changing well before this, and a view left alone should not keep the GPU busy
@@ -20,22 +24,6 @@ const MAX_SAMPLES = 128;
  * them is the better picture until they are not.
  */
 const OPAQUE_AT = 10;
-/**
- * How much the studio is blurred before it is traced. Its light panels are
- * small and bright, which is what a path tracer converges on slowest: a ray
- * that finds one is far brighter than its neighbours that miss. Blurred, every
- * ray finds some of the light, and the faces lit mainly by the studio lose most
- * of their speckle. The bodies are rough enough that the reflections lose
- * nothing that could be seen.
- */
-const ENVIRONMENT_BLUR = 0.3;
-/**
- * The traced scene's lights and studio, relative to the rasteriser's. Tracing
- * adds the light that bounces between faces, which the rasteriser has no model
- * of, and at the same strengths the tops of the bodies ran into the tone
- * mapper's shoulder and went pale. Measured against the rasterised frame.
- */
-const TRACED_EXPOSURE = 0.75;
 /**
  * How different two neighbouring pixels may be, in linear light, and still be
  * smoothed together. The noise left at the sample limit is larger than the
@@ -56,7 +44,7 @@ const DENOISE_THRESHOLD = 0.3;
  * Each frame traces one tile of a sample, not a whole one, so a frame costs a
  * fraction of a sample and the interface stays responsive while it converges.
  */
-export class PathTracing {
+export class PathTracing implements Tracer {
   private tracer: WebGLPathTracer | null = null;
   /** What is traced: stand-ins for the bodies, sharing their geometry and materials. */
   private readonly scene = new THREE.Scene();
@@ -86,12 +74,7 @@ export class PathTracing {
     studio: THREE.Texture,
     environmentIntensity: number,
   ) {
-    for (const light of lights) {
-      const copy = light.clone();
-      copy.intensity = light.intensity * TRACED_EXPOSURE;
-      copy.target.position.copy(light.target.position);
-      this.scene.add(copy, copy.target);
-    }
+    this.scene.add(...tracedLights(lights));
     this.studio = studio;
     this.scene.environmentIntensity = environmentIntensity * TRACED_EXPOSURE;
     this.scene.background = null;
@@ -104,6 +87,10 @@ export class PathTracing {
       depthWrite: false,
     });
     this.quad = new FullScreenQuad(this.composite);
+  }
+
+  get failed(): boolean {
+    return this.broken;
   }
 
   /** Samples per pixel in the traced image on screen, or zero when none is. */
@@ -122,7 +109,7 @@ export class PathTracing {
    * and lays what has been traced so far over the canvas.
    */
   draw(bodies: readonly THREE.Mesh[]): void {
-    const key = signature(bodies);
+    const key = bodiesSignature(bodies);
     if (key !== this.bodiesKey) {
       this.bodiesKey = key;
       this.sceneStale = true;
@@ -137,7 +124,7 @@ export class PathTracing {
     try {
       tracer = this.ensureTracer();
       if (this.sceneStale) {
-        this.rebuild(bodies);
+        replaceStandIns(this.scene, bodies);
         tracer.setScene(this.scene, this.camera);
         this.sceneStale = false;
         this.cameraStale = false;
@@ -191,32 +178,4 @@ export class PathTracing {
     this.tracer = tracer;
     return tracer;
   }
-
-  private rebuild(bodies: readonly THREE.Mesh[]): void {
-    for (const child of [...this.scene.children]) {
-      if (child instanceof THREE.Mesh) this.scene.remove(child);
-    }
-    for (const body of bodies) {
-      // Shared, not copied: the geometry's groups say which face takes which
-      // material, and a highlighted face is a group like any other.
-      const stand = new THREE.Mesh(body.geometry, body.material);
-      stand.matrixAutoUpdate = false;
-      stand.matrix.copy(body.matrixWorld);
-      this.scene.add(stand);
-    }
-  }
-}
-
-/**
- * What decides whether the traced scene is out of date: each body's geometry,
- * its materials, and which faces take which of them.
- */
-function signature(bodies: readonly THREE.Mesh[]): string {
-  return bodies
-    .map((mesh) => {
-      const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-      const groups = mesh.geometry.groups.map((g) => `${g.start}/${g.count}/${g.materialIndex ?? 0}`);
-      return `${mesh.geometry.id}:${materials.map((m) => m.uuid).join(',')}:${groups.join(',')}`;
-    })
-    .join('|');
 }
