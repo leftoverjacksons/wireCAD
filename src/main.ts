@@ -675,6 +675,49 @@ function setEdgesShown(shown: boolean): void {
   setEdgesShown(stored !== 'off');
 }
 
+// ------------------------------------------------------------- path tracing
+
+const TRACE_KEY = 'wirecad.trace';
+
+const traceButton = actionButton(
+  '',
+  'Path-trace the model while the view is still',
+  () => {
+    const enabled = !viewport.pathTracingEnabled();
+    showPathTracing(enabled);
+    try {
+      localStorage.setItem(TRACE_KEY, enabled ? 'on' : 'off');
+    } catch {
+      // A browser that keeps nothing still has the toggle; it just forgets it.
+    }
+  },
+  'trace',
+);
+traceButton.setAttribute('aria-label', 'Path tracing');
+traceButton.classList.add('tool-button-glyph');
+toolbar.appendAction(traceButton);
+
+// Only a click is remembered. The default is worked out afresh each time, so
+// the same browser on a machine with a real GPU is not held to a choice made
+// for it on one without.
+function showPathTracing(enabled: boolean): void {
+  viewport.setPathTracing(enabled);
+  traceButton.classList.toggle('is-on', enabled);
+  traceButton.setAttribute('aria-pressed', String(enabled));
+}
+
+{
+  let stored: string | null = null;
+  try {
+    stored = localStorage.getItem(TRACE_KEY);
+  } catch {
+    stored = null;
+  }
+  // On unless asked otherwise, except where the GPU is emulated: there a
+  // sample takes seconds and the page would stall every time the view rests.
+  showPathTracing(stored === null ? !viewport.softwareRendering() : stored === 'on');
+}
+
 // ------------------------------------------------------------ six-axis input
 
 const spaceMouse = new SpaceMouse();

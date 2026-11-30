@@ -15,9 +15,9 @@ architecture is in `README.md`.
   CHROMIUM_PATH=/opt/pw-browsers/chromium npm run verify:browser
   ```
 
-  There are twenty-one, one `verify:<name>` script each: `browser shell edges
+  There are twenty-two, one `verify:<name>` script each: `browser shell edges
   profile extrude links constraints preview ghost drag glyphs datums menu move
-  edit rollback viewport-menu references operation offset spacemouse`. They take several minutes together
+  edit rollback viewport-menu references operation offset spacemouse trace`. They take several minutes together
   and they are the only thing that actually tests geometry, because the kernel
   is WebAssembly and does not run in the unit suite.
 - Anything about the interface is claimed only after looking at a screenshot.
@@ -69,7 +69,12 @@ architecture is in `README.md`.
   should look like part of the model has to be classed as a body in
   `Viewport.draw`, or it gets neither. Occlusion is reused while the camera
   and bodies are still; anything else that changes what it would show must
-  call `invalidate()`.
+  call `invalidate()`. Path tracing (`src/path-tracing.ts`), when on, goes
+  between the two: over the rasterised bodies, which still supply the depth,
+  and under the overlays.
+- **Path tracing is off where WebGL is emulated**, which is everywhere the
+  suites run, so only `verify:trace` exercises it. Its shader takes a minute
+  or more to compile in SwiftShader and blocks the page while it does.
 - **Pixels are converted at draw time.** Arrowheads, relation marks and an
   unplaced dimension's standoff are given in pixels and turned into millimetres
   using what a pixel is currently worth. Anything that changes that — a zoom —

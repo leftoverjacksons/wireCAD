@@ -43,6 +43,17 @@ is ready, typically around two seconds.
   off and on, for looking at the shape rather than the topology. The choice is
   remembered. Edges come back by themselves while a fillet or chamfer is
   picking them, and a ghost's or a picked edge always shows.
+- **Path tracing** — the button with the ray on it traces the bodies, rather
+  than shading them, whenever the view has been still for a moment: real
+  shadows, light bounced from one face onto the next, and occlusion that is
+  not an estimate. It fades in over the rasterised picture as its samples
+  accumulate, is smoothed by an edge-preserving filter, and stops at 128
+  samples a pixel so a view left alone does not keep the GPU busy. Any
+  movement drops back to the rasteriser at once. Edges, sketches and every
+  other overlay are drawn over the traced image as they are over the
+  rasterised one. It is on by default except where WebGL is emulated on the
+  CPU, where a sample takes most of a second; the tracer is only downloaded
+  the first time it is turned on.
 - **A SpaceMouse** — the puck-shaped button at the end of the toolbar
   connects a 3Dconnexion SpaceMouse through WebHID, so it works in Chrome and
   Edge with no driver; the browser asks once which device, and remembers. The
@@ -459,6 +470,7 @@ recomputed, blue for served from cache, red for failed.
 | `npm run verify:references` | Checks a sketch on a face can be dimensioned to the body's edges, and follows the body when it changes |
 | `npm run verify:operation` | Checks an extrude defaults to cutting what it runs into and joining what it stands on, and that a choice made by hand stays |
 | `npm run verify:offset` | Checks an offset plane is drawn while it is set up, from a datum or a face, and that its arrow drags the distance |
+| `npm run verify:trace` | Turns path tracing on and checks a still view gathers samples, the traced image replaces the bodies' pixels and nothing else, moving drops it at once, and turning it off restores the rasterised bodies exactly. Slow: the tracer's shader takes a minute or more to compile in SwiftShader |
 | `npm run verify:spacemouse` | Feeds a SpaceMouse's reports to the app and checks the view pans, zooms, turns and stops the way the cap is pushed, and holds still while sketching |
 | `npm run verify:rollback` | Checks the view rolls back to a node, outlines what is built on it, and builds new features in at that point |
 
