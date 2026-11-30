@@ -3,6 +3,8 @@
  * by its button, that a still view gathers samples and the traced image takes
  * the bodies' pixels and no others, that moving the view drops back to the
  * rasterised bodies at once, and that turning it off puts them back exactly.
+ * Then that asking for the WebGPU tracer where there is no WebGPU still
+ * traces, through the WebGL one.
  *
  * Slow: compiling the tracer's shader takes a minute or more in SwiftShader,
  * and each sample most of a second.
@@ -110,6 +112,15 @@ check('off by default where the GPU is emulated', initially.software && !initial
 
 const raster = await colours();
 
+// The startup reporter is for startup. Something going wrong later, such as a
+// WebGPU device lost while tracing, is not a failure to start.
+await page.evaluate(() => { void Promise.reject(new Error('a late failure, on purpose')); });
+await page.waitForTimeout(500);
+const panel = await page.locator('.startup-error').count();
+check('an error after startup does not say the app did not start', panel === 0, `${panel} panels`);
+const late = pageErrors.findIndex((error) => error.includes('a late failure, on purpose'));
+if (late >= 0) pageErrors.splice(late, 1);
+
 await button.click();
 const stored = await page.evaluate(() => localStorage.getItem('wirecad.trace'));
 check('the button turns it on, and the choice is kept',
@@ -149,6 +160,47 @@ await page.reload({ waitUntil: 'domcontentloaded' });
 await page.locator('#kernel-status').filter({ hasText: 'kernel ready' }).waitFor({ timeout: 180_000 });
 check('after a reload it is still on, because it was turned on',
   (await page.getByRole('button', { name: 'Path tracing' }).getAttribute('aria-pressed')) === 'true');
+
+// What was rendered into a target does not survive a lost context, and the
+// bodies' studio and occlusion both are. Tracing is on here, and stays off
+// after the restore until a reload, so the bodies come back rasterised.
+await page.waitForTimeout(2000);
+await page.evaluate(() => {
+  window.__lose = window.wirecad.viewport.canvas.getContext('webgl2').getExtension('WEBGL_lose_context');
+  window.__lose.loseContext();
+});
+await page.waitForTimeout(1000);
+await page.evaluate(() => window.__lose.restoreContext());
+await page.waitForTimeout(3000);
+const restored = await colours();
+check('a lost GL context comes back shaded as it was',
+  difference(restored.body, raster.body) <= 3, `${raster.body} → ${restored.body}`);
+await page.waitForTimeout(3000);
+check('and tracing waits for a reload rather than resuming', (await samples()) === 0,
+  `${await samples()} samples`);
+
+// A browser with no WebGPU adapter, which is what this Chromium is without
+// --enable-unsafe-webgpu. The WebGPU tracer cannot start, and must say so and
+// hand over rather than leave the view untraced.
+const gpuPage = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+const gpuConsole = [];
+gpuPage.on('console', (message) => gpuConsole.push(message.text()));
+gpuPage.on('pageerror', (error) => pageErrors.push(String(error)));
+const withFlag = new URL(url);
+withFlag.searchParams.set('tracer', 'webgpu');
+await gpuPage.goto(withFlag.href, { waitUntil: 'domcontentloaded' });
+await gpuPage.locator('#kernel-status').filter({ hasText: 'kernel ready' }).waitFor({ timeout: 180_000 });
+await gpuPage.waitForTimeout(2000);
+const gpuButton = gpuPage.getByRole('button', { name: 'Path tracing' });
+if ((await gpuButton.getAttribute('aria-pressed')) !== 'true') await gpuButton.click();
+let handedOver = 0;
+for (let waited = 0; waited < 300 && handedOver < 1; waited += 1) {
+  await gpuPage.waitForTimeout(1000);
+  handedOver = await gpuPage.evaluate(() => window.wirecad.viewport.pathTracingSamples());
+}
+const said = gpuConsole.find((text) => text.includes('WebGPU path tracer unavailable')) ?? null;
+check('asked for WebGPU where there is none, it says so', said !== null, said ?? gpuConsole.slice(-3).join(' | '));
+check('and traces with WebGL instead', handedOver >= 1, `${handedOver} samples`);
 
 check('nothing threw on the page', pageErrors.length === 0, pageErrors.join(' | '));
 

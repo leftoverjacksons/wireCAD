@@ -53,7 +53,15 @@ is ready, typically around two seconds.
   other overlay are drawn over the traced image as they are over the
   rasterised one. It is on by default except where WebGL is emulated on the
   CPU, where a sample takes most of a second; the tracer is only downloaded
-  the first time it is turned on.
+  the first time it is turned on. After the GPU loses its context, the
+  shading comes back as it was but tracing stays off until a reload.
+- **Path tracing on WebGPU (experimental)** — open the page with
+  `?tracer=webgpu` to trace with three-gpu-pathtracer's WebGPU tracer instead:
+  compute shaders, low-discrepancy sampling, and Intel Open Image Denoise run
+  on the result once 64 samples are in (`public/weights`). Not yet seen
+  working on a real GPU, since nowhere the suites run has a working WebGPU.
+  The browser console says which tracer is in use; where WebGPU is missing or
+  its device is lost, it says why and the WebGL tracer takes over.
 - **A SpaceMouse** — the puck-shaped button at the end of the toolbar
   connects a 3Dconnexion SpaceMouse through WebHID, so it works in Chrome and
   Edge with no driver; the browser asks once which device, and remembers. The

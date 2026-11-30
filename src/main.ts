@@ -1615,3 +1615,7 @@ if (import.meta.env.DEV) {
     },
   });
 }
+
+// Tells the startup error reporter in index.html that the app is up, so that
+// anything thrown from here on is not reported as a failure to start.
+Object.assign(window, { __wirecadStarted: true });

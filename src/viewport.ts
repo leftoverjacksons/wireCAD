@@ -7,7 +7,7 @@ import { STILL, isStill, smoothMotion } from './input/spacemouse.js';
 import type { EdgeInfo, FaceInfo } from './geometry/kernel.js';
 import { planeYAxis } from './geometry/plane.js';
 import { Occlusion } from './occlusion.js';
-import type { PathTracing } from './path-tracing.js';
+import type { Tracer } from './tracing-common.js';
 import type { MeshKind, MeshPayload } from './worker/protocol.js';
 
 /**
@@ -140,10 +140,19 @@ export class Viewport {
   /** Whether a body's B-rep edges are drawn over it when nothing asks for them. */
   private showEdges = true;
   /** Made the first time tracing is asked for, since most of its cost is up front. */
-  private pathTracing: PathTracing | null = null;
+  private pathTracing: Tracer | null = null;
+  /**
+   * Whether to try the WebGPU tracer first. Opt-in, with `?tracer=webgpu`: it
+   * has not been seen working on a real GPU yet, and the WebGL one has.
+   */
+  private webGpuTracing =
+    typeof location !== 'undefined' &&
+    new URLSearchParams(location.search).get('tracer') === 'webgpu';
   /** Set while the tracer's module is being fetched, so it is asked for once. */
   private pathTracingLoading = false;
   private tracingWanted = false;
+  /** Set after a lost GPU context; see the restore handler in the constructor. */
+  private tracingSuspended = false;
   /** The lights tracing copies; the hemisphere is the rasteriser's alone. */
   private readonly directionalLights: THREE.DirectionalLight[] = [];
   private dimmed = false;
@@ -457,15 +466,8 @@ export class Viewport {
     this.renderer.toneMapping = THREE.NeutralToneMapping;
     container.append(this.renderer.domElement);
 
-    // A soft studio, reflected rather than lit from: it is what gives a face
-    // facing away from every light some shape instead of a flat fill colour,
-    // and it costs nothing per frame once it is filtered.
-    const environment = new THREE.PMREMGenerator(this.renderer);
-    const room = new RoomEnvironment();
-    this.scene.environment = environment.fromScene(room, 0.04).texture;
+    this.scene.environment = this.makeStudio();
     this.scene.environmentIntensity = 0.55;
-    room.dispose();
-    environment.dispose();
 
     this.occlusion = new Occlusion(this.scene, this.camera);
 
@@ -494,6 +496,24 @@ export class Viewport {
 
     this.buildDatums();
     this.installPicking();
+
+    // three re-uploads textures and geometry after a lost context comes back,
+    // but whatever was rendered into a target is gone: the studio the bodies
+    // are lit by, the occlusion laid over them, the tracer's accumulated
+    // image. Without this the bodies came back black. A GPU process that
+    // crashes takes every context with it, which a lost WebGPU device can.
+    this.renderer.domElement.addEventListener('webglcontextrestored', () => {
+      this.scene.environment = this.makeStudio();
+      this.occlusion.invalidate();
+      // Tracing stays off until the page is reloaded. A tracer rebuilt on the
+      // restored context drew the bodies with a cross of artefacts along the
+      // triangles, where the rasterised view came back exactly as it was.
+      if (this.pathTracing !== null || this.pathTracingLoading) {
+        console.warn('path tracing is off until the page is reloaded, after a lost GPU context');
+      }
+      this.pathTracing = null;
+      this.tracingSuspended = true;
+    });
 
     new ResizeObserver(() => this.resize()).observe(container);
     this.resize();
@@ -572,7 +592,19 @@ export class Viewport {
     if (bodies.length > 0) this.occlusion.apply(renderer, OCCLUSION_STRENGTH);
     // Over the occluded raster, which it replaces once enough samples are in,
     // and under the overlays, which it must not touch.
-    if (this.tracingWanted) this.ensurePathTracing()?.draw(bodies);
+    if (this.tracingWanted && !this.tracingSuspended) {
+      const tracer = this.ensurePathTracing();
+      tracer?.draw(bodies);
+      // The WebGPU tracer can fail after it has started, when its device is
+      // lost. The WebGL one takes over from the next frame; a WebGL tracer
+      // that fails stays failed, and the raster carries on.
+      if (tracer !== null && tracer.failed && this.webGpuTracing) {
+        tracer.dispose();
+        this.pathTracing = null;
+        this.pathTracingLoading = false;
+        this.webGpuTracing = false;
+      }
+    }
 
     renderer.toneMapping = THREE.NoToneMapping;
     this.camera.layers.set(0);
@@ -619,25 +651,48 @@ export class Viewport {
    * it is wanted rather than with the page: it is a fifth of the bundle, and
    * someone who never turns tracing on never needs it.
    */
-  private ensurePathTracing(): PathTracing | null {
+  private ensurePathTracing(): Tracer | null {
     if (this.pathTracing !== null || this.pathTracingLoading) return this.pathTracing;
     this.pathTracingLoading = true;
-    void import('./path-tracing.js').then(({ PathTracing }) => {
-      const studio = this.scene.environment;
-      if (studio === null) throw new Error('the viewport has no studio to trace with');
-      this.pathTracing = new PathTracing(
-        this.renderer,
-        this.camera,
-        this.directionalLights,
-        studio,
-        this.scene.environmentIntensity,
-      );
-    }).catch((error: unknown) => {
-      // Left marked as loading, so a module that failed once is not fetched
-      // again every frame; the rasterised view carries on as it was.
-      console.error('the path tracer could not be loaded', error);
-    });
+    const studio = this.scene.environment;
+    if (studio === null) {
+      console.error('the viewport has no studio to trace with');
+      return null;
+    }
+    const intensity = this.scene.environmentIntensity;
+    const loaded: Promise<Tracer> = this.webGpuTracing
+      ? import('./path-tracing-webgpu.js').then(
+          ({ WebGpuPathTracing }) =>
+            new WebGpuPathTracing(this.renderer, this.camera, this.directionalLights, studio, intensity),
+        )
+      : import('./path-tracing.js').then(
+          ({ PathTracing }) =>
+            new PathTracing(this.renderer, this.camera, this.directionalLights, studio, intensity),
+        );
+    loaded
+      .then((tracer) => {
+        this.pathTracing = tracer;
+      })
+      .catch((error: unknown) => {
+        // Left marked as loading, so a module that failed once is not fetched
+        // again every frame; the rasterised view carries on as it was.
+        console.error('the path tracer could not be loaded', error);
+      });
     return null;
+  }
+
+  /**
+   * A soft studio, reflected rather than lit from: it is what gives a face
+   * facing away from every light some shape instead of a flat fill colour, and
+   * it costs nothing per frame once it is filtered.
+   */
+  private makeStudio(): THREE.Texture {
+    const generator = new THREE.PMREMGenerator(this.renderer);
+    const room = new RoomEnvironment();
+    const studio = generator.fromScene(room, 0.04).texture;
+    room.dispose();
+    generator.dispose();
+    return studio;
   }
 
   /** Whether the bodies' edges are drawn over them. */
