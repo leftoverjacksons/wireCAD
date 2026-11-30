@@ -1,10 +1,12 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import type { NodeId, PlaneValue, Vec3 } from './core/types.js';
 import type { Motion } from './input/spacemouse.js';
 import { STILL, isStill, smoothMotion } from './input/spacemouse.js';
 import type { EdgeInfo, FaceInfo } from './geometry/kernel.js';
 import { planeYAxis } from './geometry/plane.js';
+import { Occlusion } from './occlusion.js';
 import type { MeshKind, MeshPayload } from './worker/protocol.js';
 
 /**
@@ -24,6 +26,23 @@ const MOTION_ZOOM_RATE = 1.6;
 const MOTION_ROTATE_RATE = 2.2;
 /** How close to straight down or straight up a controller may tip the view. */
 const MOTION_POLE_MARGIN = 0.01;
+
+/**
+ * The layer the opaque bodies are put on, in addition to the default one, for
+ * the frame's first pass. Ambient occlusion is worked out from that pass alone:
+ * a translucent datum plane or a sketch lying on a face would otherwise darken
+ * the body around it as if it were solid.
+ */
+const BODY_LAYER = 1;
+
+/**
+ * How far ambient occlusion reaches, as a fraction of the model's radius. Set
+ * from the model rather than the view, so creases do not darken and lighten as
+ * the view zooms.
+ */
+const OCCLUSION_REACH = 0.12;
+/** How dark full occlusion gets, from 0 for none to 1 for black. */
+const OCCLUSION_STRENGTH = 0.85;
 
 /** How close a pointer has to be to the handle's head, in pixels. */
 const HANDLE_GRAB = 16;
@@ -112,6 +131,14 @@ export class Viewport {
    */
   private viewHeight = 240;
   private readonly renderer: THREE.WebGLRenderer;
+  /** Darkens the bodies where they shade one another. */
+  private readonly occlusion: Occlusion;
+  /** What the occlusion was last worked out for: the camera, then each body's geometry. */
+  private occlusionKey: number[] = [];
+  private readonly background: THREE.Texture;
+  /** Whether a body's B-rep edges are drawn over it when nothing asks for them. */
+  private showEdges = true;
+  private dimmed = false;
   private readonly controls: OrbitControls;
   private readonly meshes = new Map<NodeId, THREE.Mesh>();
   private readonly kinds = new Map<NodeId, MeshKind>();
@@ -166,6 +193,12 @@ export class Viewport {
   });
 
   private readonly edgeMaterial = new THREE.LineBasicMaterial({ color: 0x2a2f63 });
+  /**
+   * A body's edges while the edge overlay is off. Invisible rather than removed,
+   * so the lines stay where picking can still find them and the hovered and
+   * chosen edges, which are separate groups of the same lines, still draw.
+   */
+  private readonly hiddenEdgeMaterial = new THREE.LineBasicMaterial({ visible: false });
   // WebGL ignores line width, so a picked edge has to read by colour alone.
   private readonly edgeHoverMaterial = new THREE.LineBasicMaterial({ color: 0xaff6ff });
   private readonly edgeChosenMaterial = new THREE.LineBasicMaterial({ color: 0xff61c6 });
@@ -393,7 +426,8 @@ export class Viewport {
   });
 
   constructor(private readonly container: HTMLElement) {
-    this.scene.background = new THREE.Color(0x07081c);
+    this.background = verticalGradient(0x161c48, 0x05061a);
+    this.scene.background = this.background;
 
     // Orthographic, as a CAD viewport is: parallel edges stay parallel, equal
     // lengths measure equal wherever they sit, and nothing is foreshortened by
@@ -409,20 +443,38 @@ export class Viewport {
     this.renderer = new THREE.WebGLRenderer({ antialias: true });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.renderer.domElement.style.display = 'block';
+    // Neutral rather than ACES or AgX: those shift the hue of a saturated orange
+    // noticeably, and the model's colour is part of how it is told apart from
+    // the ghosts and highlights. This one only rolls off the highlights.
+    this.renderer.toneMapping = THREE.NeutralToneMapping;
     container.append(this.renderer.domElement);
+
+    // A soft studio, reflected rather than lit from: it is what gives a face
+    // facing away from every light some shape instead of a flat fill colour,
+    // and it costs nothing per frame once it is filtered.
+    const environment = new THREE.PMREMGenerator(this.renderer);
+    const room = new RoomEnvironment();
+    this.scene.environment = environment.fromScene(room, 0.04).texture;
+    this.scene.environmentIntensity = 0.55;
+    room.dispose();
+    environment.dispose();
+
+    this.occlusion = new Occlusion(this.scene, this.camera);
 
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.enableDamping = true;
     this.controls.dampingFactor = 0.08;
     this.controls.addEventListener('change', () => this.cameraChanged());
 
-    this.scene.add(new THREE.HemisphereLight(0xe8ecff, 0x171b45, 1.2));
+    // Lower than before the environment was added, which now does most of the
+    // filling in; the lights are left to give the faces their direction.
+    this.scene.add(new THREE.HemisphereLight(0xe8ecff, 0x171b45, 0.5));
 
-    const key = new THREE.DirectionalLight(0xffffff, 2.0);
+    const key = new THREE.DirectionalLight(0xffffff, 1.8);
     key.position.set(80, -120, 160);
     this.scene.add(key);
 
-    const fill = new THREE.DirectionalLight(0x5cecff, 0.7);
+    const fill = new THREE.DirectionalLight(0x5cecff, 0.5);
     fill.position.set(-120, 90, 40);
     this.scene.add(fill);
 
@@ -446,8 +498,91 @@ export class Viewport {
         this.applyMotion(this.motion, seconds);
       }
       this.controls.update();
-      this.renderer.render(this.scene, this.camera);
+      this.draw();
     });
+  }
+
+  /**
+   * Two passes. The opaque bodies are drawn first, shaded and tone-mapped, and
+   * darkened by ambient occlusion worked out from them alone. Then everything
+   * else — edges, sketches, ghosts, datums, handles, the grid — is drawn over
+   * that exactly as it always was: untouched by occlusion or tone mapping, so
+   * its colours keep meaning what they mean, and hidden behind the bodies by
+   * the depth they left.
+   */
+  private draw(): void {
+    const renderer = this.renderer;
+    const bodies: THREE.Mesh[] = [];
+    for (const [nodeId, mesh] of this.meshes) {
+      const ghost = this.ghosts.get(nodeId);
+      // Dimmed bodies are see-through, and occlusion has no business on those.
+      const body =
+        mesh.visible &&
+        !this.dimmed &&
+        this.kinds.get(nodeId) === 'solid' &&
+        ghost !== 'faint' &&
+        ghost !== 'faces';
+      if (body) {
+        mesh.layers.enable(BODY_LAYER);
+        bodies.push(mesh);
+      } else {
+        mesh.layers.disable(BODY_LAYER);
+      }
+    }
+
+    this.camera.updateMatrixWorld();
+    const key = [
+      ...this.camera.matrixWorld.elements,
+      ...this.camera.projectionMatrix.elements,
+      ...bodies.map((mesh) => mesh.geometry.id),
+    ];
+    // Within a tolerance: the controls re-derive the camera from angles every
+    // frame, and a camera that has not moved still drifts in the last digit.
+    const moved = (value: number, index: number): boolean => {
+      const before = this.occlusionKey[index] ?? Number.NaN;
+      return !(Math.abs(value - before) <= 1e-9 * (Math.abs(value) + Math.abs(before)) + 1e-12);
+    };
+    if (key.length !== this.occlusionKey.length || key.some(moved)) {
+      this.occlusion.invalidate();
+      this.occlusionKey = key;
+    }
+
+    this.camera.layers.set(BODY_LAYER);
+    renderer.setRenderTarget(null);
+    renderer.toneMapping = THREE.NeutralToneMapping;
+    renderer.render(this.scene, this.camera);
+
+    const autoClear = renderer.autoClear;
+    renderer.autoClear = false;
+    // Without the background, which the occlusion's own pass would otherwise
+    // paint into the normals it reads.
+    this.scene.background = null;
+    if (bodies.length > 0) this.occlusion.apply(renderer, OCCLUSION_STRENGTH);
+
+    renderer.toneMapping = THREE.NoToneMapping;
+    this.camera.layers.set(0);
+    for (const mesh of bodies) mesh.visible = false;
+    renderer.render(this.scene, this.camera);
+    for (const mesh of bodies) mesh.visible = true;
+
+    this.scene.background = this.background;
+    renderer.autoClear = autoClear;
+  }
+
+  /** Whether the bodies' edges are drawn over them. */
+  edgesShown(): boolean {
+    return this.showEdges;
+  }
+
+  /**
+   * Draws a body's B-rep edges over it, or leaves the shading to show its shape.
+   * Only an ordinary body's: an outline that is all there is of a body, a
+   * ghost's, and the edges being picked from or already picked stay regardless.
+   */
+  setEdgesShown(shown: boolean): void {
+    if (this.showEdges === shown) return;
+    this.showEdges = shown;
+    for (const nodeId of this.edgeLines.keys()) this.applyEdgeMaterials(nodeId);
   }
 
   /** Distinguishes a click from an orbit drag so picking does not fight the camera. */
@@ -676,8 +811,11 @@ export class Viewport {
 
   /** Keeps the squares in proportion with whatever the scene holds. */
   private sizeDatums(): void {
-    const size = Math.max(this.sceneRadius() * 0.4, 20);
+    const radius = this.sceneRadius();
+    const size = Math.max(radius * 0.4, 20);
     this.datums.scale.setScalar(size);
+    const reach = Math.max(radius * OCCLUSION_REACH, 0.5);
+    this.occlusion.setReach(reach);
   }
 
   /** Which origin plane a pointer is over, if any. */
@@ -853,10 +991,10 @@ export class Viewport {
     if (this.edgePicking === enabled) return;
     this.edgePicking = enabled;
     this.edgeMaterial.color.set(enabled ? 0x5a63b0 : 0x2a2f63);
-    if (!enabled) {
-      this.hoveredEdge = null;
-      for (const nodeId of this.edgeLines.keys()) this.applyEdgeMaterials(nodeId);
-    }
+    if (!enabled) this.hoveredEdge = null;
+    // Both ways: edges hidden by the overlay toggle come back while they are
+    // being picked from.
+    for (const nodeId of this.edgeLines.keys()) this.applyEdgeMaterials(nodeId);
   }
 
   setHoveredEdge(hit: EdgeHit | null): void {
@@ -1429,6 +1567,7 @@ export class Viewport {
   }
 
   setDimmed(dimmed: boolean): void {
+    this.dimmed = dimmed;
     // Not while drawing: the sketch is on a plane of its own, and three more
     // through the middle of it are in the way rather than of use.
     this.datums.visible = !dimmed;
@@ -1619,7 +1758,14 @@ export class Viewport {
 
     // A ghost's outline is the ghost's colour, so which is which is never in
     // doubt when one stands exactly where the other does.
-    const base = this.ghosts.get(nodeId) === 'faint' ? this.ghostEdgeMaterial : this.edgeMaterial;
+    const ghost = this.ghosts.get(nodeId);
+    const hidden =
+      !this.showEdges &&
+      !this.edgePicking &&
+      ghost === undefined &&
+      this.kinds.get(nodeId) === 'solid';
+    const base =
+      ghost === 'faint' ? this.ghostEdgeMaterial : hidden ? this.hiddenEdgeMaterial : this.edgeMaterial;
 
     lines.geometry.clearGroups();
     if (edges.length === 0 || (hot < 0 && (chosen === undefined || chosen.size === 0))) {
@@ -1862,7 +2008,27 @@ export class Viewport {
     // at double size with its right and bottom halves clipped away, and every
     // conversion between the screen and the model is out by the same factor.
     this.renderer.setSize(width, height);
+    const ratio = this.renderer.getPixelRatio();
+    this.occlusion.setSize(width * ratio, height * ratio);
     this.applyFrustum();
     this.cameraChanged();
   }
+}
+
+/** A background darker at the bottom, so the model sits in front of something. */
+function verticalGradient(top: number, bottom: number): THREE.Texture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 2;
+  canvas.height = 256;
+  const context = canvas.getContext('2d');
+  if (context !== null) {
+    const gradient = context.createLinearGradient(0, 0, 0, canvas.height);
+    gradient.addColorStop(0, `#${top.toString(16).padStart(6, '0')}`);
+    gradient.addColorStop(1, `#${bottom.toString(16).padStart(6, '0')}`);
+    context.fillStyle = gradient;
+    context.fillRect(0, 0, canvas.width, canvas.height);
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
 }
