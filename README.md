@@ -35,10 +35,10 @@ is ready, typically around two seconds.
 - **Shading** — bodies are lit by a soft studio environment as well as the
   lights, and darkened by ambient occlusion where one surface shades another,
   so a boss reads as standing on its face and a pocket as sunk into it. The
-  occlusion is worked out coarsely while the view moves, finely once it
-  settles, and not at all while it is still. Edges, sketches, ghosts and
-  handles are drawn over the shading untouched, so their colours keep their
-  meaning.
+  occlusion is left off while the view or the model moves, so moving costs
+  what it always did, and is worked out once and faded in when they settle.
+  Edges, sketches, ghosts and handles are drawn over the shading untouched,
+  so their colours keep their meaning.
 - **Edges** — the cube button beside the SpaceMouse's turns the bodies' edges
   off and on, for looking at the shape rather than the topology. The choice is
   remembered. Edges come back by themselves while a fillet or chamfer is
