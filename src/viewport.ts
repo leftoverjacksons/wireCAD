@@ -623,17 +623,13 @@ export class Viewport {
     if (this.pathTracing !== null || this.pathTracingLoading) return this.pathTracing;
     this.pathTracingLoading = true;
     void import('./path-tracing.js').then(({ PathTracing }) => {
-      // The tracer needs the studio as a cube it can read back, which the
-      // filtered environment the rasteriser uses is not.
-      const room = new RoomEnvironment();
-      const target = new THREE.WebGLCubeRenderTarget(256, { type: THREE.HalfFloatType });
-      new THREE.CubeCamera(0.1, 100, target).update(this.renderer, room);
-      room.dispose();
+      const studio = this.scene.environment;
+      if (studio === null) throw new Error('the viewport has no studio to trace with');
       this.pathTracing = new PathTracing(
         this.renderer,
         this.camera,
         this.directionalLights,
-        target.texture,
+        studio,
         this.scene.environmentIntensity,
       );
     }).catch((error: unknown) => {
