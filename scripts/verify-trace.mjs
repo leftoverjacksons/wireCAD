@@ -157,6 +157,65 @@ check('moving the view drops the traced image at once', moving === 0, `${moving}
 const resumed = await waitForSamples(1, 120);
 check('and it comes back once the view is still', resumed >= 1, `${resumed} samples`);
 
+// A view that has stopped tracing, because it has all its samples, and is
+// then moved: the old image must not stay where the model was. It did, from
+// stage 2 until this check, because only a new sample replaced it and a
+// converged view took none. The limit is lowered so this takes seconds.
+async function convergeThenPan(on, probe) {
+  await on.evaluate(() => { window.wirecad.viewport.pathTracing.sampleLimit = 4; });
+  let count = 0;
+  for (let waited = 0; waited < 120 && count < 4; waited += 1) {
+    await on.waitForTimeout(1000);
+    count = await on.evaluate(() => window.wirecad.viewport.pathTracingSamples());
+  }
+  await on.waitForTimeout(2000);
+  const wasBody = await on.evaluate(([x, y]) => window.wirecad.faceAt(x, y) !== null, [probe.x, probe.y]);
+  await on.mouse.move(points.empty.x, points.empty.y);
+  await on.mouse.down({ button: 'right' });
+  await on.mouse.move(points.empty.x + 300, points.empty.y, { steps: 4 });
+  await on.mouse.up({ button: 'right' });
+  // Until the pan's damping has run out: a ghost shows once the view rests,
+  // and SwiftShader's slow frames make that take a while.
+  let last = '';
+  for (let waited = 0; waited < 60; waited += 1) {
+    await on.waitForTimeout(1000);
+    const now = await on.evaluate(() => window.wirecad.viewport.camera.position.toArray().join());
+    if (now === last) break;
+    last = now;
+  }
+  await on.waitForTimeout(3000);
+  const bare = await on.evaluate(([x, y]) => window.wirecad.faceAt(x, y) === null, [probe.x, probe.y]);
+  const pixel = async () => {
+    const png = await on.screenshot();
+    return on.evaluate(
+      async ([data, p]) => {
+        const image = new Image();
+        image.src = `data:image/png;base64,${data}`;
+        await image.decode();
+        const canvas = document.createElement('canvas');
+        canvas.width = image.width;
+        canvas.height = image.height;
+        const context = canvas.getContext('2d');
+        context.drawImage(image, 0, 0);
+        return [...context.getImageData(Math.round(p.x), Math.round(p.y), 1, 1).data.slice(0, 3)];
+      },
+      [png.toString('base64'), probe],
+    );
+  };
+  // What is on screen there, against what is there with no tracing at all: on
+  // background the two are the same unless something traced was left behind.
+  const traced = await pixel();
+  const toggle = on.getByRole('button', { name: 'Path tracing' });
+  await toggle.click();
+  await on.waitForTimeout(1500);
+  const plain = await pixel();
+  await toggle.click();
+  return { count, wasBody, bare, traced, plain, ghost: difference(traced, plain) > 6 };
+}
+const panned = await convergeThenPan(page, points.body);
+check('a view that has finished tracing, then moved, leaves no old image behind',
+  panned.count >= 4 && panned.wasBody && panned.bare && !panned.ghost, JSON.stringify(panned));
+
 await page.reload({ waitUntil: 'domcontentloaded' });
 await page.locator('#kernel-status').filter({ hasText: 'kernel ready' }).waitFor({ timeout: 180_000 });
 check('after a reload it is still on, because it was turned on',
@@ -228,6 +287,13 @@ const left = await historyAt(points.body);
 const bare = await reusePage.evaluate(([x, y]) => window.wirecad.faceAt(x, y) === null, [points.body.x, points.body.y]);
 check('where the view now shows something else, the old samples are gone',
   bare && left !== null && left.coverage < 0.05, JSON.stringify(left));
+
+await reusePage.reload({ waitUntil: 'domcontentloaded' });
+await reusePage.locator('#kernel-status').filter({ hasText: 'kernel ready' }).waitFor({ timeout: 180_000 });
+await reusePage.waitForTimeout(2000);
+const reusePanned = await convergeThenPan(reusePage, points.body);
+check('and with reuse, the same', reusePanned.count >= 4 && reusePanned.wasBody && reusePanned.bare && !reusePanned.ghost,
+  JSON.stringify(reusePanned));
 
 check('nothing threw on the page', pageErrors.length === 0, pageErrors.join(' | '));
 

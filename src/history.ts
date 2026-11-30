@@ -234,6 +234,23 @@ export class History {
     this.reset();
   }
 
+  /**
+   * Says the camera has moved. Without reuse the history goes, as it always
+   * did. With it, each pixel's history waits to be reprojected by the next
+   * sample, and nothing is shown until then: the last image belongs to the
+   * old view, and left on screen it sat over the model in the wrong place.
+   * Restarting the count is what makes the next sample be taken at all, since
+   * a converged view had stopped tracing.
+   */
+  cameraMoved(reuse: boolean): void {
+    if (!reuse) {
+      this.reset();
+      return;
+    }
+    this.sinceMove = 0;
+    this.presented = false;
+  }
+
   /** Drops every pixel's history, as a new model or a reset tracer must. */
   reset(): void {
     this.empty = true;
