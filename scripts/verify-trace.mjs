@@ -112,19 +112,6 @@ check('off by default where the GPU is emulated', initially.software && !initial
 
 const raster = await colours();
 
-// What was rendered into a target does not survive a lost context, and the
-// bodies' studio and occlusion both are.
-await page.evaluate(() => {
-  window.__lose = window.wirecad.viewport.canvas.getContext('webgl2').getExtension('WEBGL_lose_context');
-  window.__lose.loseContext();
-});
-await page.waitForTimeout(1000);
-await page.evaluate(() => window.__lose.restoreContext());
-await page.waitForTimeout(3000);
-const restored = await colours();
-check('a lost GL context comes back shaded as it was',
-  difference(restored.body, raster.body) <= 3, `${raster.body} → ${restored.body}`);
-
 // The startup reporter is for startup. Something going wrong later, such as a
 // WebGPU device lost while tracing, is not a failure to start.
 await page.evaluate(() => { void Promise.reject(new Error('a late failure, on purpose')); });
@@ -173,6 +160,24 @@ await page.reload({ waitUntil: 'domcontentloaded' });
 await page.locator('#kernel-status').filter({ hasText: 'kernel ready' }).waitFor({ timeout: 180_000 });
 check('after a reload it is still on, because it was turned on',
   (await page.getByRole('button', { name: 'Path tracing' }).getAttribute('aria-pressed')) === 'true');
+
+// What was rendered into a target does not survive a lost context, and the
+// bodies' studio and occlusion both are. Tracing is on here, and stays off
+// after the restore until a reload, so the bodies come back rasterised.
+await page.waitForTimeout(2000);
+await page.evaluate(() => {
+  window.__lose = window.wirecad.viewport.canvas.getContext('webgl2').getExtension('WEBGL_lose_context');
+  window.__lose.loseContext();
+});
+await page.waitForTimeout(1000);
+await page.evaluate(() => window.__lose.restoreContext());
+await page.waitForTimeout(3000);
+const restored = await colours();
+check('a lost GL context comes back shaded as it was',
+  difference(restored.body, raster.body) <= 3, `${raster.body} → ${restored.body}`);
+await page.waitForTimeout(3000);
+check('and tracing waits for a reload rather than resuming', (await samples()) === 0,
+  `${await samples()} samples`);
 
 // A browser with no WebGPU adapter, which is what this Chromium is without
 // --enable-unsafe-webgpu. The WebGPU tracer cannot start, and must say so and
