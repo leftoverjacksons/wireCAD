@@ -7,6 +7,7 @@ import { STILL, isStill, smoothMotion } from './input/spacemouse.js';
 import type { EdgeInfo, FaceInfo } from './geometry/kernel.js';
 import { planeYAxis } from './geometry/plane.js';
 import { Occlusion } from './occlusion.js';
+import type { PathTracing } from './path-tracing.js';
 import type { MeshKind, MeshPayload } from './worker/protocol.js';
 
 /**
@@ -138,6 +139,13 @@ export class Viewport {
   private readonly background: THREE.Texture;
   /** Whether a body's B-rep edges are drawn over it when nothing asks for them. */
   private showEdges = true;
+  /** Made the first time tracing is asked for, since most of its cost is up front. */
+  private pathTracing: PathTracing | null = null;
+  /** Set while the tracer's module is being fetched, so it is asked for once. */
+  private pathTracingLoading = false;
+  private tracingWanted = false;
+  /** The lights tracing copies; the hemisphere is the rasteriser's alone. */
+  private readonly directionalLights: THREE.DirectionalLight[] = [];
   private dimmed = false;
   private readonly controls: OrbitControls;
   private readonly meshes = new Map<NodeId, THREE.Mesh>();
@@ -473,10 +481,12 @@ export class Viewport {
     const key = new THREE.DirectionalLight(0xffffff, 1.8);
     key.position.set(80, -120, 160);
     this.scene.add(key);
+    this.directionalLights.push(key);
 
     const fill = new THREE.DirectionalLight(0x5cecff, 0.5);
     fill.position.set(-120, 90, 40);
     this.scene.add(fill);
+    this.directionalLights.push(fill);
 
     const grid = new THREE.GridHelper(400, 40, 0x3f6f9c, 0x232a52);
     grid.rotation.x = Math.PI / 2;
@@ -531,6 +541,7 @@ export class Viewport {
     }
 
     this.camera.updateMatrixWorld();
+    const cameraEntries = 32;
     const key = [
       ...this.camera.matrixWorld.elements,
       ...this.camera.projectionMatrix.elements,
@@ -544,6 +555,7 @@ export class Viewport {
     };
     if (key.length !== this.occlusionKey.length || key.some(moved)) {
       this.occlusion.invalidate();
+      if (key.slice(0, cameraEntries).some(moved)) this.pathTracing?.cameraMoved();
       this.occlusionKey = key;
     }
 
@@ -558,6 +570,9 @@ export class Viewport {
     // paint into the normals it reads.
     this.scene.background = null;
     if (bodies.length > 0) this.occlusion.apply(renderer, OCCLUSION_STRENGTH);
+    // Over the occluded raster, which it replaces once enough samples are in,
+    // and under the overlays, which it must not touch.
+    if (this.tracingWanted) this.ensurePathTracing()?.draw(bodies);
 
     renderer.toneMapping = THREE.NoToneMapping;
     this.camera.layers.set(0);
@@ -567,6 +582,66 @@ export class Viewport {
 
     this.scene.background = this.background;
     renderer.autoClear = autoClear;
+  }
+
+  /**
+   * Path-traces the bodies while the view is still: real occlusion, soft
+   * shadows and light bounced between faces, in place of their approximations.
+   */
+  setPathTracing(enabled: boolean): void {
+    this.tracingWanted = enabled;
+  }
+
+  pathTracingEnabled(): boolean {
+    return this.tracingWanted;
+  }
+
+  /** Samples per pixel in the traced image now on screen; zero when there is none. */
+  pathTracingSamples(): number {
+    return this.tracingWanted ? (this.pathTracing?.samples ?? 0) : 0;
+  }
+
+  /**
+   * Whether WebGL is being emulated on the CPU. Tracing there takes seconds a
+   * sample and stalls the page, so it is not offered by default.
+   */
+  softwareRendering(): boolean {
+    const gl = this.renderer.getContext();
+    const info = gl.getExtension('WEBGL_debug_renderer_info');
+    const name = String(
+      info === null ? gl.getParameter(gl.RENDERER) : gl.getParameter(info.UNMASKED_RENDERER_WEBGL),
+    );
+    return /swiftshader|llvmpipe|softpipe|software/i.test(name);
+  }
+
+  /**
+   * The tracer, or null until its module has arrived. Fetched the first time
+   * it is wanted rather than with the page: it is a fifth of the bundle, and
+   * someone who never turns tracing on never needs it.
+   */
+  private ensurePathTracing(): PathTracing | null {
+    if (this.pathTracing !== null || this.pathTracingLoading) return this.pathTracing;
+    this.pathTracingLoading = true;
+    void import('./path-tracing.js').then(({ PathTracing }) => {
+      // The tracer needs the studio as a cube it can read back, which the
+      // filtered environment the rasteriser uses is not.
+      const room = new RoomEnvironment();
+      const target = new THREE.WebGLCubeRenderTarget(256, { type: THREE.HalfFloatType });
+      new THREE.CubeCamera(0.1, 100, target).update(this.renderer, room);
+      room.dispose();
+      this.pathTracing = new PathTracing(
+        this.renderer,
+        this.camera,
+        this.directionalLights,
+        target.texture,
+        this.scene.environmentIntensity,
+      );
+    }).catch((error: unknown) => {
+      // Left marked as loading, so a module that failed once is not fetched
+      // again every frame; the rasterised view carries on as it was.
+      console.error('the path tracer could not be loaded', error);
+    });
+    return null;
   }
 
   /** Whether the bodies' edges are drawn over them. */

@@ -30,7 +30,8 @@
     "verify:references": "node scripts/verify-references.mjs",
     "verify:operation": "node scripts/verify-operation.mjs",
     "verify:offset": "node scripts/verify-offset.mjs",
-    "verify:spacemouse": "node scripts/verify-spacemouse.mjs"
+    "verify:spacemouse": "node scripts/verify-spacemouse.mjs",
+    "verify:trace": "node scripts/verify-trace.mjs"
   },
   "devDependencies": {
     "@types/node": "^22.20.3",
@@ -42,6 +43,8 @@
   },
   "dependencies": {
     "opencascade.js": "^1.1.1",
-    "three": "^0.186.0"
+    "three": "^0.186.0",
+    "three-gpu-pathtracer": "^0.0.27",
+    "three-mesh-bvh": "^0.9.17"
   }
 }
