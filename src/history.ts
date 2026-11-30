@@ -9,11 +9,25 @@ import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 const MOVING_CAP = 16;
 /**
  * How far, in pixels' widths, a remembered surface may be from the one a pixel
- * sees now and still count as the same. Nearest-texel lookup is up to half a
- * pixel out, and a face seen at a grazing angle spreads its depth across a
- * pixel; past a few widths it is a different surface.
+ * sees now and still count as the same. At three, a pixel just over the edge
+ * between two faces took the other face's history, and the owner saw it as
+ * smearing along every edge in motion. Each of the four history texels is
+ * now tested on its own, so the slack nearest-texel lookup needed is gone.
  */
-const SAME_SURFACE = 3;
+const SAME_SURFACE = 1.5;
+/**
+ * How alike, as the cosine between them, the remembered surface's normal and
+ * this one's must be. Across a crease the faces are far apart in angle even
+ * where they are close in position; across a tessellated curve, neighbouring
+ * facets differ by a few degrees.
+ */
+const SAME_FACING = 0.9;
+/**
+ * How far, in pixels, a pixel holding a single sample is smoothed across its
+ * own surface. The radius shrinks with the square root of the samples, as the
+ * noise does, and is gone past about 28: a converged view is left alone.
+ */
+const SMOOTHING = 4;
 
 const FULLSCREEN_VERTEX = /* glsl */ `
   varying vec2 vUv;
@@ -30,38 +44,71 @@ const FULLSCREEN_VERTEX = /* glsl */ `
 const REPROJECT = /* glsl */ `
   uniform sampler2D surface;
   uniform sampler2D gbuffer;
+  uniform sampler2D normals;
+  uniform sampler2D previousNormals;
   uniform mat4 previousViewProjection;
+  uniform vec2 resolution;
   uniform bool moved;
   uniform bool empty;
   uniform float tolerance;
+  uniform float facing;
   uniform float cap;
   varying vec2 vUv;
 
-  // The history's uv for this pixel, and how many samples of it to keep.
-  vec2 previousUv;
+  // The four history texels around where this pixel's surface was, and how
+  // much of each to take: bilinear, less any that show another surface. The
+  // nearest texel alone is up to half a pixel out, and over a move those
+  // half pixels added up to a smear.
+  vec2 tapUv[4];
+  float tapWeight[4];
+  // How many samples of that history to keep.
   float kept;
 
   void reproject() {
-    previousUv = vUv;
     kept = 0.0;
+    for (int i = 0; i < 4; i++) { tapUv[i] = vUv; tapWeight[i] = 0.0; }
     if (empty) return;
     if (!moved) {
       // Nothing moved: every pixel keeps its own history, silhouettes included,
       // and the mean is exactly what it would have been without any of this.
+      tapWeight[0] = 1.0;
       kept = texture2D(surface, vUv).w;
       return;
     }
     vec4 here = texture2D(gbuffer, vUv);
     // Nothing of the bodies at this pixel's centre: nothing to carry forward.
     if (here.a < 0.5) return;
+    vec3 facingNow = texture2D(normals, vUv).xyz;
     vec4 clip = previousViewProjection * vec4(here.xyz, 1.0);
     vec2 uv = clip.xy / clip.w * 0.5 + 0.5;
-    if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return;
-    vec4 then = texture2D(surface, uv);
-    // Off screen last frame, or another surface was there: newly revealed.
-    if (then.w <= 0.0 || distance(then.xyz, here.xyz) > tolerance) return;
-    previousUv = uv;
-    kept = min(then.w, cap);
+    vec2 texel = uv * resolution - 0.5;
+    vec2 base = floor(texel);
+    vec2 f = texel - base;
+    float total = 0.0;
+    float fewest = 1.0e9;
+    for (int i = 0; i < 4; i++) {
+      vec2 offset = vec2(float(i - (i / 2) * 2), float(i / 2));
+      vec2 t = (base + offset + 0.5) / resolution;
+      if (any(lessThan(t, vec2(0.0))) || any(greaterThan(t, vec2(1.0)))) continue;
+      vec4 then = texture2D(surface, t);
+      vec3 facingThen = texture2D(previousNormals, t).xyz;
+      // Off screen last frame, another surface, or a face turned another way.
+      if (then.w <= 0.0) continue;
+      if (distance(then.xyz, here.xyz) > tolerance) continue;
+      if (dot(facingThen, facingNow) < facing) continue;
+      vec2 w2 = mix(1.0 - f, f, offset);
+      tapUv[i] = t;
+      tapWeight[i] = w2.x * w2.y;
+      total += tapWeight[i];
+      fewest = min(fewest, then.w);
+    }
+    // Mostly another surface: start again rather than trust a sliver.
+    if (total < 0.5) {
+      for (int i = 0; i < 4; i++) tapWeight[i] = 0.0;
+      return;
+    }
+    for (int i = 0; i < 4; i++) tapWeight[i] /= total;
+    kept = min(fewest, cap);
   }
 `;
 
@@ -82,6 +129,13 @@ export class History {
   /** What the camera sees of the bodies now: world position, and 1 where hit. */
   private readonly gbuffer: THREE.WebGLRenderTarget;
   private readonly gbufferMaterial: THREE.ShaderMaterial;
+  /**
+   * The bodies' world normals, now and as of the last sample. The history's
+   * texels are the last sample's pixels, so the normal the history was made
+   * with is simply the previous one of these.
+   */
+  private normals: [THREE.WebGLRenderTarget, THREE.WebGLRenderTarget];
+  private readonly normalMaterial: THREE.ShaderMaterial;
   private readonly colourMaterial: THREE.ShaderMaterial;
   private readonly surfaceMaterial: THREE.ShaderMaterial;
   private readonly displayMaterial: THREE.ShaderMaterial;
@@ -90,6 +144,8 @@ export class History {
   private readonly viewProjection = new THREE.Matrix4();
   private empty = true;
   private sinceMove = 0;
+  /** A pixel's width in model units, as of the last sample. */
+  private footprint = 1;
   /** Whether the display image belongs to the current history, not a dropped one. */
   private presented = false;
 
@@ -107,6 +163,21 @@ export class History {
     this.surface = [target(THREE.FloatType), target(THREE.FloatType)];
     this.display = target(THREE.HalfFloatType);
     this.gbuffer = target(THREE.FloatType, true);
+    this.normals = [target(THREE.HalfFloatType, true), target(THREE.HalfFloatType, true)];
+    this.normalMaterial = new THREE.ShaderMaterial({
+      vertexShader: /* glsl */ `
+        varying vec3 vNormalWorld;
+        void main() {
+          vNormalWorld = normalize(mat3(modelMatrix) * normal);
+          gl_Position = projectionMatrix * viewMatrix * modelMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        varying vec3 vNormalWorld;
+        void main() { gl_FragColor = vec4(normalize(vNormalWorld), 1.0); }
+      `,
+      side: THREE.FrontSide,
+    });
 
     this.gbufferMaterial = new THREE.ShaderMaterial({
       vertexShader: /* glsl */ `
@@ -127,10 +198,14 @@ export class History {
     const reprojectUniforms = (): Record<string, THREE.IUniform> => ({
       surface: { value: null },
       gbuffer: { value: null },
+      normals: { value: null },
+      previousNormals: { value: null },
       previousViewProjection: { value: new THREE.Matrix4() },
+      resolution: { value: new THREE.Vector2(1, 1) },
       moved: { value: false },
       empty: { value: true },
       tolerance: { value: 1 },
+      facing: { value: SAME_FACING },
       cap: { value: MOVING_CAP },
     });
 
@@ -147,7 +222,16 @@ export class History {
         void main() {
           reproject();
           vec4 now = texture2D(fresh, vUv);
-          vec4 old = kept > 0.0 ? texture2D(history, previousUv) : vec4(0.0);
+          // The kept texels, blended by coverage so a silhouette texel's
+          // colour is not diluted by the background's.
+          vec4 old = vec4(0.0);
+          if (kept > 0.0) {
+            for (int i = 0; i < 4; i++) {
+              vec4 c = texture2D(history, tapUv[i]);
+              old += vec4(c.rgb * c.a, c.a) * tapWeight[i];
+            }
+            if (old.a > 0.0) old.rgb /= old.a;
+          }
           float weight = 1.0 / (kept + 1.0);
           float keep = 1.0 - weight;
           float alpha = old.a * keep + now.a * weight;
@@ -177,23 +261,78 @@ export class History {
     // Each pixel fades in by its own count, so a newly revealed patch shows
     // the raster under it until its samples catch up, not raw grain.
     this.displayMaterial = new THREE.ShaderMaterial({
-      uniforms: { colour: { value: null }, surface: { value: null }, opaqueAt: { value: 10 } },
+      uniforms: {
+        colour: { value: null },
+        surface: { value: null },
+        gbuffer: { value: null },
+        normals: { value: null },
+        resolution: { value: new THREE.Vector2(1, 1) },
+        footprint: { value: 1 },
+        smoothing: { value: SMOOTHING },
+        facing: { value: SAME_FACING },
+        opaqueAt: { value: 10 },
+        clip: { value: false },
+      },
       vertexShader: FULLSCREEN_VERTEX,
       fragmentShader: /* glsl */ `
         uniform sampler2D colour;
         uniform sampler2D surface;
+        uniform sampler2D gbuffer;
+        uniform sampler2D normals;
+        uniform vec2 resolution;
+        uniform float footprint;
+        uniform float smoothing;
+        uniform float facing;
         uniform float opaqueAt;
+        uniform bool clip;
         varying vec2 vUv;
+
+        // A pixel with few samples, averaged with its neighbours on the same
+        // surface: facing the same way, and in the same plane to within a
+        // pixel and a half. Never across an edge into another face or the
+        // background, which is what keeps the outline and the creases sharp.
+        vec4 smoothed(vec4 c, float n) {
+          float radius = smoothing / sqrt(max(n, 1.0));
+          if (radius < 0.75) return c;
+          vec4 here = texture2D(gbuffer, vUv);
+          if (here.a < 0.5) return c;
+          vec3 facingHere = texture2D(normals, vUv).xyz;
+          vec4 sum = vec4(c.rgb * c.a, c.a);
+          float weights = 1.0;
+          for (int dy = -2; dy <= 2; dy++) {
+            for (int dx = -2; dx <= 2; dx++) {
+              if (dx == 0 && dy == 0) continue;
+              vec2 t = vUv + vec2(float(dx), float(dy)) * (radius / 2.0) / resolution;
+              vec4 there = texture2D(gbuffer, t);
+              if (there.a < 0.5) continue;
+              if (dot(texture2D(normals, t).xyz, facingHere) < facing) continue;
+              if (abs(dot(there.xyz - here.xyz, facingHere)) > 1.5 * footprint) continue;
+              float w = exp(-float(dx * dx + dy * dy) / 4.0);
+              vec4 other = texture2D(colour, t);
+              sum += vec4(other.rgb * other.a, other.a) * w;
+              weights += w;
+            }
+          }
+          sum /= weights;
+          return sum.a > 0.0 ? vec4(sum.rgb / sum.a, sum.a) : c;
+        }
+
         void main() {
-          vec4 c = texture2D(colour, vUv);
           float n = texture2D(surface, vUv).w;
-          gl_FragColor = vec4(c.rgb, c.a * clamp(n / opaqueAt, 0.0, 1.0));
+          vec4 c = smoothed(texture2D(colour, vUv), n);
+          float a = c.a * clamp(n / opaqueAt, 0.0, 1.0);
+          // Where the bodies are not under this pixel's centre now, the
+          // rasterised edge beneath stands for the outline. A coverage carried
+          // from where the outline was is what trailed behind it in motion.
+          if (clip && texture2D(gbuffer, vUv).a < 0.5) a = 0.0;
+          gl_FragColor = vec4(c.rgb, a);
         }
       `,
     });
 
     for (const material of [
       this.gbufferMaterial,
+      this.normalMaterial,
       this.colourMaterial,
       this.surfaceMaterial,
       this.displayMaterial,
@@ -230,7 +369,7 @@ export class History {
   /** Matches the drawing buffer; a new size drops the history. */
   setSize(width: number, height: number): void {
     if (this.gbuffer.width === width && this.gbuffer.height === height) return;
-    for (const t of [...this.colour, ...this.surface, this.display, this.gbuffer]) t.setSize(width, height);
+    for (const t of this.targets()) t.setSize(width, height);
     this.reset();
   }
 
@@ -278,15 +417,21 @@ export class History {
 
     const previous = renderer.getRenderTarget();
     const background = scene.background;
-    this.captureSurfaces(renderer, scene, camera);
+    this.normals.reverse();
+    this.captureSurfaces(renderer, scene, camera, this.gbuffer, this.gbufferMaterial);
+    this.captureSurfaces(renderer, scene, camera, this.normals[0], this.normalMaterial);
 
     // How wide a pixel is, in model units: the orthographic view's height over
     // the drawing buffer's.
     const footprint = (camera.top - camera.bottom) / camera.zoom / this.gbuffer.height;
+    this.footprint = footprint;
     for (const material of [this.colourMaterial, this.surfaceMaterial]) {
       const u = material.uniforms;
       u.surface!.value = this.surface[0].texture;
       u.gbuffer!.value = this.gbuffer.texture;
+      u.normals!.value = this.normals[0].texture;
+      u.previousNormals!.value = this.normals[1].texture;
+      u.resolution!.value.set(this.gbuffer.width, this.gbuffer.height);
       u.previousViewProjection!.value.copy(this.previousViewProjection);
       u.moved!.value = moved;
       u.empty!.value = this.empty;
@@ -311,6 +456,11 @@ export class History {
     const u = this.displayMaterial.uniforms;
     u.colour!.value = this.colour[0].texture;
     u.surface!.value = this.surface[0].texture;
+    u.gbuffer!.value = this.gbuffer.texture;
+    u.normals!.value = this.normals[0].texture;
+    u.resolution!.value.set(this.gbuffer.width, this.gbuffer.height);
+    u.footprint!.value = this.footprint;
+    u.clip!.value = true;
     u.opaqueAt!.value = opaqueAt;
     const previous = renderer.getRenderTarget();
     this.pass(renderer, this.displayMaterial, this.display);
@@ -331,27 +481,40 @@ export class History {
   }
 
   dispose(): void {
-    for (const t of [...this.colour, ...this.surface, this.display, this.gbuffer]) t.dispose();
-    for (const m of [this.gbufferMaterial, this.colourMaterial, this.surfaceMaterial, this.displayMaterial]) {
+    for (const t of this.targets()) t.dispose();
+    for (const m of [
+      this.gbufferMaterial,
+      this.normalMaterial,
+      this.colourMaterial,
+      this.surfaceMaterial,
+      this.displayMaterial,
+    ]) {
       m.dispose();
     }
     this.quad.dispose();
   }
 
+  private targets(): THREE.WebGLRenderTarget[] {
+    return [...this.colour, ...this.surface, ...this.normals, this.display, this.gbuffer];
+  }
+
+  /** Draws the bodies as the camera sees them now, through `material`, into `target`. */
   private captureSurfaces(
     renderer: THREE.WebGLRenderer,
     scene: THREE.Scene,
     camera: THREE.Camera,
+    target: THREE.WebGLRenderTarget,
+    material: THREE.ShaderMaterial,
   ): void {
     const clearColour = renderer.getClearColor(new THREE.Color());
     const clearAlpha = renderer.getClearAlpha();
     const autoClear = renderer.autoClear;
-    renderer.setRenderTarget(this.gbuffer);
+    renderer.setRenderTarget(target);
     renderer.setClearColor(0x000000, 0);
     renderer.autoClear = false;
     renderer.clear(true, true, false);
     scene.background = null;
-    scene.overrideMaterial = this.gbufferMaterial;
+    scene.overrideMaterial = material;
     // The viewport has its camera on the bodies' own layer at this point in
     // the frame, and the stand-ins are on the default one. Left as it was,
     // this drew nothing, every pixel looked newly revealed, and no history
