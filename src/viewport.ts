@@ -141,13 +141,6 @@ export class Viewport {
   private showEdges = true;
   /** Made the first time tracing is asked for, since most of its cost is up front. */
   private pathTracing: Tracer | null = null;
-  /**
-   * Whether to try the WebGPU tracer first. Opt-in, with `?tracer=webgpu`: it
-   * has not been seen working on a real GPU yet, and the WebGL one has.
-   */
-  private webGpuTracing =
-    typeof location !== 'undefined' &&
-    new URLSearchParams(location.search).get('tracer') === 'webgpu';
   /** Set while the tracer's module is being fetched, so it is asked for once. */
   private pathTracingLoading = false;
   private tracingWanted = false;
@@ -501,7 +494,7 @@ export class Viewport {
     // but whatever was rendered into a target is gone: the studio the bodies
     // are lit by, the occlusion laid over them, the tracer's accumulated
     // image. Without this the bodies came back black. A GPU process that
-    // crashes takes every context with it, which a lost WebGPU device can.
+    // crashes takes every context with it.
     this.renderer.domElement.addEventListener('webglcontextrestored', () => {
       this.scene.environment = this.makeStudio();
       this.occlusion.invalidate();
@@ -593,17 +586,8 @@ export class Viewport {
     // Over the occluded raster, which it replaces once enough samples are in,
     // and under the overlays, which it must not touch.
     if (this.tracingWanted && !this.tracingSuspended) {
-      const tracer = this.ensurePathTracing();
-      tracer?.draw(bodies);
-      // The WebGPU tracer can fail after it has started, when its device is
-      // lost. The WebGL one takes over from the next frame; a WebGL tracer
-      // that fails stays failed, and the raster carries on.
-      if (tracer !== null && tracer.failed && this.webGpuTracing) {
-        tracer.dispose();
-        this.pathTracing = null;
-        this.pathTracingLoading = false;
-        this.webGpuTracing = false;
-      }
+      // A tracer that fails stays failed, and the raster carries on.
+      this.ensurePathTracing()?.draw(bodies);
     }
 
     renderer.toneMapping = THREE.NoToneMapping;
@@ -660,18 +644,9 @@ export class Viewport {
       return null;
     }
     const intensity = this.scene.environmentIntensity;
-    const loaded: Promise<Tracer> = this.webGpuTracing
-      ? import('./path-tracing-webgpu.js').then(
-          ({ WebGpuPathTracing }) =>
-            new WebGpuPathTracing(this.renderer, this.camera, this.directionalLights, studio, intensity),
-        )
-      : import('./path-tracing.js').then(
-          ({ PathTracing }) =>
-            new PathTracing(this.renderer, this.camera, this.directionalLights, studio, intensity),
-        );
-    loaded
-      .then((tracer) => {
-        this.pathTracing = tracer;
+    import('./path-tracing.js')
+      .then(({ PathTracing }) => {
+        this.pathTracing = new PathTracing(this.renderer, this.camera, this.directionalLights, studio, intensity);
       })
       .catch((error: unknown) => {
         // Left marked as loading, so a module that failed once is not fetched

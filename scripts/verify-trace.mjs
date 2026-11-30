@@ -3,8 +3,6 @@
  * by its button, that a still view gathers samples and the traced image takes
  * the bodies' pixels and no others, that moving the view drops back to the
  * rasterised bodies at once, and that turning it off puts them back exactly.
- * Then that asking for the WebGPU tracer where there is no WebGPU still
- * traces, through the WebGL one.
  *
  * Slow: compiling the tracer's shader takes a minute or more in SwiftShader,
  * and each sample most of a second.
@@ -112,8 +110,8 @@ check('off by default where the GPU is emulated', initially.software && !initial
 
 const raster = await colours();
 
-// The startup reporter is for startup. Something going wrong later, such as a
-// WebGPU device lost while tracing, is not a failure to start.
+// The startup reporter is for startup. Something going wrong later is not a
+// failure to start.
 await page.evaluate(() => { void Promise.reject(new Error('a late failure, on purpose')); });
 await page.waitForTimeout(500);
 const panel = await page.locator('.startup-error').count();
@@ -178,29 +176,6 @@ check('a lost GL context comes back shaded as it was',
 await page.waitForTimeout(3000);
 check('and tracing waits for a reload rather than resuming', (await samples()) === 0,
   `${await samples()} samples`);
-
-// A browser with no WebGPU adapter, which is what this Chromium is without
-// --enable-unsafe-webgpu. The WebGPU tracer cannot start, and must say so and
-// hand over rather than leave the view untraced.
-const gpuPage = await browser.newPage({ viewport: { width: 1280, height: 800 } });
-const gpuConsole = [];
-gpuPage.on('console', (message) => gpuConsole.push(message.text()));
-gpuPage.on('pageerror', (error) => pageErrors.push(String(error)));
-const withFlag = new URL(url);
-withFlag.searchParams.set('tracer', 'webgpu');
-await gpuPage.goto(withFlag.href, { waitUntil: 'domcontentloaded' });
-await gpuPage.locator('#kernel-status').filter({ hasText: 'kernel ready' }).waitFor({ timeout: 180_000 });
-await gpuPage.waitForTimeout(2000);
-const gpuButton = gpuPage.getByRole('button', { name: 'Path tracing' });
-if ((await gpuButton.getAttribute('aria-pressed')) !== 'true') await gpuButton.click();
-let handedOver = 0;
-for (let waited = 0; waited < 300 && handedOver < 1; waited += 1) {
-  await gpuPage.waitForTimeout(1000);
-  handedOver = await gpuPage.evaluate(() => window.wirecad.viewport.pathTracingSamples());
-}
-const said = gpuConsole.find((text) => text.includes('WebGPU path tracer unavailable')) ?? null;
-check('asked for WebGPU where there is none, it says so', said !== null, said ?? gpuConsole.slice(-3).join(' | '));
-check('and traces with WebGL instead', handedOver >= 1, `${handedOver} samples`);
 
 check('nothing threw on the page', pageErrors.length === 0, pageErrors.join(' | '));
 
