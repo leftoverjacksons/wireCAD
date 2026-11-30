@@ -63,6 +63,13 @@ architecture is in `README.md`.
 - **Topological naming.** Faces are found by normal and rank, edges by
   bounding-box fraction, direction and length. Translation preserves both, which
   is why Move is safe mid-chain; rotation would not be.
+- **A frame is two passes.** Opaque solid bodies are drawn first, tone-mapped
+  and darkened by ambient occlusion (`src/occlusion.ts`); everything else is
+  drawn over them untoned, depth-tested against them. A new opaque thing that
+  should look like part of the model has to be classed as a body in
+  `Viewport.draw`, or it gets neither. Occlusion is reused while the camera
+  and bodies are still; anything else that changes what it would show must
+  call `invalidate()`.
 - **Pixels are converted at draw time.** Arrowheads, relation marks and an
   unplaced dimension's standoff are given in pixels and turned into millimetres
   using what a pixel is currently worth. Anything that changes that — a zoom —

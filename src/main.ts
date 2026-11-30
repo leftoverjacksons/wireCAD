@@ -639,6 +639,42 @@ const redoButton = actionButton('Redo', 'Ctrl+Shift+Z', () => applyHistory('redo
 toolbar.appendAction(undoButton);
 toolbar.appendAction(redoButton);
 
+// ------------------------------------------------------------- edge overlay
+
+const EDGES_KEY = 'wirecad.edges';
+
+// Only the glyph, for the same want of room as the controller's button.
+const edgesButton = actionButton(
+  '',
+  'Show the edges of bodies over their shading',
+  () => setEdgesShown(!viewport.edgesShown()),
+  'edges',
+);
+edgesButton.setAttribute('aria-label', 'Edges');
+edgesButton.classList.add('tool-button-glyph');
+toolbar.appendAction(edgesButton);
+
+function setEdgesShown(shown: boolean): void {
+  viewport.setEdgesShown(shown);
+  edgesButton.classList.toggle('is-on', shown);
+  edgesButton.setAttribute('aria-pressed', String(shown));
+  try {
+    localStorage.setItem(EDGES_KEY, shown ? 'on' : 'off');
+  } catch {
+    // A browser that keeps nothing still has the toggle; it just forgets it.
+  }
+}
+
+{
+  let stored: string | null = null;
+  try {
+    stored = localStorage.getItem(EDGES_KEY);
+  } catch {
+    stored = null;
+  }
+  setEdgesShown(stored !== 'off');
+}
+
 // ------------------------------------------------------------ six-axis input
 
 const spaceMouse = new SpaceMouse();
