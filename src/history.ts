@@ -22,6 +22,12 @@ const SAME_SURFACE = 1.5;
  * facets differ by a few degrees.
  */
 const SAME_FACING = 0.9;
+/**
+ * How far, in pixels, a pixel holding a single sample is smoothed across its
+ * own surface. The radius shrinks with the square root of the samples, as the
+ * noise does, and is gone past about 28: a converged view is left alone.
+ */
+const SMOOTHING = 4;
 
 const FULLSCREEN_VERTEX = /* glsl */ `
   varying vec2 vUv;
@@ -138,6 +144,8 @@ export class History {
   private readonly viewProjection = new THREE.Matrix4();
   private empty = true;
   private sinceMove = 0;
+  /** A pixel's width in model units, as of the last sample. */
+  private footprint = 1;
   /** Whether the display image belongs to the current history, not a dropped one. */
   private presented = false;
 
@@ -257,6 +265,11 @@ export class History {
         colour: { value: null },
         surface: { value: null },
         gbuffer: { value: null },
+        normals: { value: null },
+        resolution: { value: new THREE.Vector2(1, 1) },
+        footprint: { value: 1 },
+        smoothing: { value: SMOOTHING },
+        facing: { value: SAME_FACING },
         opaqueAt: { value: 10 },
         clip: { value: false },
       },
@@ -265,12 +278,48 @@ export class History {
         uniform sampler2D colour;
         uniform sampler2D surface;
         uniform sampler2D gbuffer;
+        uniform sampler2D normals;
+        uniform vec2 resolution;
+        uniform float footprint;
+        uniform float smoothing;
+        uniform float facing;
         uniform float opaqueAt;
         uniform bool clip;
         varying vec2 vUv;
+
+        // A pixel with few samples, averaged with its neighbours on the same
+        // surface: facing the same way, and in the same plane to within a
+        // pixel and a half. Never across an edge into another face or the
+        // background, which is what keeps the outline and the creases sharp.
+        vec4 smoothed(vec4 c, float n) {
+          float radius = smoothing / sqrt(max(n, 1.0));
+          if (radius < 0.75) return c;
+          vec4 here = texture2D(gbuffer, vUv);
+          if (here.a < 0.5) return c;
+          vec3 facingHere = texture2D(normals, vUv).xyz;
+          vec4 sum = vec4(c.rgb * c.a, c.a);
+          float weights = 1.0;
+          for (int dy = -2; dy <= 2; dy++) {
+            for (int dx = -2; dx <= 2; dx++) {
+              if (dx == 0 && dy == 0) continue;
+              vec2 t = vUv + vec2(float(dx), float(dy)) * (radius / 2.0) / resolution;
+              vec4 there = texture2D(gbuffer, t);
+              if (there.a < 0.5) continue;
+              if (dot(texture2D(normals, t).xyz, facingHere) < facing) continue;
+              if (abs(dot(there.xyz - here.xyz, facingHere)) > 1.5 * footprint) continue;
+              float w = exp(-float(dx * dx + dy * dy) / 4.0);
+              vec4 other = texture2D(colour, t);
+              sum += vec4(other.rgb * other.a, other.a) * w;
+              weights += w;
+            }
+          }
+          sum /= weights;
+          return sum.a > 0.0 ? vec4(sum.rgb / sum.a, sum.a) : c;
+        }
+
         void main() {
-          vec4 c = texture2D(colour, vUv);
           float n = texture2D(surface, vUv).w;
+          vec4 c = smoothed(texture2D(colour, vUv), n);
           float a = c.a * clamp(n / opaqueAt, 0.0, 1.0);
           // Where the bodies are not under this pixel's centre now, the
           // rasterised edge beneath stands for the outline. A coverage carried
@@ -375,6 +424,7 @@ export class History {
     // How wide a pixel is, in model units: the orthographic view's height over
     // the drawing buffer's.
     const footprint = (camera.top - camera.bottom) / camera.zoom / this.gbuffer.height;
+    this.footprint = footprint;
     for (const material of [this.colourMaterial, this.surfaceMaterial]) {
       const u = material.uniforms;
       u.surface!.value = this.surface[0].texture;
@@ -407,6 +457,9 @@ export class History {
     u.colour!.value = this.colour[0].texture;
     u.surface!.value = this.surface[0].texture;
     u.gbuffer!.value = this.gbuffer.texture;
+    u.normals!.value = this.normals[0].texture;
+    u.resolution!.value.set(this.gbuffer.width, this.gbuffer.height);
+    u.footprint!.value = this.footprint;
     u.clip!.value = true;
     u.opaqueAt!.value = opaqueAt;
     const previous = renderer.getRenderTarget();

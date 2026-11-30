@@ -1,6 +1,6 @@
 # Reusing earlier frames in the path tracer
 
-Status: stages 1 and 2 built (`src/history.ts`), stage 2 behind `?reuse=1`; stages 3–5 proposed.
+Status: stages 1–3 built (`src/history.ts`), stages 2 and 3 behind `?reuse=1`; stages 4–5 proposed.
 
 ## Where it stands
 
@@ -101,8 +101,29 @@ Each stage merges on its own, and none makes the still view worse.
    when the tracer runs, and the stand-ins are on the default one. The
    position pass drew nothing, so every pixel looked newly revealed and no
    history survived a move.
-3. **Filter by history length.** Smooth harder where n is small, so newly
-   revealed edges are not raw grain.
+   **Corrections, after the owner tried it on a real GPU.** They saw smearing,
+   patches and trails at edges while moving, and an old image left over the
+   model.
+   - The old image was a converged view that stopped tracing and was never
+     replaced after a move. Fixed by `History.cameraMoved`, with a check in
+     `verify:trace`.
+   - The smearing came from the three-pixel match, which let one face of a
+     body take the history of the face beside it. The match now also
+     requires the same facing (cosine at least 0.9), at 1.5 pixel widths.
+   - History is read from four bilinear texels, each tested on its own,
+     rather than the nearest one, whose half-pixel errors piled up over a
+     move.
+   - The traced image is clipped to where the bodies are under the pixel's
+     centre now, so coverage carried from an old outline cannot trail.
+   - In SwiftShader, a scripted fast orbit came out visibly less grainy. It
+     did not reproduce the owner's outline trails even on the old code, so
+     those fixes are unconfirmed until tried on a GPU.
+3. **Filter by history length.** *Done.* The display pass averages a pixel
+   with its neighbours on the same surface: the same facing, and the same
+   plane to within 1.5 pixel widths. The radius is 4 pixels at one sample
+   and shrinks with the square root of n, so a converged view is untouched.
+   On the same fast orbit, neighbour-to-neighbour variation on the model
+   fell from 8.12 to 4.32. It was 9.75 before any of these changes.
 4. **Half-resolution tracing while moving**, if stage 2 costs too much frame
    rate.
 5. **Keep history across solves**, if dragging dimensions resets too often.
