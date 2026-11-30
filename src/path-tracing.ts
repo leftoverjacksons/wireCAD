@@ -65,6 +65,8 @@ export class PathTracing implements Tracer {
   private readonly composite: DenoiseMaterial;
   private readonly studio: THREE.Texture;
   private readonly history = new History();
+  /** Where tracing stops. A field, so a suite can reach it in seconds. */
+  sampleLimit = MAX_SAMPLES;
   private readonly drawingBuffer = new THREE.Vector2();
   private bodiesKey = '';
   private sceneStale = true;
@@ -147,9 +149,8 @@ export class PathTracing implements Tracer {
         this.sceneStale = false;
         this.cameraStale = false;
       } else if (this.cameraStale) {
-        // The history is kept or dropped by History.add, which can tell which
-        // of its pixels are still looking at the same surface.
         tracer.updateCamera();
+        this.history.cameraMoved(this.reuse);
         this.cameraStale = false;
       }
       // While moving, a whole sample every frame, or every frame would reset a
@@ -157,7 +158,7 @@ export class PathTracing implements Tracer {
       // keeps the interface responsive as it converges.
       const tiles = settled ? 2 : 1;
       if (tracer.tiles.x !== tiles) tracer.tiles.set(tiles, tiles);
-      if (this.history.samplesSinceMove < MAX_SAMPLES) {
+      if (this.history.samplesSinceMove < this.sampleLimit) {
         tracer.renderSample();
         // A sample is whole once its last tile is in. Taken then, and the
         // tracer started over, its target holds that one sample and nothing
