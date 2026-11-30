@@ -71,7 +71,9 @@ architecture is in `README.md`.
   and bodies are still; anything else that changes what it would show must
   call `invalidate()`. Path tracing (`src/path-tracing.ts`), when on, goes
   between the two: over the rasterised bodies, which still supply the depth,
-  and under the overlays.
+  and under the overlays. While it runs, the camera is still on the bodies'
+  own layer: anything it renders from another scene must enable the layers
+  it needs, or it silently draws nothing.
 - **Path tracing is off where WebGL is emulated**, which is everywhere the
   suites run, so only `verify:trace` exercises it. Its shader takes a minute
   or more to compile in SwiftShader and blocks the page while it does.

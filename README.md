@@ -55,6 +55,10 @@ is ready, typically around two seconds.
   CPU, where a sample takes most of a second; the tracer is only downloaded
   the first time it is turned on. After the GPU loses its context, the
   shading comes back as it was but tracing stays off until a reload.
+  Experimental: with `?reuse=1` in the address, tracing carries on while the
+  view moves and each pixel keeps its samples while its surface stays in
+  view (`docs/temporal-reuse.md`). Moving then costs one traced sample a
+  frame.
 - **A SpaceMouse** — the puck-shaped button at the end of the toolbar
   connects a 3Dconnexion SpaceMouse through WebHID, so it works in Chrome and
   Edge with no driver; the browser asks once which device, and remembers. The

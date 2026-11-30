@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 import { DenoiseMaterial, WebGLPathTracer } from 'three-gpu-pathtracer';
-import { Accumulation } from './accumulation.js';
+import { History } from './history.js';
 import { tracedStudio } from './traced-studio.js';
 import type { Tracer } from './tracing-common.js';
 import {
@@ -46,9 +46,11 @@ const DENOISE_THRESHOLD = 0.3;
  * fraction of a sample and the interface stays responsive while it converges.
  *
  * The samples are averaged here, not in the tracer: it is asked for one at a
- * time and reset after each, and `Accumulation` keeps the mean. A still view
- * converges exactly as it would in the tracer. The point is that a history
- * held here can be carried across a camera move (docs/temporal-reuse.md).
+ * time and reset after each, and `History` keeps the mean. A still view
+ * converges exactly as it would in the tracer. With `reuse` on, tracing also
+ * carries on while the view moves, one whole sample a frame, and each pixel
+ * keeps what it had whenever its surface is still in view
+ * (docs/temporal-reuse.md).
  */
 export class PathTracing implements Tracer {
   private tracer: WebGLPathTracer | null = null;
@@ -62,7 +64,7 @@ export class PathTracing implements Tracer {
    */
   private readonly composite: DenoiseMaterial;
   private readonly studio: THREE.Texture;
-  private readonly accumulation = new Accumulation();
+  private readonly history = new History();
   private readonly drawingBuffer = new THREE.Vector2();
   private bodiesKey = '';
   private sceneStale = true;
@@ -81,6 +83,8 @@ export class PathTracing implements Tracer {
     /** The rasteriser's studio, as the PMREM it lights the bodies with. */
     studio: THREE.Texture,
     environmentIntensity: number,
+    /** Carry samples across camera moves rather than starting again after each. */
+    private readonly reuse = false,
   ) {
     this.scene.add(...tracedLights(lights));
     this.studio = studio;
@@ -103,7 +107,7 @@ export class PathTracing implements Tracer {
 
   /** Samples per pixel in the traced image on screen, or zero when none is. */
   get samples(): number {
-    return this.showing ? this.accumulation.count : 0;
+    return this.showing ? this.history.samplesSinceMove : 0;
   }
 
   /** Says that the camera has moved since the last frame. */
@@ -126,32 +130,42 @@ export class PathTracing implements Tracer {
 
     this.stillFrames += 1;
     this.showing = false;
-    if (this.broken || bodies.length === 0 || this.stillFrames <= SETTLE_FRAMES) return;
+    if (this.broken || bodies.length === 0) return;
+    // Without reuse, a moving view is the rasteriser's alone, as it always was.
+    const settled = this.stillFrames > SETTLE_FRAMES;
+    if (!this.reuse && !settled) return;
 
     let tracer: WebGLPathTracer;
     try {
       tracer = this.ensureTracer();
       this.renderer.getDrawingBufferSize(this.drawingBuffer);
-      this.accumulation.setSize(this.drawingBuffer.x, this.drawingBuffer.y);
+      this.history.setSize(this.drawingBuffer.x, this.drawingBuffer.y);
       if (this.sceneStale) {
         replaceStandIns(this.scene, bodies);
         tracer.setScene(this.scene, this.camera);
-        this.accumulation.reset();
+        this.history.reset();
         this.sceneStale = false;
         this.cameraStale = false;
       } else if (this.cameraStale) {
+        // The history is kept or dropped by History.add, which can tell which
+        // of its pixels are still looking at the same surface.
         tracer.updateCamera();
-        this.accumulation.reset();
         this.cameraStale = false;
       }
-      if (this.accumulation.count < MAX_SAMPLES) {
+      // While moving, a whole sample every frame, or every frame would reset a
+      // sample before its last tile was in. Once settled, a quarter per frame
+      // keeps the interface responsive as it converges.
+      const tiles = settled ? 2 : 1;
+      if (tracer.tiles.x !== tiles) tracer.tiles.set(tiles, tiles);
+      if (this.history.samplesSinceMove < MAX_SAMPLES) {
         tracer.renderSample();
-        // A sample is whole once its last tile is in; the tracer's own count
-        // goes up by a quarter a tile. Taken then, and the tracer started
-        // over, its target holds that one sample and nothing older.
+        // A sample is whole once its last tile is in. Taken then, and the
+        // tracer started over, its target holds that one sample and nothing
+        // older.
         if (tracer.samples >= 1) {
-          this.accumulation.add(this.renderer, tracer.target.texture);
+          this.history.add(this.renderer, this.scene, this.camera, tracer.target.texture, this.reuse);
           tracer.reset();
+          this.history.present(this.renderer, OPAQUE_AT);
         }
       }
     } catch (error) {
@@ -164,18 +178,32 @@ export class PathTracing implements Tracer {
       return;
     }
 
-    const opacity = Math.min(this.accumulation.count / OPAQUE_AT, 1);
-    if (opacity <= 0) return;
+    // Without reuse the history was dropped when the view moved, and nothing
+    // shows until it has samples again; with it, each pixel fades in by its own
+    // count, which History.present has already folded into the alpha.
+    if (!this.history.ready) return;
+    if (this.history.samplesSinceMove === 0 && !this.reuse) return;
     this.showing = true;
     this.renderer.setRenderTarget(null);
-    this.composite.map = this.accumulation.texture;
-    this.composite.opacity = opacity;
+    this.composite.map = this.history.texture;
+    this.composite.opacity = 1;
     this.quad.render(this.renderer);
+  }
+
+  /**
+   * A pixel's history, in client coordinates: how many samples it holds and
+   * how much of it the bodies cover. For tests that must tell a carried
+   * history from a fresh one, which the picture alone cannot show.
+   */
+  historyAt(clientX: number, clientY: number): { samples: number; coverage: number } {
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    const ratio = this.renderer.getPixelRatio();
+    return this.history.at(this.renderer, (clientX - rect.left) * ratio, (clientY - rect.top) * ratio);
   }
 
   dispose(): void {
     this.tracer?.dispose();
-    this.accumulation.dispose();
+    this.history.dispose();
     this.quad.dispose();
     this.composite.dispose();
   }

@@ -3,6 +3,9 @@
  * by its button, that a still view gathers samples and the traced image takes
  * the bodies' pixels and no others, that moving the view drops back to the
  * rasterised bodies at once, and that turning it off puts them back exactly.
+ * Then, with ?reuse=1, that a pixel's samples survive a camera move while its
+ * surface stays in view, and are dropped where the view now shows something
+ * else, so a moved view leaves no ghost.
  *
  * Slow: compiling the tracer's shader takes a minute or more in SwiftShader,
  * and each sample most of a second.
@@ -176,6 +179,55 @@ check('a lost GL context comes back shaded as it was',
 await page.waitForTimeout(3000);
 check('and tracing waits for a reload rather than resuming', (await samples()) === 0,
   `${await samples()} samples`);
+
+const reusePage = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+reusePage.on('pageerror', (error) => pageErrors.push(String(error)));
+const reuseUrl = new URL(url);
+reuseUrl.searchParams.set('reuse', '1');
+await reusePage.goto(reuseUrl.href, { waitUntil: 'domcontentloaded' });
+await reusePage.locator('#kernel-status').filter({ hasText: 'kernel ready' }).waitFor({ timeout: 180_000 });
+await reusePage.waitForTimeout(2000);
+const reuseButton = reusePage.getByRole('button', { name: 'Path tracing' });
+if ((await reuseButton.getAttribute('aria-pressed')) !== 'true') await reuseButton.click();
+const historyAt = (p) =>
+  reusePage.evaluate(([x, y]) => window.wirecad.viewport.pathTracingHistoryAt(x, y), [p.x, p.y]);
+const sinceMove = () => reusePage.evaluate(() => window.wirecad.viewport.pathTracingSamples());
+
+let still = 0;
+for (let waited = 0; waited < 300 && still < 6; waited += 1) {
+  await reusePage.waitForTimeout(1000);
+  still = await sinceMove();
+}
+const before = await historyAt(points.body);
+check('with reuse, a still view still gathers samples', before !== null && before.samples >= 6,
+  JSON.stringify(before));
+
+// A small orbit: the probe stays on the block, seen from a little further round.
+await reusePage.mouse.move(points.empty.x, points.empty.y);
+await reusePage.mouse.down();
+await reusePage.mouse.move(points.empty.x - 25, points.empty.y + 8, { steps: 3 });
+await reusePage.mouse.up();
+await reusePage.waitForTimeout(400);
+const moved = await sinceMove();
+const carried = await historyAt(points.body);
+const onBody = await reusePage.evaluate(([x, y]) => window.wirecad.faceAt(x, y) !== null, [points.body.x, points.body.y]);
+check('a pixel whose surface stays in view keeps its samples through a move',
+  onBody && carried !== null && carried.samples > moved + 1,
+  `${carried?.samples} samples held, ${moved} taken since the move`);
+check('but no more than sixteen of them while the view moves',
+  carried !== null && carried.samples <= 17, `${carried?.samples}`);
+if (shots) await reusePage.screenshot({ path: `${shots}/trace-2-moving.png` });
+
+// A long pan: the block leaves the probe, which now looks at the background.
+await reusePage.mouse.move(points.empty.x, points.empty.y);
+await reusePage.mouse.down({ button: 'right' });
+await reusePage.mouse.move(points.empty.x + 300, points.empty.y, { steps: 4 });
+await reusePage.mouse.up({ button: 'right' });
+await reusePage.waitForTimeout(3000);
+const left = await historyAt(points.body);
+const bare = await reusePage.evaluate(([x, y]) => window.wirecad.faceAt(x, y) === null, [points.body.x, points.body.y]);
+check('where the view now shows something else, the old samples are gone',
+  bare && left !== null && left.coverage < 0.05, JSON.stringify(left));
 
 check('nothing threw on the page', pageErrors.length === 0, pageErrors.join(' | '));
 

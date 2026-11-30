@@ -1,6 +1,6 @@
 # Reusing earlier frames in the path tracer
 
-Status: stage 1 built (`src/accumulation.ts`); stages 2–5 proposed.
+Status: stages 1 and 2 built (`src/history.ts`), stage 2 behind `?reuse=1`; stages 3–5 proposed.
 
 ## Where it stands
 
@@ -86,9 +86,21 @@ Each stage merges on its own, and none makes the still view worse.
    every face, but inside the ±5 spread between two runs of the unchanged
    tracer), and the image is as smooth, so the seed does advance across
    resets. n is one number for the whole image; stage 2 needs it per pixel.
-2. **Reproject on camera moves.** The G-buffer, the history check and a
-   capped n while moving, behind a toggle until it looks right on the
-   owner's GPU.
+2. **Reproject on camera moves.** *Done, behind `?reuse=1`.* The history holds
+   colour, plus world position and n per pixel. A position pass draws the
+   bodies' world positions for the current view. A pixel keeps its history if
+   its position, put through last frame's view-projection, lands within three
+   pixel widths of the remembered surface. When nothing moved, the check is
+   skipped, so the still view converges exactly as before. While moving, the
+   tracer renders one whole sample a frame (1×1 tiles) and n is capped at 16.
+   Each pixel fades in by its own n. In SwiftShader, a pixel on the block
+   held 17 samples straight after an orbit, and a pixel the block panned
+   away from dropped to coverage 0: no ghost.
+
+   The bug on the way: the viewport has its camera on the bodies' own layer
+   when the tracer runs, and the stand-ins are on the default one. The
+   position pass drew nothing, so every pixel looked newly revealed and no
+   history survived a move.
 3. **Filter by history length.** Smooth harder where n is small, so newly
    revealed edges are not raw grain.
 4. **Half-resolution tracing while moving**, if stage 2 costs too much frame
