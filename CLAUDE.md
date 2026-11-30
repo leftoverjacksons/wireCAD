@@ -78,8 +78,8 @@ architecture is in `README.md`.
 - **WebGPU does not work here.** Chromium offers an adapter with
   `--enable-unsafe-webgpu`, then drops the instance: nothing it draws can be
   seen or read back, and the GPU process takes the WebGL context down with
-  it. The opt-in `?tracer=webgpu` tracer is therefore unverified; only its
-  fallbacks are tested. A report from someone with a GPU outranks the suite.
+  it. A WebGPU path tracer was tried (pull request 23) and removed: on the
+  owner's GPU it looked worse and converged slower than the WebGL one.
 - **three-gpu-pathtracer's WebGL helpers predate three 0.187's PMREM** and
   throw on the missing `cube_uv_reflection_fragment` chunk. The traced
   studio is made by `src/traced-studio.ts` instead; do not reach for them.

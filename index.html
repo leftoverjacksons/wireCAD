@@ -43,8 +43,8 @@
         var told = false;
         function report(what) {
           // Once the app is up, an error is the app's to show or log. Before
-          // this, an uncaught rejection from the WebGPU tracer losing its
-          // device put "did not start" over an app that had.
+          // this, any uncaught rejection, however late, put "did not start"
+          // over an app that had.
           if (told || window.__wirecadStarted === true) return;
           told = true;
 
