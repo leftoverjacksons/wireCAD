@@ -7,7 +7,7 @@ import { STILL, isStill, smoothMotion } from './input/spacemouse.js';
 import type { EdgeInfo, FaceInfo } from './geometry/kernel.js';
 import { planeYAxis } from './geometry/plane.js';
 import { Occlusion } from './occlusion.js';
-import type { Tracer } from './tracing-common.js';
+import type { PathTracing } from './path-tracing.js';
 import type { MeshKind, MeshPayload } from './worker/protocol.js';
 
 /**
@@ -140,7 +140,13 @@ export class Viewport {
   /** Whether a body's B-rep edges are drawn over it when nothing asks for them. */
   private showEdges = true;
   /** Made the first time tracing is asked for, since most of its cost is up front. */
-  private pathTracing: Tracer | null = null;
+  private pathTracing: PathTracing | null = null;
+  /**
+   * Whether traced samples outlive a camera move (docs/temporal-reuse.md).
+   * Opt-in, with `?reuse=1`, until it has been seen right on a real GPU.
+   */
+  private readonly reuseSamples =
+    typeof location !== 'undefined' && new URLSearchParams(location.search).get('reuse') === '1';
   /** Set while the tracer's module is being fetched, so it is asked for once. */
   private pathTracingLoading = false;
   private tracingWanted = false;
@@ -612,6 +618,11 @@ export class Viewport {
     return this.tracingWanted;
   }
 
+  /** A pixel's traced history, in client coordinates; for the suites. */
+  pathTracingHistoryAt(clientX: number, clientY: number): { samples: number; coverage: number } | null {
+    return this.pathTracing?.historyAt(clientX, clientY) ?? null;
+  }
+
   /** Samples per pixel in the traced image now on screen; zero when there is none. */
   pathTracingSamples(): number {
     return this.tracingWanted ? (this.pathTracing?.samples ?? 0) : 0;
@@ -635,7 +646,7 @@ export class Viewport {
    * it is wanted rather than with the page: it is a fifth of the bundle, and
    * someone who never turns tracing on never needs it.
    */
-  private ensurePathTracing(): Tracer | null {
+  private ensurePathTracing(): PathTracing | null {
     if (this.pathTracing !== null || this.pathTracingLoading) return this.pathTracing;
     this.pathTracingLoading = true;
     const studio = this.scene.environment;
@@ -646,7 +657,14 @@ export class Viewport {
     const intensity = this.scene.environmentIntensity;
     import('./path-tracing.js')
       .then(({ PathTracing }) => {
-        this.pathTracing = new PathTracing(this.renderer, this.camera, this.directionalLights, studio, intensity);
+        this.pathTracing = new PathTracing(
+          this.renderer,
+          this.camera,
+          this.directionalLights,
+          studio,
+          intensity,
+          this.reuseSamples,
+        );
       })
       .catch((error: unknown) => {
         // Left marked as loading, so a module that failed once is not fetched
