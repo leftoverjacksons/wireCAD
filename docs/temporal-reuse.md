@@ -1,6 +1,6 @@
 # Reusing earlier frames in the path tracer
 
-Status: proposed. Nothing here is built yet.
+Status: stage 1 built (`src/accumulation.ts`); stages 2–5 proposed.
 
 ## Where it stands
 
@@ -78,9 +78,14 @@ of what games do with per-pixel variance.
 
 Each stage merges on its own, and none makes the still view worse.
 
-1. **Own the accumulation.** Fresh 1-sample frames, accumulated in our
-   buffer, still views only. It should look identical to today: proves the
-   loop and the seed behaviour.
+1. **Own the accumulation.** *Done.* Fresh 1-sample frames, accumulated in
+   our buffer, still views only. The tracer keeps its 2×2 tiles: a sample
+   takes four frames, is blended in at 1/(n + 1) with the tracer's own
+   alpha-weighted formula, and the tracer is reset. At 64 samples the faces
+   measure within 2–5 levels of the tracer's own accumulation (lower on
+   every face, but inside the ±5 spread between two runs of the unchanged
+   tracer), and the image is as smooth, so the seed does advance across
+   resets. n is one number for the whole image; stage 2 needs it per pixel.
 2. **Reproject on camera moves.** The G-buffer, the history check and a
    capped n while moving, behind a toggle until it looks right on the
    owner's GPU.

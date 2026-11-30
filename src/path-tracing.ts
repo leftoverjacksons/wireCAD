@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 import { DenoiseMaterial, WebGLPathTracer } from 'three-gpu-pathtracer';
+import { Accumulation } from './accumulation.js';
 import { tracedStudio } from './traced-studio.js';
 import type { Tracer } from './tracing-common.js';
 import {
@@ -43,6 +44,11 @@ const DENOISE_THRESHOLD = 0.3;
  *
  * Each frame traces one tile of a sample, not a whole one, so a frame costs a
  * fraction of a sample and the interface stays responsive while it converges.
+ *
+ * The samples are averaged here, not in the tracer: it is asked for one at a
+ * time and reset after each, and `Accumulation` keeps the mean. A still view
+ * converges exactly as it would in the tracer. The point is that a history
+ * held here can be carried across a camera move (docs/temporal-reuse.md).
  */
 export class PathTracing implements Tracer {
   private tracer: WebGLPathTracer | null = null;
@@ -56,6 +62,8 @@ export class PathTracing implements Tracer {
    */
   private readonly composite: DenoiseMaterial;
   private readonly studio: THREE.Texture;
+  private readonly accumulation = new Accumulation();
+  private readonly drawingBuffer = new THREE.Vector2();
   private bodiesKey = '';
   private sceneStale = true;
   private cameraStale = true;
@@ -95,7 +103,7 @@ export class PathTracing implements Tracer {
 
   /** Samples per pixel in the traced image on screen, or zero when none is. */
   get samples(): number {
-    return this.showing ? (this.tracer?.samples ?? 0) : 0;
+    return this.showing ? this.accumulation.count : 0;
   }
 
   /** Says that the camera has moved since the last frame. */
@@ -123,16 +131,29 @@ export class PathTracing implements Tracer {
     let tracer: WebGLPathTracer;
     try {
       tracer = this.ensureTracer();
+      this.renderer.getDrawingBufferSize(this.drawingBuffer);
+      this.accumulation.setSize(this.drawingBuffer.x, this.drawingBuffer.y);
       if (this.sceneStale) {
         replaceStandIns(this.scene, bodies);
         tracer.setScene(this.scene, this.camera);
+        this.accumulation.reset();
         this.sceneStale = false;
         this.cameraStale = false;
       } else if (this.cameraStale) {
         tracer.updateCamera();
+        this.accumulation.reset();
         this.cameraStale = false;
       }
-      if (tracer.samples < MAX_SAMPLES) tracer.renderSample();
+      if (this.accumulation.count < MAX_SAMPLES) {
+        tracer.renderSample();
+        // A sample is whole once its last tile is in; the tracer's own count
+        // goes up by a quarter a tile. Taken then, and the tracer started
+        // over, its target holds that one sample and nothing older.
+        if (tracer.samples >= 1) {
+          this.accumulation.add(this.renderer, tracer.target.texture);
+          tracer.reset();
+        }
+      }
     } catch (error) {
       // Once, not every frame: a tracer that cannot be built here will not be
       // built on the next try either, and each try allocates a new one. With
@@ -143,17 +164,18 @@ export class PathTracing implements Tracer {
       return;
     }
 
-    const opacity = Math.min(tracer.samples / OPAQUE_AT, 1);
+    const opacity = Math.min(this.accumulation.count / OPAQUE_AT, 1);
     if (opacity <= 0) return;
     this.showing = true;
     this.renderer.setRenderTarget(null);
-    this.composite.map = tracer.target.texture;
+    this.composite.map = this.accumulation.texture;
     this.composite.opacity = opacity;
     this.quad.render(this.renderer);
   }
 
   dispose(): void {
     this.tracer?.dispose();
+    this.accumulation.dispose();
     this.quad.dispose();
     this.composite.dispose();
   }
