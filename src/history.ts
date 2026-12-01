@@ -94,7 +94,15 @@ const REPROJECT = /* glsl */ `
       vec3 facingThen = texture2D(previousNormals, t).xyz;
       // Off screen last frame, another surface, or a face turned another way.
       if (then.w <= 0.0) continue;
-      if (distance(then.xyz, here.xyz) > tolerance) continue;
+      // Measured off this surface's own plane, not straight-line: on a face
+      // seen at a steep angle, or a fillet curving away, the same surface a
+      // texel over is many pixel widths deeper. Tested in straight lines,
+      // those pixels failed every frame and restarted from one sample, which
+      // the owner saw as frayed bands along fillets and the sides of a boss.
+      // The loose bound keeps a far-off point of the same plane out.
+      vec3 apart = then.xyz - here.xyz;
+      if (abs(dot(apart, facingNow)) > tolerance) continue;
+      if (length(apart) > tolerance * 6.0) continue;
       if (dot(facingThen, facingNow) < facing) continue;
       vec2 w2 = mix(1.0 - f, f, offset);
       tapUv[i] = t;
@@ -102,8 +110,12 @@ const REPROJECT = /* glsl */ `
       total += tapWeight[i];
       fewest = min(fewest, then.w);
     }
-    // Mostly another surface: start again rather than trust a sliver.
-    if (total < 0.5) {
+    // Start again only when none of the four shows this surface. Requiring
+    // half the weight failed every pixel beside an edge, where some texels
+    // fall on the neighbouring face, and left a dotted line of restarts along
+    // each crease and rim: the frayed bands the owner saw. A texel that
+    // passes is the same surface, however little weight it had.
+    if (total < 0.01) {
       for (int i = 0; i < 4; i++) tapWeight[i] = 0.0;
       return;
     }

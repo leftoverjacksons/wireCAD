@@ -118,6 +118,18 @@ Each stage merges on its own, and none makes the still view worse.
    - In SwiftShader, a scripted fast orbit came out visibly less grainy. It
      did not reproduce the owner's outline trails even on the old code, so
      those fixes are unconfirmed until tried on a GPU.
+   - The owner's next moving frame showed frayed, speckled bands along the
+     fillets and the sides of a boss. A map of which pixels restarted
+     during an orbit found two of my own causes. First, a pixel beside an
+     edge, with some of its four texels on the next face, needed half the
+     weight to pass and restarted every frame: a dotted line along every
+     crease and rim. It now keeps whichever texels pass. Second, the match
+     measured straight-line distance, which a steep face fails a texel
+     over; it now measures distance off the surface's own plane, with a
+     loose bound of six times that in a straight line. On a boss model the
+     pixels restarted by a stepped orbit went from 14.7% to 10.5% of the
+     model. What remains is surface the orbit uncovered, and the speckle on
+     the boss's side is gone by screenshot.
 3. **Filter by history length.** *Done.* The display pass averages a pixel
    with its neighbours on the same surface: the same facing, and the same
    plane to within 1.5 pixel widths. The radius is 4 pixels at one sample
