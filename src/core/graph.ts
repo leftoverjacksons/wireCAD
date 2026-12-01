@@ -3,6 +3,8 @@ import type {
   Edge,
   EdgeId,
   GraphNode,
+  GroupId,
+  NodeGroup,
   NodeId,
   NodeSchema,
   PortDef,
@@ -23,6 +25,8 @@ export type GraphChange =
   | { kind: 'input-changed'; nodeId: NodeId; portId: PortId }
   | { kind: 'edge-added'; edgeId: EdgeId }
   | { kind: 'edge-removed'; edgeId: EdgeId }
+  | { kind: 'group-changed'; groupId: GroupId }
+  | { kind: 'group-moved'; groupId: GroupId }
   | { kind: 'document-replaced' };
 
 export type GraphListener = (change: GraphChange) => void;
@@ -31,6 +35,8 @@ export interface SerializedGraph {
   version: 1;
   nodes: GraphNode[];
   edges: Edge[];
+  /** Absent from documents saved before nodes could be grouped. */
+  groups?: NodeGroup[];
 }
 
 export interface AddNodeOptions {
@@ -51,9 +57,14 @@ export interface AddNodeOptions {
   lenient?: boolean;
 }
 
-/** Position and label are presentation-only and never affect evaluation. */
+/** Position, label and grouping are presentation-only and never affect evaluation. */
 export function affectsEvaluation(change: GraphChange): boolean {
-  return change.kind !== 'node-moved' && change.kind !== 'node-renamed';
+  return (
+    change.kind !== 'node-moved' &&
+    change.kind !== 'node-renamed' &&
+    change.kind !== 'group-changed' &&
+    change.kind !== 'group-moved'
+  );
 }
 
 export class Graph {
@@ -61,6 +72,7 @@ export class Graph {
   private edges = new Map<EdgeId, Edge>();
   private outgoing = new Map<NodeId, Set<EdgeId>>();
   private incoming = new Map<NodeId, Set<EdgeId>>();
+  private groupMap = new Map<GroupId, NodeGroup>();
   private listeners = new Set<GraphListener>();
   private counter = 0;
   /** While set, changes are made without telling anybody: loading a document. */
@@ -131,6 +143,8 @@ export class Graph {
     this.nodes.delete(nodeId);
     this.incoming.delete(nodeId);
     this.outgoing.delete(nodeId);
+    const group = this.groupOf(nodeId);
+    if (group !== undefined) this.dropMembers(group, [nodeId]);
     this.emit({ kind: 'node-removed', nodeId });
   }
 
@@ -262,6 +276,131 @@ export class Graph {
     this.emit({ kind: 'node-pinned', nodeId });
   }
 
+  // ------------------------------------------------------------------- groups
+
+  allGroups(): NodeGroup[] {
+    return [...this.groupMap.values()];
+  }
+
+  getGroup(groupId: GroupId): NodeGroup | undefined {
+    return this.groupMap.get(groupId);
+  }
+
+  requireGroup(groupId: GroupId): NodeGroup {
+    const group = this.groupMap.get(groupId);
+    if (group === undefined) throw new Error(`Unknown group: ${groupId}`);
+    return group;
+  }
+
+  /** The group a node is in. A node is in one group at most. */
+  groupOf(nodeId: NodeId): NodeGroup | undefined {
+    for (const group of this.groupMap.values()) {
+      if (group.members.includes(nodeId)) return group;
+    }
+    return undefined;
+  }
+
+  /**
+   * Gathers nodes into a group.
+   *
+   * Nodes already in another group leave it: one group per node keeps "which
+   * box is this node in" a question with one answer. Whether the set makes a
+   * sensible group is `canGroup`'s business, not this method's — the graph only
+   * records membership.
+   */
+  addGroup(
+    members: readonly NodeId[],
+    options: { id?: GroupId; label?: string; collapsed?: boolean; position?: { x: number; y: number }; pinned?: boolean } = {},
+  ): NodeGroup {
+    const unique = [...new Set(members)];
+    if (unique.length === 0) throw new Error('A group needs at least one node');
+    for (const nodeId of unique) this.requireNode(nodeId);
+
+    const id = options.id ?? this.freshId('g');
+    if (this.groupMap.has(id)) throw new Error(`Duplicate group id: ${id}`);
+
+    for (const nodeId of unique) {
+      const previous = this.groupOf(nodeId);
+      if (previous !== undefined) this.dropMembers(previous, [nodeId]);
+    }
+
+    const group: NodeGroup = {
+      id,
+      members: unique,
+      position: options.position ?? this.cornerOf(unique),
+    };
+    if (options.label !== undefined && options.label.trim() !== '') group.label = options.label.trim();
+    if (options.collapsed === true) group.collapsed = true;
+    if (options.pinned === true) group.pinned = true;
+    this.groupMap.set(id, group);
+    this.emit({ kind: 'group-changed', groupId: id });
+    return group;
+  }
+
+  /** Lets the nodes go; they stay exactly as they are, only ungathered. */
+  removeGroup(groupId: GroupId): void {
+    this.requireGroup(groupId);
+    this.groupMap.delete(groupId);
+    this.emit({ kind: 'group-changed', groupId });
+  }
+
+  setGroupCollapsed(groupId: GroupId, collapsed: boolean): void {
+    const group = this.requireGroup(groupId);
+    if (collapsed === (group.collapsed === true)) return;
+    if (collapsed) {
+      group.collapsed = true;
+      // The box appears where the nodes it stands for were, not wherever it
+      // was the last time it was shut.
+      if (group.pinned !== true) group.position = this.cornerOf(group.members);
+    } else {
+      delete group.collapsed;
+    }
+    this.emit({ kind: 'group-changed', groupId });
+  }
+
+  /** An empty name hands the group back to its default name. */
+  setGroupLabel(groupId: GroupId, label: string | undefined): void {
+    const group = this.requireGroup(groupId);
+    if (label === undefined || label.trim() === '') delete group.label;
+    else group.label = label.trim();
+    this.emit({ kind: 'group-changed', groupId });
+  }
+
+  setGroupPosition(groupId: GroupId, position: { x: number; y: number }): void {
+    this.requireGroup(groupId).position = position;
+    this.emit({ kind: 'group-moved', groupId });
+  }
+
+  setGroupPinned(groupId: GroupId, pinned: boolean): void {
+    const group = this.requireGroup(groupId);
+    if (pinned === (group.pinned === true)) return;
+    if (pinned) group.pinned = true;
+    else delete group.pinned;
+    this.emit({ kind: 'group-changed', groupId });
+  }
+
+  /** Top-left of the nodes' positions. */
+  private cornerOf(members: readonly NodeId[]): { x: number; y: number } {
+    let x = Infinity;
+    let y = Infinity;
+    for (const nodeId of members) {
+      const node = this.nodes.get(nodeId);
+      if (node === undefined) continue;
+      x = Math.min(x, node.position.x);
+      y = Math.min(y, node.position.y);
+    }
+    return Number.isFinite(x) ? { x, y } : { x: 0, y: 0 };
+  }
+
+  /** Takes nodes out of a group, and the group away once nothing is left in it. */
+  private dropMembers(group: NodeGroup, nodeIds: readonly NodeId[]): void {
+    group.members = group.members.filter((id) => !nodeIds.includes(id));
+    if (group.members.length === 0) this.groupMap.delete(group.id);
+    this.emit({ kind: 'group-changed', groupId: group.id });
+  }
+
+  // -------------------------------------------------------------------- wires
+
   /** The reason this connection would be refused, or null if it is allowed. */
   canConnect(from: PortRef, to: PortRef): string | null {
     const source = this.nodes.get(from.node);
@@ -390,6 +529,15 @@ export class Graph {
       version: 1,
       nodes: this.allNodes().map((node) => ({ ...node, inputs: { ...node.inputs } })),
       edges: this.allEdges(),
+      ...(this.groupMap.size === 0
+        ? {}
+        : {
+            groups: this.allGroups().map((group) => ({
+              ...group,
+              members: [...group.members],
+              position: { ...group.position },
+            })),
+          }),
     };
   }
 
@@ -411,6 +559,7 @@ export class Graph {
     this.edges = scratch.edges;
     this.outgoing = scratch.outgoing;
     this.incoming = scratch.incoming;
+    this.groupMap = scratch.groupMap;
     this.counter = scratch.counter;
   }
 
@@ -432,12 +581,31 @@ export class Graph {
         });
       }
       for (const edge of data.edges) this.connect(edge.from, edge.to, edge.id);
+      // A group naming a node the document no longer has keeps the rest; the
+      // worker is handed documents with nodes filtered out, and a group is
+      // only ever presentation.
+      for (const group of data.groups ?? []) {
+        const members = group.members.filter((id) => this.nodes.has(id));
+        if (members.length === 0) continue;
+        this.addGroup(members, {
+          id: group.id,
+          position: { ...group.position },
+          ...(group.label !== undefined ? { label: group.label } : {}),
+          ...(group.collapsed === true ? { collapsed: true } : {}),
+          ...(group.pinned === true ? { pinned: true } : {}),
+        });
+      }
     } finally {
       this.quiet = previous;
     }
 
     let highest = 0;
-    for (const id of [...data.nodes.map((n) => n.id), ...data.edges.map((e) => e.id)]) {
+    const ids = [
+      ...data.nodes.map((n) => n.id),
+      ...data.edges.map((e) => e.id),
+      ...(data.groups ?? []).map((g) => g.id),
+    ];
+    for (const id of ids) {
       const suffix = Number.parseInt(id.slice(1), 10);
       if (Number.isFinite(suffix) && suffix > highest) highest = suffix;
     }

@@ -1,6 +1,7 @@
 import type { Graph } from '../core/graph.js';
+import { betweenNode, canGroup, groupName } from '../core/groups.js';
 import { branchOf, passThroughOf } from '../core/rewire.js';
-import type { DataType, NodeId } from '../core/types.js';
+import type { DataType, GroupId, NodeId } from '../core/types.js';
 import { typeLabel } from './kind.js';
 import type { MenuItem } from './menu.js';
 
@@ -27,6 +28,9 @@ export type NodeMenuAction =
   | 'suppress'
   | 'unsuppress'
   | 'unpin'
+  | 'group'
+  | 'roll-up'
+  | 'ungroup'
   | 'delete'
   | 'delete-branch';
 
@@ -42,6 +46,8 @@ export interface NodeMenuState {
   shown: boolean;
   /** The point in the history the view is rolled back to, if it is. */
   rolledBackTo?: NodeId | null;
+  /** Nodes picked together for grouping, this one among them or not. */
+  picked?: readonly NodeId[];
 }
 
 function nameOf(graph: Graph, nodeId: NodeId): string {
@@ -174,6 +180,8 @@ export function nodeMenu(graph: Graph, nodeId: NodeId, state: NodeMenuState): No
     items.push({ action: 'unpin', label: 'Unpin', detail: 'let the layout place it' });
   }
 
+  items.push(...groupingItems(graph, nodeId, state.picked ?? []));
+
   const damage = describeDelete(deleteOutcome(graph, nodeId));
   items.push({
     action: 'delete',
@@ -192,5 +200,73 @@ export function nodeMenu(graph: Graph, nodeId: NodeId, state: NodeMenuState): No
     });
   }
 
+  return items;
+}
+
+/**
+ * Grouping, from a node: gather what is picked, or roll up or let go of the
+ * group the node is already in.
+ */
+function groupingItems(graph: Graph, nodeId: NodeId, picked: readonly NodeId[]): NodeMenuItem[] {
+  const items: NodeMenuItem[] = [];
+  // What a right-click means to group: the picked nodes if this is one of them,
+  // otherwise this node alone — which is not enough, and says so.
+  const set = picked.includes(nodeId) ? picked : [nodeId];
+  const refusal = canGroup(graph, set);
+  items.push(
+    refusal === null
+      ? { action: 'group', label: 'Group', detail: `${nodes(set.length)} into one box`, divide: true }
+      : { action: 'group', label: 'Group', refusal, divide: true },
+  );
+
+  const group = graph.groupOf(nodeId);
+  if (group !== undefined) {
+    const between = betweenNode(graph, new Set(group.members));
+    items.push(
+      between === null
+        ? { action: 'roll-up', label: 'Roll up group', detail: groupName(graph, group) }
+        : {
+            action: 'roll-up',
+            label: 'Roll up group',
+            refusal: `${nameOf(graph, between)} is wired between its nodes`,
+          },
+    );
+    items.push({ action: 'ungroup', label: 'Ungroup', detail: `${nodes(group.members.length)} stay as they are` });
+  }
+  return items;
+}
+
+export type GroupMenuAction = 'expand' | 'roll-up' | 'rename-group' | 'unpin-group' | 'ungroup';
+
+export interface GroupMenuItem extends MenuItem {
+  action: GroupMenuAction;
+}
+
+/** What a right-click on a group's box or frame offers. */
+export function groupMenu(graph: Graph, groupId: GroupId): GroupMenuItem[] {
+  const group = graph.requireGroup(groupId);
+  const items: GroupMenuItem[] = [];
+  const between = betweenNode(graph, new Set(group.members));
+  if (group.collapsed === true && between === null) {
+    items.push({ action: 'expand', label: 'Expand', detail: `show its ${nodes(group.members.length)}` });
+  } else if (between !== null) {
+    items.push({
+      action: 'roll-up',
+      label: 'Roll up',
+      refusal: `${nameOf(graph, between)} is wired between its nodes`,
+    });
+  } else {
+    items.push({ action: 'roll-up', label: 'Roll up', detail: 'into one box' });
+  }
+  items.push({ action: 'rename-group', label: 'Rename' });
+  if (group.pinned === true) {
+    items.push({ action: 'unpin-group', label: 'Unpin', detail: 'let the layout place it' });
+  }
+  items.push({
+    action: 'ungroup',
+    label: 'Ungroup',
+    detail: `${nodes(group.members.length)} stay as they are`,
+    divide: true,
+  });
   return items;
 }

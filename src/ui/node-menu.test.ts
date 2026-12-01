@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { Graph } from '../core/graph.js';
 import { NodeRegistry } from '../core/registry.js';
 import type { NodeDefinition, NodeId } from '../core/types.js';
-import { deleteOutcome, nodeMenu } from './node-menu.js';
+import { deleteOutcome, groupMenu, nodeMenu } from './node-menu.js';
 import type { NodeMenuAction, NodeMenuItem } from './node-menu.js';
 
 /** Shaped like the real thing: what matters here is the ports. */
@@ -212,5 +212,60 @@ describe('editing', () => {
     expect(menuFor(graph, fillet).get('edit')?.refusal).toBe('Nothing here reopens for editing');
     expect(menuFor(graph, fillet, { editable: true, shown: true }).get('edit')?.refusal)
       .toBeUndefined();
+  });
+});
+
+describe('grouping from the menu', () => {
+  function sketchExtrudeFillet(): Graph {
+    const graph = setup();
+    graph.addNode('test.sketch', { id: 's' });
+    graph.addNode('test.extrude', { id: 'e' });
+    graph.addNode('test.fillet', { id: 'f' });
+    graph.connect({ node: 's', port: 'profile' }, { node: 'e', port: 'profile' });
+    graph.connect({ node: 'e', port: 'solid' }, { node: 'f', port: 'solid' });
+    return graph;
+  }
+  const entry = (items: NodeMenuItem[], action: NodeMenuAction): NodeMenuItem | undefined =>
+    items.find((item) => item.action === action);
+
+  it('groups the picked nodes when one of them is right-clicked', () => {
+    const graph = sketchExtrudeFillet();
+    const items = nodeMenu(graph, 'e', { editable: false, shown: true, picked: ['s', 'e', 'f'] });
+    expect(entry(items, 'group')).toMatchObject({ detail: '3 nodes into one box' });
+    expect(entry(items, 'group')!.refusal).toBeUndefined();
+  });
+
+  it('says how to pick more when only the clicked node would be grouped', () => {
+    const graph = sketchExtrudeFillet();
+    const items = nodeMenu(graph, 'e', { editable: false, shown: true, picked: ['s', 'f'] });
+    expect(entry(items, 'group')!.refusal).toMatch(/Shift-click/);
+  });
+
+  it('refuses a group that skips the node between, saying which', () => {
+    const graph = sketchExtrudeFillet();
+    const items = nodeMenu(graph, 's', { editable: false, shown: true, picked: ['s', 'f'] });
+    expect(entry(items, 'group')!.refusal).toBe('Extrude is wired between them — include it too');
+  });
+
+  it('offers to roll up and to let go of the group a node is in', () => {
+    const graph = sketchExtrudeFillet();
+    graph.addGroup(['e', 'f'], { label: 'Body' });
+    const items = nodeMenu(graph, 'f', { editable: false, shown: true });
+    expect(entry(items, 'roll-up')).toMatchObject({ detail: 'Body' });
+    expect(entry(items, 'ungroup')).toMatchObject({ detail: '2 nodes stay as they are' });
+    expect(entry(nodeMenu(graph, 's', { editable: false, shown: true }), 'ungroup')).toBeUndefined();
+  });
+});
+
+describe('a group box placed by hand', () => {
+  it('offers to hand it back to the layout, and only then', () => {
+    const graph = setup();
+    graph.addNode('test.sketch', { id: 's' });
+    graph.addNode('test.extrude', { id: 'e' });
+    graph.connect({ node: 's', port: 'profile' }, { node: 'e', port: 'profile' });
+    const group = graph.addGroup(['s', 'e']);
+    expect(groupMenu(graph, group.id).some((item) => item.action === 'unpin-group')).toBe(false);
+    graph.setGroupPinned(group.id, true);
+    expect(groupMenu(graph, group.id).some((item) => item.action === 'unpin-group')).toBe(true);
   });
 });

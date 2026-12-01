@@ -15,9 +15,10 @@ architecture is in `README.md`.
   CHROMIUM_PATH=/opt/pw-browsers/chromium npm run verify:browser
   ```
 
-  There are twenty-two, one `verify:<name>` script each: `browser shell edges
+  There are twenty-three, one `verify:<name>` script each: `browser shell edges
   profile extrude links constraints preview ghost drag glyphs datums menu move
-  edit rollback viewport-menu references operation offset spacemouse trace`. They take several minutes together
+  edit rollback viewport-menu references operation offset spacemouse trace
+  groups`. They take several minutes together
   and they are the only thing that actually tests geometry, because the kernel
   is WebAssembly and does not run in the unit suite.
 - Anything about the interface is claimed only after looking at a screenshot.
@@ -92,6 +93,11 @@ architecture is in `README.md`.
   unplaced dimension's standoff are given in pixels and turned into millimetres
   using what a pixel is currently worth. Anything that changes that — a zoom —
   has to redraw them, or they silently become model-sized.
+- **A group is presentation, and must stay convex.** Groups live on the
+  `Graph` beside the nodes and never reach the evaluator's hash. A rolled-up
+  group is one unit to the layout, so no wire may leave it and come back in —
+  that would be a cycle. `canGroup` refuses such a set; a group made
+  non-convex later by rewiring is drawn open and says why.
 - **The camera's matrices are stale until something draws.** Call
   `updateMatrixWorld()` before projecting or raycasting, or you measure against
   the view before last.

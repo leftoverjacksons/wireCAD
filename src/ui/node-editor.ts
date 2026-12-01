@@ -1,13 +1,16 @@
 import type { NodeStatus } from '../core/evaluator.js';
 import type { Graph, GraphChange } from '../core/graph.js';
+import { betweenNode, canGroup, defaultGroupName, expandGroup, groupName, isRolledUp, rolledUpGroupOf } from '../core/groups.js';
 import { branchOf, removeAndHeal } from '../core/rewire.js';
-import type { Edge, EdgeId, NodeId, NodeSchema, PortRef, Value } from '../core/types.js';
+import type { Edge, EdgeId, GroupId, NodeId, NodeSchema, PortRef, Value } from '../core/types.js';
 import { isPlane } from '../core/types.js';
 import type { NodeReport } from '../worker/protocol.js';
 import { nodeKind } from './kind.js';
 import { showMenu } from './menu.js';
-import type { NodeMenuAction } from './node-menu.js';
-import { nodeMenu } from './node-menu.js';
+import type { GroupMenuAction, NodeMenuAction } from './node-menu.js';
+import { groupMenu, nodeMenu } from './node-menu.js';
+import type { RollupBox } from './rollup.js';
+import { rollupBox, unitOfGroup } from './rollup.js';
 import {
   HEADER_HEIGHT,
   NODE_WIDTH,
@@ -26,8 +29,14 @@ export interface NodeEditorCallbacks {
   onNodeDragged?(nodeId: NodeId, at: { x: number; y: number }): void;
   /** A drag is over; `moved` is false for a press that never went anywhere. */
   onNodeDropped?(nodeId: NodeId, moved: boolean): void;
-  /** Where a node is on its way to, when the layout is moving it. */
-  targetOf?(nodeId: NodeId): { x: number; y: number } | null;
+  /** A rolled-up group's box is being dragged by hand, and is here now. */
+  onGroupDragged?(groupId: GroupId, at: { x: number; y: number }): void;
+  onGroupDropped?(groupId: GroupId, moved: boolean): void;
+  /**
+   * Where a node is on its way to, when the layout is moving it. A rolled-up
+   * group is asked about by `unitOfGroup(its id)`.
+   */
+  targetOf?(unit: string): { x: number; y: number } | null;
   onDocumentChanged(): void;
   onSelectionChanged(nodeId: NodeId | null): void;
   /**
@@ -68,7 +77,41 @@ type Drag =
       offsetY: number;
       captured: boolean;
     }
+  | {
+      kind: 'group';
+      pointerId: number;
+      groupId: GroupId;
+      offsetX: number;
+      offsetY: number;
+      captured: boolean;
+    }
+  | {
+      kind: 'marquee';
+      pointerId: number;
+      startX: number;
+      startY: number;
+      before: ReadonlySet<NodeId>;
+      element: HTMLElement;
+    }
   | { kind: 'wire'; pointerId: number; origin: PortRef; fromOutput: boolean };
+
+interface BoxView {
+  element: HTMLElement;
+  box: RollupBox;
+  statusEl: HTMLElement;
+}
+
+/** Room a group's halo leaves around its nodes, and the tab its name is on. */
+const HALO_PAD = 10;
+const HALO_BRIDGE = 30;
+const FRAME_TAB = 18;
+
+interface FrameView {
+  /** Drawn in the wire layer, under the wires: the members and what joins them. */
+  halo: SVGGElement;
+  /** The group's name and its roll-up button, above its top member. */
+  tab: HTMLElement;
+}
 
 const MIN_ZOOM = 0.15;
 const MAX_ZOOM = 2.5;
@@ -93,6 +136,10 @@ export class NodeEditor {
   private readonly hud: HTMLElement;
 
   private readonly views = new Map<NodeId, NodeView>();
+  /** Rolled-up groups, drawn as one box each. */
+  private readonly boxes = new Map<GroupId, BoxView>();
+  /** Open groups, drawn as a halo around their nodes. */
+  private readonly frames = new Map<GroupId, FrameView>();
   private readonly wires = new Map<EdgeId, { visible: SVGPathElement; hit: SVGPathElement }>();
 
   private ghost: SVGPathElement | null = null;
@@ -100,6 +147,13 @@ export class NodeEditor {
   private closeMenu: () => void = () => undefined;
   private drag: Drag | null = null;
   private selected: NodeId | null = null;
+  /**
+   * Nodes picked together, for grouping. The selection is the one node the
+   * rest of the program is told about; picking more alongside it with Shift
+   * is the graph view's own business.
+   */
+  private picked = new Set<NodeId>();
+  private selectedGroup: GroupId | null = null;
 
   private pan = { x: 60, y: 40 };
   private zoom = 1;
@@ -157,10 +211,19 @@ export class NodeEditor {
 
   private onGraphChange(change: GraphChange): void {
     switch (change.kind) {
-      case 'node-moved':
+      case 'node-moved': {
         this.positionNode(change.nodeId);
         this.redrawWiresFor(change.nodeId);
+        const group = this.graph.groupOf(change.nodeId);
+        if (group !== undefined) this.positionFrame(group.id);
         break;
+      }
+      case 'group-moved': {
+        this.positionBox(change.groupId);
+        const group = this.graph.getGroup(change.groupId);
+        for (const member of group?.members ?? []) this.redrawWiresFor(member);
+        break;
+      }
       case 'input-changed': {
         // A node whose ports depend on its own inputs may have just grown one
         // or lost one — a sketch dimension added or removed. Only then is the
@@ -236,6 +299,16 @@ export class NodeEditor {
    * the same gesture on two nodes, and only the menu can tell them apart.
    */
   private onContextMenu(event: MouseEvent): void {
+    const groupEl = (event.target as HTMLElement).closest<HTMLElement>('[data-group-id]');
+    const groupId = groupEl?.dataset.groupId;
+    if (groupId !== undefined && this.graph.getGroup(groupId) !== undefined) {
+      event.preventDefault();
+      this.container.focus();
+      this.selectGroup(groupId);
+      this.openGroupMenu(groupId, event.clientX, event.clientY);
+      return;
+    }
+
     const nodeEl = (event.target as HTMLElement).closest<HTMLElement>('.node');
     const nodeId = nodeEl?.dataset.nodeId;
     if (nodeId === undefined || this.graph.getNode(nodeId) === undefined) {
@@ -245,8 +318,48 @@ export class NodeEditor {
 
     event.preventDefault();
     this.container.focus();
-    this.select(nodeId);
+    // A right-click on one of the picked nodes is about all of them; anywhere
+    // else it starts over from this one.
+    if (this.picked.has(nodeId)) this.setPrimary(nodeId);
+    else this.select(nodeId);
     this.openMenu(nodeId, event.clientX, event.clientY);
+  }
+
+  private openGroupMenu(groupId: GroupId, clientX: number, clientY: number): void {
+    const group = this.graph.requireGroup(groupId);
+    this.closeMenu();
+    this.closeMenu = showMenu(this.container, {
+      title: groupName(this.graph, group),
+      items: groupMenu(this.graph, groupId),
+      clientX,
+      clientY,
+      onChoose: (action) => this.runGroupAction(groupId, action as GroupMenuAction),
+    });
+  }
+
+  runGroupAction(groupId: GroupId, action: GroupMenuAction): void {
+    this.closeMenu();
+    if (this.graph.getGroup(groupId) === undefined) return;
+    switch (action) {
+      case 'expand':
+        this.setRolledUp(groupId, false);
+        return;
+      case 'roll-up':
+        this.setRolledUp(groupId, true);
+        return;
+      case 'rename-group':
+        this.beginGroupRename(groupId);
+        return;
+      case 'unpin-group':
+        this.callbacks.onBeforeChange();
+        this.graph.setGroupPinned(groupId, false);
+        return;
+      case 'ungroup':
+        this.callbacks.onBeforeChange();
+        if (this.selectedGroup === groupId) this.selectedGroup = null;
+        this.graph.removeGroup(groupId);
+        return;
+    }
   }
 
   private openMenu(nodeId: NodeId, clientX: number, clientY: number): void {
@@ -257,6 +370,7 @@ export class NodeEditor {
         editable: this.callbacks.canEdit(nodeId),
         shown: this.shownNodes.has(nodeId),
         rolledBackTo: this.marker,
+        picked: [...this.picked],
       }),
       clientX,
       clientY,
@@ -285,10 +399,14 @@ export class NodeEditor {
       case 'return':
         this.callbacks.onRollBack(null);
         return;
-      case 'rename':
+      case 'rename': {
+        // A node inside a rolled-up box has no title on screen to type into.
+        const hiding = rolledUpGroupOf(this.graph, nodeId);
+        if (hiding !== undefined) this.setRolledUp(hiding.id, false);
         this.reveal(nodeId);
         this.beginRename(nodeId);
         return;
+      }
       case 'hide':
       case 'show':
         this.callbacks.onBeforeChange();
@@ -310,6 +428,15 @@ export class NodeEditor {
         this.callbacks.onBeforeChange();
         this.graph.setPinned(nodeId, false);
         return;
+      case 'group':
+        this.groupPicked(this.picked.has(nodeId) ? [...this.picked] : [nodeId]);
+        return;
+      case 'roll-up':
+      case 'ungroup': {
+        const group = this.graph.groupOf(nodeId);
+        if (group !== undefined) this.runGroupAction(group.id, action);
+        return;
+      }
       case 'delete':
         this.deleteNode(nodeId);
         return;
@@ -356,14 +483,43 @@ export class NodeEditor {
 
     for (const view of this.views.values()) view.element.remove();
     this.views.clear();
+    for (const box of this.boxes.values()) box.element.remove();
+    this.boxes.clear();
+    for (const frame of this.frames.values()) {
+      frame.halo.remove();
+      frame.tab.remove();
+    }
+    this.frames.clear();
     for (const wire of this.wires.values()) {
       wire.visible.remove();
       wire.hit.remove();
     }
     this.wires.clear();
 
-    for (const node of this.graph.allNodes()) this.createNodeView(node.id);
-    for (const edge of this.graph.allEdges()) this.createWire(edge);
+    // Whatever was picked or selected may have gone with an undo.
+    for (const id of [...this.picked]) if (this.graph.getNode(id) === undefined) this.picked.delete(id);
+    if (this.selectedGroup !== null && this.graph.getGroup(this.selectedGroup) === undefined) {
+      this.selectedGroup = null;
+    }
+
+    const hidden = new Set<NodeId>();
+    for (const group of this.graph.allGroups()) {
+      if (isRolledUp(this.graph, group)) {
+        for (const member of group.members) hidden.add(member);
+        this.createBoxView(group.id);
+      } else {
+        this.createFrame(group.id);
+      }
+    }
+    for (const node of this.graph.allNodes()) {
+      if (!hidden.has(node.id)) this.createNodeView(node.id);
+    }
+    for (const edge of this.graph.allEdges()) {
+      // A wire from one member of a rolled-up group to another is inside the box.
+      const inside = rolledUpGroupOf(this.graph, edge.from.node);
+      if (inside !== undefined && inside.members.includes(edge.to.node)) continue;
+      this.createWire(edge);
+    }
 
     this.applySelection();
     this.applyRollback();
@@ -566,6 +722,308 @@ export class NodeEditor {
     this.positionNode(nodeId);
   }
 
+  // ------------------------------------------------------------------- groups
+
+  /**
+   * A rolled-up group: one box, showing the ports its members are wired
+   * through. Each port dot is the member's own port, so wiring to the box is
+   * wiring to the member; the box is not a node of its own.
+   */
+  private createBoxView(groupId: GroupId): void {
+    const group = this.graph.requireGroup(groupId);
+    const box = rollupBox(this.graph, group);
+
+    const element = document.createElement('div');
+    element.className = 'node node-rollup';
+    element.dataset.groupId = groupId;
+    element.style.width = `${NODE_WIDTH}px`;
+    element.style.height = `${box.height}px`;
+
+    const header = document.createElement('div');
+    header.className = 'node-header';
+    header.style.height = `${HEADER_HEIGHT}px`;
+    header.dataset.dragHandle = 'true';
+
+    header.append(this.chevron(groupId, true));
+
+    const title = document.createElement('span');
+    title.className = 'node-title';
+    title.textContent = groupName(this.graph, group);
+    title.title = 'Double-click to rename';
+    title.addEventListener('dblclick', (event) => {
+      event.stopPropagation();
+      this.beginGroupRename(groupId);
+    });
+    header.append(title);
+
+    const count = document.createElement('span');
+    count.className = 'node-kind rollup-count';
+    count.textContent = `${group.members.length} nodes`;
+    header.append(count);
+
+    const statusEl = document.createElement('span');
+    statusEl.className = 'node-status';
+    header.append(statusEl);
+    element.append(header);
+
+    for (let row = 0; row < box.rows; row++) {
+      const rowEl = document.createElement('div');
+      rowEl.className = 'node-row';
+      rowEl.style.top = `${HEADER_HEIGHT + row * ROW_HEIGHT}px`;
+      rowEl.style.height = `${ROW_HEIGHT}px`;
+
+      const input = box.boundary.inputs[row];
+      if (input !== undefined) {
+        const dot = document.createElement('div');
+        dot.className = `port port-in type-${input.type}`;
+        dot.dataset.nodeId = input.node;
+        dot.dataset.portId = input.port;
+        dot.dataset.direction = 'input';
+        dot.style.top = `${portCentreY(row)}px`;
+        element.append(dot);
+        const label = document.createElement('span');
+        label.className = 'port-label';
+        label.textContent = input.label;
+        rowEl.append(label);
+      }
+
+      const output = box.boundary.outputs[row];
+      if (output !== undefined) {
+        const dot = document.createElement('div');
+        dot.className = `port port-out type-${output.type}`;
+        dot.dataset.nodeId = output.node;
+        dot.dataset.portId = output.port;
+        dot.dataset.direction = 'output';
+        dot.style.top = `${portCentreY(row)}px`;
+        element.append(dot);
+        const label = document.createElement('span');
+        label.className = 'output-label';
+        label.textContent = output.label;
+        rowEl.append(label);
+      }
+      element.append(rowEl);
+    }
+
+    this.canvas.append(element);
+    this.boxes.set(groupId, { element, box, statusEl });
+    this.positionBox(groupId);
+  }
+
+  /** The button that rolls a group up or opens it out. */
+  private chevron(groupId: GroupId, rolledUp: boolean): HTMLElement {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'group-toggle';
+    button.title = rolledUp ? 'Expand' : 'Roll up';
+    button.setAttribute('aria-label', button.title);
+    button.textContent = rolledUp ? '▸' : '▾';
+    button.addEventListener('pointerdown', (event) => event.stopPropagation());
+    button.addEventListener('click', (event) => {
+      event.stopPropagation();
+      this.setRolledUp(groupId, !rolledUp);
+    });
+    return button;
+  }
+
+  /**
+   * An open group: a tint hugging its nodes and the wires between them, with
+   * its name on a tab above the topmost.
+   *
+   * Not a rectangle round them. The layout places nodes by their wiring, not
+   * by group, so a rectangle round a group's nodes routinely takes in nodes
+   * that are not in it, and reads as though they were.
+   */
+  private createFrame(groupId: GroupId): void {
+    const group = this.graph.requireGroup(groupId);
+    const between = betweenNode(this.graph, new Set(group.members));
+
+    const halo = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+    halo.setAttribute('class', between === null ? 'group-halo' : 'group-halo group-halo-open-only');
+    halo.dataset.groupFrame = groupId;
+    // Under every wire, so the wires stay on top of the tint.
+    this.wireLayer.insertBefore(halo, this.wireLayer.firstChild);
+
+    const tab = document.createElement('div');
+    tab.className = 'group-tab';
+    tab.dataset.groupId = groupId;
+    tab.style.height = `${FRAME_TAB}px`;
+
+    // A group that has stopped being convex cannot be one box; it says why
+    // rather than offering a button that does nothing.
+    if (between === null) tab.append(this.chevron(groupId, false));
+
+    const title = document.createElement('span');
+    title.className = 'group-title';
+    title.textContent = groupName(this.graph, group);
+    title.title = 'Click to pick its nodes · double-click to rename';
+    title.addEventListener('dblclick', (event) => {
+      event.stopPropagation();
+      this.beginGroupRename(groupId);
+    });
+    tab.append(title);
+
+    if (between !== null) {
+      tab.classList.add('group-tab-open-only');
+      const note = document.createElement('span');
+      note.className = 'group-note';
+      const name = this.graph.getNode(between)?.label ?? this.graph.schemaOf(between).label;
+      note.textContent = `can't roll up: ${name} is wired between`;
+      tab.append(note);
+    }
+
+    this.canvas.append(tab);
+    this.frames.set(groupId, { halo, tab });
+    this.positionFrame(groupId);
+  }
+
+  private positionFrame(groupId: GroupId): void {
+    const frame = this.frames.get(groupId);
+    const group = this.graph.getGroup(groupId);
+    if (frame === undefined || group === undefined) return;
+    const members = new Set(group.members);
+    const svg = 'http://www.w3.org/2000/svg';
+    const shapes: SVGElement[] = [];
+
+    let top: { x: number; y: number } | null = null;
+    for (const member of group.members) {
+      const node = this.graph.getNode(member);
+      if (node === undefined) continue;
+      const height = nodeHeight(this.graph.schemaOf(member));
+      const rect = document.createElementNS(svg, 'rect');
+      rect.setAttribute('x', String(node.position.x - HALO_PAD));
+      rect.setAttribute('y', String(node.position.y - HALO_PAD));
+      rect.setAttribute('width', String(NODE_WIDTH + HALO_PAD * 2));
+      rect.setAttribute('height', String(height + HALO_PAD * 2));
+      rect.setAttribute('rx', '12');
+      shapes.push(rect);
+      if (top === null || node.position.y < top.y || (node.position.y === top.y && node.position.x < top.x)) {
+        top = node.position;
+      }
+
+      // Each wire from one member to another, broadened, so the tint reads as
+      // one region rather than islands.
+      for (const edge of this.graph.outgoingEdges(member)) {
+        if (!members.has(edge.to.node)) continue;
+        const from = this.outputAnchor(edge.from);
+        const to = this.inputAnchor(edge.to);
+        const bridge = document.createElementNS(svg, 'path');
+        bridge.setAttribute('d', wirePath(from.x, from.y, to.x, to.y));
+        bridge.setAttribute('class', 'group-bridge');
+        bridge.setAttribute('stroke-width', String(HALO_BRIDGE));
+        shapes.push(bridge);
+      }
+    }
+    frame.halo.replaceChildren(...shapes);
+
+    if (top !== null) {
+      frame.tab.style.left = `${top.x - HALO_PAD}px`;
+      frame.tab.style.top = `${top.y - HALO_PAD - FRAME_TAB + 4}px`;
+    }
+  }
+
+  private positionBox(groupId: GroupId): void {
+    const view = this.boxes.get(groupId);
+    const group = this.graph.getGroup(groupId);
+    if (view === undefined || group === undefined) return;
+    view.element.style.left = `${group.position.x}px`;
+    view.element.style.top = `${group.position.y}px`;
+  }
+
+  /** Gathers nodes into a group, rolled up: grouping is asked for to tidy. */
+  groupPicked(nodeIds: readonly NodeId[]): void {
+    const refusal = canGroup(this.graph, nodeIds);
+    if (refusal !== null) {
+      this.flash(refusal);
+      return;
+    }
+    this.callbacks.onBeforeChange();
+    const group = this.graph.addGroup(nodeIds);
+    this.graph.setGroupCollapsed(group.id, true);
+    this.picked.clear();
+    this.select(null);
+    this.selectGroup(group.id);
+    this.notify(`${nodeIds.length} nodes rolled up — ▸ opens them`, false);
+  }
+
+  private setRolledUp(groupId: GroupId, rolledUp: boolean): void {
+    const group = this.graph.getGroup(groupId);
+    if (group === undefined) return;
+    if (rolledUp) {
+      const between = betweenNode(this.graph, new Set(group.members));
+      if (between !== null) {
+        const name = this.graph.getNode(between)?.label ?? this.graph.schemaOf(between).label;
+        this.flash(`${name} is wired between its nodes`);
+        return;
+      }
+      this.callbacks.onBeforeChange();
+      this.graph.setGroupCollapsed(groupId, true);
+      return;
+    }
+    this.callbacks.onBeforeChange();
+    expandGroup(this.graph, groupId);
+  }
+
+  private beginGroupRename(groupId: GroupId): void {
+    const host =
+      this.boxes.get(groupId)?.element.querySelector('.node-title') ??
+      this.frames.get(groupId)?.tab.querySelector('.group-title');
+    if (!(host instanceof HTMLElement)) return;
+    const group = this.graph.requireGroup(groupId);
+
+    const field = document.createElement('input');
+    field.type = 'text';
+    field.className = 'node-rename';
+    field.value = group.label ?? '';
+    field.placeholder = defaultGroupName(this.graph, group);
+    field.addEventListener('pointerdown', (event) => event.stopPropagation());
+    field.addEventListener('dblclick', (event) => event.stopPropagation());
+
+    let settled = false;
+    const finish = (commit: boolean): void => {
+      if (settled) return;
+      settled = true;
+      if (!commit) {
+        field.replaceWith(host);
+        return;
+      }
+      this.callbacks.onBeforeChange();
+      this.graph.setGroupLabel(groupId, field.value);
+    };
+    field.addEventListener('blur', () => finish(true));
+    field.addEventListener('keydown', (event) => {
+      event.stopPropagation();
+      if (event.key === 'Enter') finish(true);
+      else if (event.key === 'Escape') finish(false);
+    });
+    host.replaceWith(field);
+    field.focus();
+    field.select();
+  }
+
+  /** Where a wire meets an output, in graph space: on the node, or its box. */
+  private outputAnchor(ref: PortRef): { x: number; y: number } {
+    const group = rolledUpGroupOf(this.graph, ref.node);
+    const box = group === undefined ? undefined : this.boxes.get(group.id);
+    if (group !== undefined && box !== undefined) {
+      return { x: group.position.x + NODE_WIDTH, y: group.position.y + box.box.outputY(ref.node, ref.port) };
+    }
+    const node = this.graph.requireNode(ref.node);
+    return {
+      x: node.position.x + NODE_WIDTH,
+      y: node.position.y + outputPortY(this.graph.schemaOf(ref.node), ref.port),
+    };
+  }
+
+  private inputAnchor(ref: PortRef): { x: number; y: number } {
+    const group = rolledUpGroupOf(this.graph, ref.node);
+    const box = group === undefined ? undefined : this.boxes.get(group.id);
+    if (group !== undefined && box !== undefined) {
+      return { x: group.position.x, y: group.position.y + box.box.inputY(ref.node, ref.port) };
+    }
+    const node = this.graph.requireNode(ref.node);
+    return { x: node.position.x, y: node.position.y + inputPortY(this.graph.schemaOf(ref.node), ref.port) };
+  }
+
   private positionNode(nodeId: NodeId): void {
     const view = this.views.get(nodeId);
     if (view === undefined) return;
@@ -591,17 +1049,9 @@ export class NodeEditor {
     const wire = this.wires.get(edge.id);
     if (wire === undefined) return;
 
-    const source = this.graph.requireNode(edge.from.node);
-    const target = this.graph.requireNode(edge.to.node);
-    const sourceSchema = this.graph.schemaOf(edge.from.node);
-    const targetSchema = this.graph.schemaOf(edge.to.node);
-
-    const path = wirePath(
-      source.position.x + NODE_WIDTH,
-      source.position.y + outputPortY(sourceSchema, edge.from.port),
-      target.position.x,
-      target.position.y + inputPortY(targetSchema, edge.to.port),
-    );
+    const from = this.outputAnchor(edge.from);
+    const to = this.inputAnchor(edge.to);
+    const path = wirePath(from.x, from.y, to.x, to.y);
 
     wire.visible.setAttribute('d', path);
     wire.hit.setAttribute('d', path);
@@ -655,9 +1105,45 @@ export class NodeEditor {
       return;
     }
 
+    // A rolled-up box, or an open group's tab: the group as a whole.
+    const groupEl = target.closest<HTMLElement>('[data-group-id]');
+    if (groupEl !== null && groupEl.dataset.groupId !== undefined) {
+      const groupId = groupEl.dataset.groupId;
+      const group = this.graph.getGroup(groupId);
+      if (group === undefined) return;
+      if (!groupEl.classList.contains('node-rollup')) {
+        // The tab of an open group picks everything in it, ready to move on.
+        this.pickAll(group.members, event.shiftKey || event.ctrlKey || event.metaKey);
+        return;
+      }
+      this.selectGroup(groupId);
+      if (target.closest('[data-drag-handle]') !== null) {
+        event.preventDefault();
+        const point = this.toGraphPoint(event);
+        this.drag = {
+          kind: 'group',
+          pointerId: event.pointerId,
+          groupId,
+          offsetX: point.x - group.position.x,
+          offsetY: point.y - group.position.y,
+          captured: false,
+        };
+        this.container.setPointerCapture(event.pointerId);
+      }
+      return;
+    }
+
     const nodeEl = target.closest<HTMLElement>('.node');
     if (nodeEl !== null && nodeEl.dataset.nodeId !== undefined) {
       const nodeId = nodeEl.dataset.nodeId;
+      // Shift or Ctrl adds to what is picked, for grouping, rather than
+      // starting over; it does not start a drag, so a click that missed by a
+      // pixel cannot move the node.
+      if (event.shiftKey || event.ctrlKey || event.metaKey) {
+        event.preventDefault();
+        this.togglePicked(nodeId);
+        return;
+      }
       this.select(nodeId);
       if (target.closest('[data-drag-handle]') !== null) {
         event.preventDefault();
@@ -673,6 +1159,26 @@ export class NodeEditor {
         };
         this.container.setPointerCapture(event.pointerId);
       }
+      return;
+    }
+
+    if (event.shiftKey) {
+      // Shift-dragging the background picks every node the box touches.
+      event.preventDefault();
+      const start = this.toGraphPoint(event);
+      const element = document.createElement('div');
+      element.className = 'editor-marquee';
+      this.canvas.append(element);
+      this.drag = {
+        kind: 'marquee',
+        pointerId: event.pointerId,
+        startX: start.x,
+        startY: start.y,
+        before: new Set(this.picked),
+        element,
+      };
+      this.updateMarquee(start);
+      this.container.setPointerCapture(event.pointerId);
       return;
     }
 
@@ -724,17 +1230,13 @@ export class NodeEditor {
   private updateGhost(event: PointerEvent): void {
     if (this.drag?.kind !== 'wire' || this.ghost === null) return;
 
-    const node = this.graph.requireNode(this.drag.origin.node);
-    const schema = this.graph.schemaOf(this.drag.origin.node);
     const cursor = this.toGraphPoint(event);
 
     if (this.drag.fromOutput) {
-      const x = node.position.x + NODE_WIDTH;
-      const y = node.position.y + outputPortY(schema, this.drag.origin.port);
+      const { x, y } = this.outputAnchor(this.drag.origin);
       this.ghost.setAttribute('d', wirePath(x, y, cursor.x, cursor.y));
     } else {
-      const x = node.position.x;
-      const y = node.position.y + inputPortY(schema, this.drag.origin.port);
+      const { x, y } = this.inputAnchor(this.drag.origin);
       this.ghost.setAttribute('d', wirePath(cursor.x, cursor.y, x, y));
     }
   }
@@ -769,6 +1271,28 @@ export class NodeEditor {
       return;
     }
 
+    if (drag.kind === 'group') {
+      const point = this.toGraphPoint(event);
+      const next = {
+        x: Math.round(point.x - drag.offsetX),
+        y: Math.round(point.y - drag.offsetY),
+      };
+      const current = this.graph.requireGroup(drag.groupId).position;
+      if (next.x === current.x && next.y === current.y) return;
+      if (!drag.captured) {
+        drag.captured = true;
+        this.callbacks.onBeforeChange();
+      }
+      this.graph.setGroupPosition(drag.groupId, next);
+      this.callbacks.onGroupDragged?.(drag.groupId, next);
+      return;
+    }
+
+    if (drag.kind === 'marquee') {
+      this.updateMarquee(this.toGraphPoint(event));
+      return;
+    }
+
     this.updateGhost(event);
   }
 
@@ -784,6 +1308,41 @@ export class NodeEditor {
 
     this.endDrag();
     if (drag.kind === 'node') this.callbacks.onNodeDropped?.(drag.nodeId, drag.captured);
+    if (drag.kind === 'group') this.callbacks.onGroupDropped?.(drag.groupId, drag.captured);
+  }
+
+  /** Picks what the marquee touches, on top of what was picked before it. */
+  private updateMarquee(point: { x: number; y: number }): void {
+    const drag = this.drag;
+    if (drag?.kind !== 'marquee') return;
+    const left = Math.min(drag.startX, point.x);
+    const top = Math.min(drag.startY, point.y);
+    const right = Math.max(drag.startX, point.x);
+    const bottom = Math.max(drag.startY, point.y);
+    Object.assign(drag.element.style, {
+      left: `${left}px`,
+      top: `${top}px`,
+      width: `${right - left}px`,
+      height: `${bottom - top}px`,
+    });
+
+    const touches = (x: number, y: number, w: number, h: number): boolean =>
+      x < right && x + w > left && y < bottom && y + h > top;
+    const picked = new Set(drag.before);
+    for (const nodeId of this.views.keys()) {
+      const node = this.graph.requireNode(nodeId);
+      if (touches(node.position.x, node.position.y, NODE_WIDTH, nodeHeight(this.graph.schemaOf(nodeId)))) {
+        picked.add(nodeId);
+      }
+    }
+    for (const [groupId, view] of this.boxes) {
+      const group = this.graph.requireGroup(groupId);
+      if (touches(group.position.x, group.position.y, NODE_WIDTH, view.box.height)) {
+        for (const member of group.members) picked.add(member);
+      }
+    }
+    this.picked = picked;
+    this.applySelection();
   }
 
   private completeWire(drag: Extract<Drag, { kind: 'wire' }>, port: HTMLElement | null): void {
@@ -822,6 +1381,7 @@ export class NodeEditor {
     }
     this.ghost?.remove();
     this.ghost = null;
+    if (this.drag?.kind === 'marquee') this.drag.element.remove();
     this.drag = null;
   }
 
@@ -848,10 +1408,24 @@ export class NodeEditor {
       return;
     }
 
-    if (event.key !== 'Delete' && event.key !== 'Backspace') return;
-    if (this.selected === null) return;
     const target = event.target as HTMLElement;
     if (target.tagName === 'INPUT') return;
+
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'g') {
+      event.preventDefault();
+      if (event.shiftKey) {
+        const group =
+          (this.selectedGroup === null ? undefined : this.graph.getGroup(this.selectedGroup)) ??
+          (this.selected === null ? undefined : this.graph.groupOf(this.selected));
+        if (group !== undefined) this.runGroupAction(group.id, 'ungroup');
+        return;
+      }
+      this.groupPicked([...this.picked]);
+      return;
+    }
+
+    if (event.key !== 'Delete' && event.key !== 'Backspace') return;
+    if (this.selected === null) return;
 
     // The same deletion the menu offers, so the key and the entry mean one
     // thing: a fillet leaves the body it was rounding behind it.
@@ -876,7 +1450,12 @@ export class NodeEditor {
   // ------------------------------------------------------------------ outward
 
   select(nodeId: NodeId | null): void {
-    if (this.selected === nodeId) return;
+    this.selectedGroup = null;
+    this.picked = new Set(nodeId === null ? [] : [nodeId]);
+    if (this.selected === nodeId) {
+      this.applySelection();
+      return;
+    }
     this.selected = nodeId;
     this.applySelection();
     this.callbacks.onSelectionChanged(nodeId);
@@ -885,12 +1464,69 @@ export class NodeEditor {
   setSelection(nodeId: NodeId | null): void {
     if (this.selected === nodeId) return;
     this.selected = nodeId;
+    this.selectedGroup = null;
+    this.picked = new Set(nodeId === null ? [] : [nodeId]);
+    this.applySelection();
+  }
+
+  /** Makes this the selected node without letting go of the others picked. */
+  private setPrimary(nodeId: NodeId): void {
+    this.picked.add(nodeId);
+    this.selectedGroup = null;
+    if (this.selected !== nodeId) {
+      this.selected = nodeId;
+      this.callbacks.onSelectionChanged(nodeId);
+    }
+    this.applySelection();
+  }
+
+  private togglePicked(nodeId: NodeId): void {
+    if (this.picked.has(nodeId)) {
+      this.picked.delete(nodeId);
+      if (this.selected === nodeId) {
+        const next = [...this.picked].pop() ?? null;
+        this.selected = next;
+        this.callbacks.onSelectionChanged(next);
+      }
+      this.applySelection();
+      return;
+    }
+    this.setPrimary(nodeId);
+  }
+
+  private pickAll(nodeIds: readonly NodeId[], additive: boolean): void {
+    if (!additive) this.picked.clear();
+    for (const id of nodeIds) this.picked.add(id);
+    this.selectedGroup = null;
+    this.applySelection();
+  }
+
+  /**
+   * A rolled-up box is selected as a box. The rest of the program is told
+   * about no node, since the box is not one; its members are what is picked.
+   */
+  private selectGroup(groupId: GroupId): void {
+    const group = this.graph.requireGroup(groupId);
+    if (this.selected !== null) {
+      this.selected = null;
+      this.callbacks.onSelectionChanged(null);
+    }
+    this.selectedGroup = groupId;
+    this.picked = new Set(group.members);
     this.applySelection();
   }
 
   private applySelection(): void {
     for (const [nodeId, view] of this.views) {
       view.element.classList.toggle('node-selected', nodeId === this.selected);
+      view.element.classList.toggle('node-picked', this.picked.size > 1 && this.picked.has(nodeId));
+    }
+    for (const [groupId, view] of this.boxes) {
+      // The selection made elsewhere — a body clicked in the view — may be a
+      // node inside the box, and the box is all there is to light up.
+      const members = this.graph.getGroup(groupId)?.members ?? [];
+      const holdsSelected = this.selected !== null && members.includes(this.selected);
+      view.element.classList.toggle('node-selected', groupId === this.selectedGroup || holdsSelected);
     }
   }
 
@@ -908,6 +1544,11 @@ export class NodeEditor {
     for (const [nodeId, view] of this.views) {
       view.element.classList.toggle('node-marker', nodeId === this.marker);
       view.element.classList.toggle('node-beyond', this.beyond.has(nodeId));
+    }
+    for (const [groupId, view] of this.boxes) {
+      const members = this.graph.getGroup(groupId)?.members ?? [];
+      view.element.classList.toggle('node-marker', this.marker !== null && members.includes(this.marker));
+      view.element.classList.toggle('node-beyond', members.length > 0 && members.every((id) => this.beyond.has(id)));
     }
   }
 
@@ -933,6 +1574,28 @@ export class NodeEditor {
       view.statusEl.textContent = status === 'error' ? 'error' : '';
       view.element.title = report?.error ?? '';
     }
+
+    // A box reports the worst of what is inside it: an error hidden in a
+    // rolled-up chain must still be seen.
+    for (const [groupId, view] of this.boxes) {
+      const members = this.graph.getGroup(groupId)?.members ?? [];
+      const reports = members.map((id) => byNode.get(id));
+      const failed = reports.find((report) => report?.status === 'error');
+      const status: NodeStatus | 'stale' =
+        failed !== undefined
+          ? 'error'
+          : reports.some((report) => report?.status === 'evaluated')
+            ? 'evaluated'
+            : reports.every((report) => report?.status === 'cached')
+              ? 'cached'
+              : (reports.find((report) => report !== undefined)?.status ?? 'stale');
+      view.element.dataset.status = status;
+      view.statusEl.textContent = status === 'error' ? 'error' : '';
+      view.element.title =
+        failed === undefined
+          ? ''
+          : `${this.graph.getNode(failed.nodeId)?.label ?? this.graph.schemaOf(failed.nodeId).label}: ${failed.error ?? 'failed'}`;
+    }
   }
 
   /** Pan just enough to bring a node into view, keeping the current zoom. */
@@ -946,13 +1609,19 @@ export class NodeEditor {
 
     // Where the node is going rather than where it is: a node just made is
     // gliding to its place, and revealing the start of the glide would leave
-    // it off the edge by the time it arrives.
-    const position = this.callbacks.targetOf?.(nodeId) ?? node.position;
-    const schema = this.graph.schemaOf(nodeId);
+    // it off the edge by the time it arrives. A node inside a rolled-up box is
+    // wherever the box is.
+    const group = rolledUpGroupOf(this.graph, nodeId);
+    const box = group === undefined ? undefined : this.boxes.get(group.id);
+    const position =
+      group !== undefined
+        ? (this.callbacks.targetOf?.(unitOfGroup(group.id)) ?? group.position)
+        : (this.callbacks.targetOf?.(nodeId) ?? node.position);
+    const boxHeight = box?.box.height ?? nodeHeight(this.graph.schemaOf(nodeId));
     const left = this.pan.x + position.x * this.zoom;
     const top = this.pan.y + position.y * this.zoom;
     const right = left + NODE_WIDTH * this.zoom;
-    const bottom = top + nodeHeight(schema) * this.zoom;
+    const bottom = top + boxHeight * this.zoom;
     const margin = 32;
 
     if (right > width - margin) this.pan.x -= right - (width - margin);
@@ -974,11 +1643,19 @@ export class NodeEditor {
     let maxY = -Infinity;
 
     for (const node of nodes) {
+      if (rolledUpGroupOf(this.graph, node.id) !== undefined) continue;
       const schema = this.graph.schemaOf(node.id);
       minX = Math.min(minX, node.position.x);
       minY = Math.min(minY, node.position.y);
       maxX = Math.max(maxX, node.position.x + NODE_WIDTH);
       maxY = Math.max(maxY, node.position.y + nodeHeight(schema));
+    }
+    for (const group of this.graph.allGroups()) {
+      if (!isRolledUp(this.graph, group)) continue;
+      minX = Math.min(minX, group.position.x);
+      minY = Math.min(minY, group.position.y);
+      maxX = Math.max(maxX, group.position.x + NODE_WIDTH);
+      maxY = Math.max(maxY, group.position.y + rollupBox(this.graph, group).height);
     }
 
     const width = this.container.clientWidth;

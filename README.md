@@ -366,6 +366,22 @@ stays cached, so it is cheap to adjust a radius and try again.
   marked with a pin; everything else lays itself out around it, and makes room
   while you drag. The pin, or *Unpin* in the node's menu, hands it back to the
   layout. Pins are saved with the document.
+- **Grouping nodes** — Shift- or Ctrl-click nodes to pick several, or
+  Shift-drag across the background to pick what the box touches, then press
+  Ctrl+G (or *Group* in a picked node's menu). The nodes roll up into one box
+  named after the node they end in: its ports are the wires that cross it, plus
+  the result of whichever member nothing reads yet, and each of those is the
+  member's own port, so wiring to the box wires the node inside it. ▸ opens the
+  group out where the box was, and the open group is marked by a tint over its
+  nodes and the wires between them — not a rectangle, which in a graph laid out
+  by its wiring would take in nodes that are not members. ▾ on its tab rolls it
+  back up; clicking the tab picks its nodes. A box reports the worst status
+  inside it, so an error in a rolled-up chain is still seen. Grouping is
+  presentation only: it saves, autosaves and undoes with the document and never
+  re-solves the model. A group cannot skip a node — Sketch and Fillet without
+  the Extrude between them would be a box feeding the node that feeds it — so
+  that is refused, naming the node to include; a group later rewired that way
+  stays open and says why. Ctrl+Shift+G, or *Ungroup*, lets the nodes go.
 - **Node editor** — drag the background to pan, wheel to zoom, drag a node by its
   header. Drag between ports to wire them; drag away from a connected input to
   detach it; click a wire to cut it. Unwired numeric inputs are editable in
@@ -477,6 +493,7 @@ recomputed, blue for served from cache, red for failed.
 | `npm run verify:offset` | Checks an offset plane is drawn while it is set up, from a datum or a face, and that its arrow drags the distance |
 | `npm run verify:trace` | Turns path tracing on and checks a still view gathers samples, the traced image replaces the bodies' pixels and nothing else, moving drops it at once, and turning it off restores the rasterised bodies exactly. Slow: the tracer's shader takes a minute or more to compile in SwiftShader |
 | `npm run verify:spacemouse` | Feeds a SpaceMouse's reports to the app and checks the view pans, zooms, turns and stops the way the cap is pushed, and holds still while sketching |
+| `npm run verify:groups` | Checks nodes roll up into one box whose wires meet its ports, open out marking only their own nodes, refuse to skip a node in between, and survive undo and reload without touching the model |
 | `npm run verify:rollback` | Checks the view rolls back to a node, outlines what is built on it, and builds new features in at that point |
 
 Both `verify:` scripts need `npm run dev` already running. Set `CHROMIUM_PATH`

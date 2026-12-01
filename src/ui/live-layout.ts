@@ -1,6 +1,6 @@
 import type { Graph } from '../core/graph.js';
-import type { NodeId } from '../core/types.js';
 import { planLayout } from './layout.js';
+import { groupOfUnit, unitOfGroup } from './rollup.js';
 
 type Position = { x: number; y: number };
 
@@ -25,10 +25,11 @@ const ARRIVED = 0.5;
  * room for it as it goes; dropped, it is pinned there.
  */
 export class LiveLayout {
-  private targets = new Map<NodeId, Position>();
+  /** Keyed by node id, or by `unitOfGroup` for a rolled-up group's box. */
+  private targets = new Map<string, Position>();
   /** Nodes the layout has placed at least once; any other is new. */
-  private known = new Set<NodeId>();
-  private held = new Map<NodeId, Position>();
+  private known = new Set<string>();
+  private held = new Map<string, Position>();
   private frame: number | null = null;
   private planned = false;
   /** Set while this class moves nodes, so its own moves are not changes to react to. */
@@ -39,13 +40,14 @@ export class LiveLayout {
       if (this.moving) return;
       switch (change.kind) {
         case 'node-moved':
+        case 'group-moved':
         case 'node-renamed':
         case 'node-visibility':
         case 'node-suppressed':
           return;
         case 'document-replaced':
           // A document's nodes arrive already somewhere: none of them is new.
-          this.known = new Set(graph.allNodes().map((node) => node.id));
+          this.known = new Set(this.everyUnit());
           this.replan(true);
           return;
         default:
@@ -57,26 +59,46 @@ export class LiveLayout {
     });
   }
 
-  /** Where a node is going, or where it is if it is not going anywhere. */
-  targetOf(nodeId: NodeId): Position | null {
-    return this.targets.get(nodeId) ?? this.graph.getNode(nodeId)?.position ?? null;
+  /** Where a node or box is going, or where it is if it is not going anywhere. */
+  targetOf(unit: string): Position | null {
+    return this.targets.get(unit) ?? this.positionOf(unit) ?? null;
   }
 
-  /** A node the pointer is dragging: hold it there, and lay the rest out around it. */
-  hold(nodeId: NodeId, at: Position): void {
-    this.held.set(nodeId, at);
+  /**
+   * A node or a rolled-up group (`unitOfGroup`) the pointer is dragging: hold
+   * it there, and lay the rest out around it.
+   */
+  hold(unit: string, at: Position): void {
+    this.held.set(unit, at);
     this.replan(false);
   }
 
   /** The drag is over. */
-  release(nodeId: NodeId): void {
-    this.held.delete(nodeId);
+  release(unit: string): void {
+    this.held.delete(unit);
     this.replan(false);
+  }
+
+  /** Where a unit is now: a node's position, or a group box's. */
+  private positionOf(unit: string): Position | undefined {
+    const groupId = groupOfUnit(unit);
+    if (groupId !== null) return this.graph.getGroup(groupId)?.position;
+    return this.graph.getNode(unit)?.position;
+  }
+
+  private place(unit: string, at: Position): void {
+    const groupId = groupOfUnit(unit);
+    if (groupId !== null) this.graph.setGroupPosition(groupId, at);
+    else this.graph.setPosition(unit, at);
+  }
+
+  private everyUnit(): string[] {
+    return [...this.graph.allNodes().map((node) => node.id), ...this.graph.allGroups().map((g) => unitOfGroup(g.id))];
   }
 
   /** Lays the graph out now, without the glide: for a document that has just appeared. */
   settle(): void {
-    this.known = new Set(this.graph.allNodes().map((node) => node.id));
+    this.known = new Set(this.everyUnit());
     this.replan(true);
   }
 
@@ -90,19 +112,14 @@ export class LiveLayout {
   }
 
   private replan(instant: boolean): void {
-    const fresh = new Set(
-      this.graph
-        .allNodes()
-        .map((node) => node.id)
-        .filter((id) => !this.known.has(id)),
-    );
+    const fresh = new Set(this.everyUnit().filter((id) => !this.known.has(id)));
     this.targets = planLayout(this.graph, { hold: this.held, fresh });
     this.known = new Set(this.targets.keys());
     if (instant) {
       this.moving = true;
       try {
-        for (const [nodeId, at] of this.targets) {
-          if (!this.held.has(nodeId)) this.graph.setPosition(nodeId, at);
+        for (const [unit, at] of this.targets) {
+          if (!this.held.has(unit)) this.place(unit, at);
         }
       } finally {
         this.moving = false;
@@ -118,23 +135,20 @@ export class LiveLayout {
 
     this.moving = true;
     try {
-      for (const [nodeId, target] of this.targets) {
-        if (this.held.has(nodeId)) continue;
-        const node = this.graph.getNode(nodeId);
-        if (node === undefined) continue;
+      for (const [unit, target] of this.targets) {
+        if (this.held.has(unit)) continue;
+        const position = this.positionOf(unit);
+        if (position === undefined) continue;
 
-        const dx = target.x - node.position.x;
-        const dy = target.y - node.position.y;
+        const dx = target.x - position.x;
+        const dy = target.y - position.y;
         if (dx === 0 && dy === 0) continue;
         if (Math.abs(dx) < ARRIVED && Math.abs(dy) < ARRIVED) {
-          this.graph.setPosition(nodeId, target);
+          this.place(unit, target);
           continue;
         }
         travelling = true;
-        this.graph.setPosition(nodeId, {
-          x: node.position.x + dx * GLIDE,
-          y: node.position.y + dy * GLIDE,
-        });
+        this.place(unit, { x: position.x + dx * GLIDE, y: position.y + dy * GLIDE });
       }
     } finally {
       this.moving = false;

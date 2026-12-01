@@ -31,7 +31,8 @@
     "verify:operation": "node scripts/verify-operation.mjs",
     "verify:offset": "node scripts/verify-offset.mjs",
     "verify:spacemouse": "node scripts/verify-spacemouse.mjs",
-    "verify:trace": "node scripts/verify-trace.mjs"
+    "verify:trace": "node scripts/verify-trace.mjs",
+    "verify:groups": "node scripts/verify-groups.mjs"
   },
   "devDependencies": {
     "@types/node": "^22.20.3",

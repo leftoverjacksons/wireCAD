@@ -42,6 +42,7 @@ import type { NodeMenuAction } from './ui/node-menu.js';
 import { nodeMenu } from './ui/node-menu.js';
 import { SketchSession } from './ui/sketch-session.js';
 import { LiveLayout } from './ui/live-layout.js';
+import { unitOfGroup } from './ui/rollup.js';
 import { actionGlyph, brandMark } from './ui/icons.js';
 import { buildStarterModel } from './ui/starter.js';
 import { Toolbar } from './ui/toolbar.js';
@@ -139,7 +140,13 @@ const editor = new NodeEditor(document.getElementById('node-editor')!, graph, {
     if (moved) graph.setPinned(nodeId, true);
     layout.release(nodeId);
   },
-  targetOf: (nodeId) => layout.targetOf(nodeId),
+  // A rolled-up group's box is placed like a node, and pinned like one.
+  onGroupDragged: (groupId, at) => layout.hold(unitOfGroup(groupId), at),
+  onGroupDropped: (groupId, moved) => {
+    if (moved) graph.setGroupPinned(groupId, true);
+    layout.release(unitOfGroup(groupId));
+  },
+  targetOf: (unit) => layout.targetOf(unit),
   onDocumentChanged: () => requestSolve(),
   // The editor already holds this selection; only the viewport needs telling.
   onSelectionChanged: (nodeId) => applySelection(nodeId, false),
@@ -1133,7 +1140,10 @@ viewport.onContextPick((hit, clientX, clientY) => {
     shown: lastVisible.includes(nodeId),
     rolledBackTo: rolledBackTo,
   });
-  for (const [index, item] of onNode.entries()) {
+  // Grouping gathers nodes picked in the graph; a body clicked in the view
+  // is one thing, so only what concerns its own group is offered here.
+  const relevant = onNode.filter((item) => item.action !== 'group');
+  for (const [index, item] of relevant.entries()) {
     items.push(index === 0 && items.length > 0 ? { ...item, divide: true } : item);
   }
 
