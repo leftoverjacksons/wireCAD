@@ -2,8 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { Graph } from '../core/graph.js';
 import { NodeRegistry } from '../core/registry.js';
 import type { NodeSchema } from '../core/types.js';
-import { NODE_WIDTH, ROW_GAP, nodeHeight } from './metrics.js';
+import { COLUMN_GAP, NODE_WIDTH, ROW_GAP, nodeHeight } from './metrics.js';
 import { planLayout } from './layout.js';
+import { unitOfGroup } from './rollup.js';
 
 const solid = (type: string): NodeSchema => ({
   type,
@@ -198,5 +199,43 @@ describe('laying out the graph', () => {
     const plan = planLayout(g);
     // The far end of the chain barely notices; only the pinned end moved.
     expect(Math.abs(plan.get('d')!.y - before)).toBeLessThan(60);
+  });
+});
+
+describe('laying out a rolled-up group', () => {
+  it('places the group as one box and leaves its members where they were', () => {
+    const g = graph();
+    chain(g, ['a', 'b', 'c', 'd']);
+    for (const [id, at] of planLayout(g)) g.setPosition(id, at);
+    const b = { ...g.getNode('b')!.position };
+    const group = g.addGroup(['b', 'c']);
+    g.setGroupCollapsed(group.id, true);
+
+    const plan = planLayout(g);
+    expect(plan.has('b')).toBe(false);
+    expect(plan.has('c')).toBe(false);
+    const box = plan.get(unitOfGroup(group.id))!;
+    // One column for the two of them: d moves up to sit right after the box.
+    expect(box.x).toBeGreaterThan(plan.get('a')!.x);
+    expect(plan.get('d')!.x).toBe(box.x + NODE_WIDTH + COLUMN_GAP);
+    expect(g.getNode('b')!.position).toEqual(b);
+  });
+
+  it('keeps a pinned box where it was put', () => {
+    const g = graph();
+    chain(g, ['a', 'b', 'c']);
+    const group = g.addGroup(['a', 'b']);
+    g.setGroupCollapsed(group.id, true);
+    g.setGroupPosition(group.id, { x: -500, y: 900 });
+    g.setGroupPinned(group.id, true);
+    expect(planLayout(g).get(unitOfGroup(group.id))).toEqual({ x: -500, y: 900 });
+  });
+
+  it('lays an open group out node by node, as if it were not there', () => {
+    const g = graph();
+    chain(g, ['a', 'b', 'c']);
+    const before = planLayout(g);
+    g.addGroup(['a', 'b']);
+    expect(planLayout(g)).toEqual(before);
   });
 });

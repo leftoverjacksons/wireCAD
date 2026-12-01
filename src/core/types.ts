@@ -1,6 +1,7 @@
 export type NodeId = string;
 export type EdgeId = string;
 export type PortId = string;
+export type GroupId = string;
 
 export interface Vec3 {
   readonly x: number;
@@ -123,6 +124,24 @@ export interface GraphNode {
    * its wiring, but a node someone dragged stays where they dropped it and
    * everything else is laid out around it.
    */
+  pinned?: boolean;
+}
+
+/**
+ * Nodes gathered under one name, which can be rolled up into a single box.
+ *
+ * Purely presentation: a group never reaches the evaluator's hash, so rolling
+ * a chain up or opening it out costs no geometry.
+ */
+export interface NodeGroup {
+  readonly id: GroupId;
+  label?: string;
+  members: NodeId[];
+  /** Drawn as one box standing for all its members. */
+  collapsed?: boolean;
+  /** Where the box sits while collapsed. */
+  position: { x: number; y: number };
+  /** The box was put where it is by hand. */
   pinned?: boolean;
 }
 
