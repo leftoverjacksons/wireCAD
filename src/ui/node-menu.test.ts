@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { Graph } from '../core/graph.js';
 import { NodeRegistry } from '../core/registry.js';
 import type { NodeDefinition, NodeId } from '../core/types.js';
-import { deleteOutcome, nodeMenu } from './node-menu.js';
+import { deleteOutcome, groupMenu, nodeMenu } from './node-menu.js';
 import type { NodeMenuAction, NodeMenuItem } from './node-menu.js';
 
 /** Shaped like the real thing: what matters here is the ports. */
@@ -254,5 +254,18 @@ describe('grouping from the menu', () => {
     expect(entry(items, 'roll-up')).toMatchObject({ detail: 'Body' });
     expect(entry(items, 'ungroup')).toMatchObject({ detail: '2 nodes stay as they are' });
     expect(entry(nodeMenu(graph, 's', { editable: false, shown: true }), 'ungroup')).toBeUndefined();
+  });
+});
+
+describe('a group box placed by hand', () => {
+  it('offers to hand it back to the layout, and only then', () => {
+    const graph = setup();
+    graph.addNode('test.sketch', { id: 's' });
+    graph.addNode('test.extrude', { id: 'e' });
+    graph.connect({ node: 's', port: 'profile' }, { node: 'e', port: 'profile' });
+    const group = graph.addGroup(['s', 'e']);
+    expect(groupMenu(graph, group.id).some((item) => item.action === 'unpin-group')).toBe(false);
+    graph.setGroupPinned(group.id, true);
+    expect(groupMenu(graph, group.id).some((item) => item.action === 'unpin-group')).toBe(true);
   });
 });

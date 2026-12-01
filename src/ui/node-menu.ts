@@ -236,7 +236,7 @@ function groupingItems(graph: Graph, nodeId: NodeId, picked: readonly NodeId[]):
   return items;
 }
 
-export type GroupMenuAction = 'expand' | 'roll-up' | 'rename-group' | 'ungroup';
+export type GroupMenuAction = 'expand' | 'roll-up' | 'rename-group' | 'unpin-group' | 'ungroup';
 
 export interface GroupMenuItem extends MenuItem {
   action: GroupMenuAction;
@@ -259,6 +259,9 @@ export function groupMenu(graph: Graph, groupId: GroupId): GroupMenuItem[] {
     items.push({ action: 'roll-up', label: 'Roll up', detail: 'into one box' });
   }
   items.push({ action: 'rename-group', label: 'Rename' });
+  if (group.pinned === true) {
+    items.push({ action: 'unpin-group', label: 'Unpin', detail: 'let the layout place it' });
+  }
   items.push({
     action: 'ungroup',
     label: 'Ungroup',

@@ -350,6 +350,10 @@ export class NodeEditor {
       case 'rename-group':
         this.beginGroupRename(groupId);
         return;
+      case 'unpin-group':
+        this.callbacks.onBeforeChange();
+        this.graph.setGroupPinned(groupId, false);
+        return;
       case 'ungroup':
         this.callbacks.onBeforeChange();
         if (this.selectedGroup === groupId) this.selectedGroup = null;
