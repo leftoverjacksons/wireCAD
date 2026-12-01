@@ -1,6 +1,6 @@
 # Reusing earlier frames in the path tracer
 
-Status: stages 1–3 built (`src/history.ts`), stages 2 and 3 behind `?reuse=1`; stages 4–5 proposed.
+Status: stages 1–4 built (`src/history.ts`), stages 2–4 behind `?reuse=1`; stage 5 proposed.
 
 ## Where it stands
 
@@ -136,6 +136,22 @@ Each stage merges on its own, and none makes the still view worse.
    and shrinks with the square root of n, so a converged view is untouched.
    On the same fast orbit, neighbour-to-neighbour variation on the model
    fell from 8.12 to 4.32. It was 9.75 before any of these changes.
-4. **Half-resolution tracing while moving**, if stage 2 costs too much frame
-   rate.
+4. **Half-resolution tracing while moving.** *Done.* While the view moves,
+   the tracer renders at half size on each side (`renderScale` 0.5); once
+   settled, full size again. The history enlarges the fresh sample itself:
+   the tracer's target is nearest-filtered, which would arrive as 2×2
+   blocks. It blends the four texels around each pixel by coverage, counting
+   only those whose centre, looked up in the full-size position and normal
+   buffers, is on this pixel's surface. At full size this is the one texel
+   under the pixel, so a still view is unchanged. In SwiftShader, frames
+   while orbiting a boss model went from 1.24 to 2.31 a second (1.9×, not
+   4×, because the raster, history and buffer passes stay full size).
+
+   **Open: a dark crescent along a moving outline.** On the face beside a
+   boss, the strip most recently uncovered by an orbit comes out darker
+   than it does once settled. Measured: the history colour there is 0.57 to
+   0.68 in red against about 1.0 nearby, at 4 samples. The next strip out,
+   with 10, is right. It predates stage 4. A first guess, that outline
+   texels hand on colour mixed from both sides, was tried and made no
+   visible difference, so it was taken out again. The cause is not known.
 5. **Keep history across solves**, if dragging dimensions resets too often.

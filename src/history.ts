@@ -225,15 +225,63 @@ export class History {
     // hit and sometimes missed, and averaging its colour with the misses'
     // empty colour would darken every edge.
     this.colourMaterial = new THREE.ShaderMaterial({
-      uniforms: { ...reprojectUniforms(), history: { value: null }, fresh: { value: null } },
+      uniforms: {
+        ...reprojectUniforms(),
+        history: { value: null },
+        fresh: { value: null },
+        freshSize: { value: new THREE.Vector2(1, 1) },
+      },
       vertexShader: FULLSCREEN_VERTEX,
       fragmentShader: /* glsl */ `
         ${REPROJECT}
         uniform sampler2D history;
         uniform sampler2D fresh;
+        uniform vec2 freshSize;
+
+        // The fresh sample at this pixel. While the view moves it is traced at
+        // a lower resolution than the history, and the tracer's target is
+        // nearest-filtered, so it is enlarged here: bilinear over its four
+        // texels, by coverage, so the background around an outline does not
+        // darken it. At full resolution this is exactly the one texel under
+        // the pixel, and a still view is unchanged.
+        //
+        // Each of the four is asked what surface it saw, by looking its centre
+        // up in the full-size position and normal buffers, and only those on
+        // this pixel's surface count. Blended blind, the texels straddling a
+        // boss and the face it stands on smeared the boss's shaded side onto
+        // the face as a dark band.
+        vec4 freshAt(vec2 uv) {
+          vec2 t = uv * freshSize - 0.5;
+          vec2 base = floor(t);
+          vec2 f = t - base;
+          vec4 here = texture2D(gbuffer, uv);
+          vec3 facingHere = texture2D(normals, uv).xyz;
+          vec4 sum = vec4(0.0);
+          vec4 blind = vec4(0.0);
+          for (int i = 0; i < 4; i++) {
+            vec2 offset = vec2(float(i - (i / 2) * 2), float(i / 2));
+            vec2 at = clamp((base + offset + 0.5) / freshSize, 0.5 / freshSize, 1.0 - 0.5 / freshSize);
+            vec2 w2 = mix(1.0 - f, f, offset);
+            vec4 c = texture2D(fresh, at);
+            vec4 weighted = vec4(c.rgb * c.a, c.a) * (w2.x * w2.y);
+            blind += weighted;
+            if (here.a > 0.5) {
+              vec4 there = texture2D(gbuffer, at);
+              if (there.a < 0.5) continue;
+              if (dot(texture2D(normals, at).xyz, facingHere) < facing) continue;
+              if (abs(dot(there.xyz - here.xyz, facingHere)) > tolerance) continue;
+            }
+            sum += weighted;
+          }
+          // None of the four saw this surface, as on a sliver narrower than a
+          // traced texel: the blind blend is all there is.
+          if (sum.a <= 0.0) sum = blind;
+          return sum.a > 0.0 ? vec4(sum.rgb / sum.a, sum.a) : vec4(0.0);
+        }
+
         void main() {
           reproject();
-          vec4 now = texture2D(fresh, vUv);
+          vec4 now = freshAt(vUv);
           // The kept texels, blended by coverage so a silhouette texel's
           // colour is not diluted by the background's.
           vec4 old = vec4(0.0);
@@ -451,6 +499,8 @@ export class History {
     }
     this.colourMaterial.uniforms.history!.value = this.colour[0].texture;
     this.colourMaterial.uniforms.fresh!.value = fresh;
+    const freshImage = fresh.image as { width: number; height: number };
+    this.colourMaterial.uniforms.freshSize!.value.set(freshImage.width, freshImage.height);
     this.pass(renderer, this.colourMaterial, this.colour[1]);
     this.pass(renderer, this.surfaceMaterial, this.surface[1]);
     this.colour.reverse();

@@ -26,6 +26,15 @@ const MAX_SAMPLES = 128;
  */
 const OPAQUE_AT = 10;
 /**
+ * The resolution traced at while the view moves, as a fraction of the drawing
+ * buffer's on each side: a quarter of the pixels, so about a quarter of the
+ * cost a frame. History stays full size, and the outline is clipped to the
+ * full-size raster, so only the shading inside a face is coarser, and only
+ * until the view rests and full-size samples take over (stage 4 of
+ * docs/temporal-reuse.md).
+ */
+const MOVING_SCALE = 0.5;
+/**
  * How different two neighbouring pixels may be, in linear light, and still be
  * smoothed together. The noise left at the sample limit is larger than the
  * filter's default allows for, while the step between two faces is larger
@@ -158,6 +167,8 @@ export class PathTracing implements Tracer {
       // keeps the interface responsive as it converges.
       const tiles = settled ? 2 : 1;
       if (tracer.tiles.x !== tiles) tracer.tiles.set(tiles, tiles);
+      const scale = settled ? 1 : MOVING_SCALE;
+      if (tracer.renderScale !== scale) tracer.renderScale = scale;
       if (this.history.samplesSinceMove < this.sampleLimit) {
         tracer.renderSample();
         // A sample is whole once its last tile is in. Taken then, and the
