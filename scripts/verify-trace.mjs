@@ -148,6 +148,29 @@ await button.click();
 const again = await waitForSamples(1, 120);
 check('turned on again, it picks up without recompiling', again >= 1, `${again} samples`);
 
+// A highlight is a tint over the body, not a material on it, so choosing a
+// face neither restarts tracing nor stops the face showing as chosen.
+const beforeHighlight = await samples();
+const hit = await page.evaluate(([x, y]) => window.wirecad.faceAt(x, y), [points.body.x, points.body.y]);
+const plainTraced = await colours();
+await page.evaluate((h) => window.wirecad.viewport.setFaceHighlight(h), hit);
+await page.waitForTimeout(3000);
+const after = await samples();
+const chosen = await colours();
+check('highlighting a face does not restart tracing', after >= beforeHighlight && after > 0,
+  `${beforeHighlight} samples before, ${after} after`);
+// The face tint is cyan: it pulls the orange face towards blue.
+check('and the face shows as highlighted over the traced image',
+  chosen.body[2] - plainTraced.body[2] > 40, `${plainTraced.body} → ${chosen.body}`);
+await page.evaluate(() => window.wirecad.viewport.setFaceHighlight(null));
+await page.waitForTimeout(1500);
+const cleared = await colours();
+// The traced pixel itself keeps changing as samples arrive, by twenty levels
+// or so at this count, so the test is which of the two it is nearer, by far.
+check('and clearing it takes the tint away',
+  difference(cleared.body, plainTraced.body) * 3 < difference(cleared.body, chosen.body),
+  `${plainTraced.body} → ${chosen.body} → ${cleared.body}`);
+
 await page.mouse.move(points.empty.x, points.empty.y);
 await page.mouse.down();
 await page.mouse.move(points.empty.x - 60, points.empty.y + 20, { steps: 4 });

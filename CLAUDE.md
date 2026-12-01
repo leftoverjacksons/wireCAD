@@ -73,7 +73,10 @@ architecture is in `README.md`.
   between the two: over the rasterised bodies, which still supply the depth,
   and under the overlays. While it runs, the camera is still on the bodies'
   own layer: anything it renders from another scene must enable the layers
-  it needs, or it silently draws nothing.
+  it needs, or it silently draws nothing. A solid body always keeps its own
+  material: its highlights (selected, picked face, a node's own faces) are
+  tints in the overlay pass (`Viewport.applyTint`). A highlight swapped in as
+  a material restarts tracing and lights the faces beside it in its colour.
 - **Path tracing is off where WebGL is emulated**, which is everywhere the
   suites run, so only `verify:trace` exercises it. Its shader takes a minute
   or more to compile in SwiftShader and blocks the page while it does.

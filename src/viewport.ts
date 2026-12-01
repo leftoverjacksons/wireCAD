@@ -182,12 +182,6 @@ export class Viewport {
     polygonOffsetFactor: -2,
     polygonOffsetUnits: -2,
   });
-  private readonly highlightMaterial = new THREE.MeshStandardMaterial({
-    color: 0xffc061,
-    metalness: 0.0,
-    roughness: 0.35,
-    emissive: 0x5c2a00,
-  });
   private readonly sketchHighlightMaterial = new THREE.MeshStandardMaterial({
     color: 0xfaffb0,
     metalness: 0.0,
@@ -201,14 +195,34 @@ export class Viewport {
     polygonOffsetFactor: -2,
     polygonOffsetUnits: -2,
   });
-  private readonly faceMaterial = new THREE.MeshStandardMaterial({
-    color: 0x5cecff,
-    metalness: 0.0,
-    roughness: 0.4,
-    emissive: 0x0a3d52,
-  });
+  /**
+   * Highlights on a solid body are tints laid over it, not materials swapped
+   * onto it. The body keeps its own material whatever is selected, so the
+   * raster, the occlusion and the path tracer all see the same surface, and
+   * choosing a face no longer restarts tracing or bounces the selection colour
+   * onto the faces beside it. Drawn with the other overlays: unlit, so the
+   * colour means the same traced or not, and pulled towards the camera so it
+   * does not fight the surface it lies on.
+   */
+  private readonly bodyTint = tint(0xffc061, 0.3);
+  private readonly faceTint = tint(0x5cecff, 0.8);
+  /** The ghost's colour, for faces picked out on the model itself. */
+  private readonly litTint = tint(0xa78bfa, 0.65);
+  private readonly tintOpacity = new Map<THREE.Material, number>([
+    [this.bodyTint, 0.3],
+    [this.faceTint, 0.8],
+    [this.litTint, 0.65],
+  ]);
+  /**
+   * Per body, the triangles to tint: its own geometry object sharing the body's
+   * vertex buffers, so it has groups of its own and costs no memory.
+   */
+  private readonly tints = new Map<NodeId, THREE.Mesh>();
 
-  private readonly edgeMaterial = new THREE.LineBasicMaterial({ color: 0x2a2f63 });
+  // Transparent, though fully opaque, only so they draw after the highlight
+  // tints, which are transparent and come first by render order: a line
+  // under a tint would be tinted with the face.
+  private readonly edgeMaterial = new THREE.LineBasicMaterial({ color: 0x2a2f63, transparent: true });
   /**
    * A body's edges while the edge overlay is off. Invisible rather than removed,
    * so the lines stay where picking can still find them and the hovered and
@@ -216,8 +230,8 @@ export class Viewport {
    */
   private readonly hiddenEdgeMaterial = new THREE.LineBasicMaterial({ visible: false });
   // WebGL ignores line width, so a picked edge has to read by colour alone.
-  private readonly edgeHoverMaterial = new THREE.LineBasicMaterial({ color: 0xaff6ff });
-  private readonly edgeChosenMaterial = new THREE.LineBasicMaterial({ color: 0xff61c6 });
+  private readonly edgeHoverMaterial = new THREE.LineBasicMaterial({ color: 0xaff6ff, transparent: true });
+  private readonly edgeChosenMaterial = new THREE.LineBasicMaterial({ color: 0xff61c6, transparent: true });
 
   private readonly raycaster = new THREE.Raycaster();
   private pickListener: ((hit: FaceHit | null) => void) | null = null;
@@ -410,13 +424,6 @@ export class Viewport {
     side: THREE.DoubleSide,
   });
 
-  /** The ghost's colour, solid, for faces picked out on the model itself. */
-  private readonly litFaceMaterial = new THREE.MeshStandardMaterial({
-    color: 0xa78bfa,
-    emissive: 0x2a1d55,
-    metalness: 0.0,
-    roughness: 0.5,
-  });
 
   private readonly ghostEdgeMaterial = new THREE.LineBasicMaterial({
     color: 0xa78bfa,
@@ -1693,10 +1700,13 @@ export class Viewport {
     if (this.planeGhost !== null) this.planeGhost.visible = this.planeGhost.visible && !dimmed;
     if (dimmed) this.setHoveredDatum(null);
 
-    for (const material of [this.material, this.highlightMaterial]) {
-      material.transparent = dimmed;
-      material.opacity = dimmed ? 0.25 : 1;
-      material.needsUpdate = true;
+    this.material.transparent = dimmed;
+    this.material.opacity = dimmed ? 0.25 : 1;
+    this.material.needsUpdate = true;
+    // Faded with the bodies, or a highlight would stand out solid over a
+    // body that has all but disappeared.
+    for (const [material, opacity] of this.tintOpacity) {
+      material.opacity = dimmed ? opacity * 0.35 : opacity;
     }
   }
 
@@ -1705,11 +1715,11 @@ export class Viewport {
     if (this.ghosts.get(nodeId) === 'faint') return this.faintMaterial;
 
 
+    // A sketch is an overlay already and takes its highlight as a material; a
+    // solid's highlight is a tint over it (see `tints`).
     const isSketch = this.kinds.get(nodeId) === 'sketch';
-    if (nodeId === this.highlighted) {
-      return isSketch ? this.sketchHighlightMaterial : this.highlightMaterial;
-    }
-    return isSketch ? this.sketchMaterial : this.material;
+    if (isSketch) return nodeId === this.highlighted ? this.sketchHighlightMaterial : this.sketchMaterial;
+    return this.material;
   }
 
   /** One render group per B-rep face, so a single face can carry its own material. */
@@ -1735,25 +1745,55 @@ export class Viewport {
       return;
     }
 
-    if (faces.length === 0) {
-      mesh.geometry.clearGroups();
-      mesh.material = base;
-      return;
-    }
+    mesh.geometry.clearGroups();
+    mesh.material = base;
+    this.applyTint(nodeId, mesh, mode === undefined && this.kinds.get(nodeId) === 'solid');
+  }
 
-    const hot: number =
+  /** Lays the body's highlights over it: the whole body, its picked face, its own faces. */
+  private applyTint(nodeId: NodeId, mesh: THREE.Mesh, highlightable: boolean): void {
+    let overlay = this.tints.get(nodeId);
+    const faces = this.faces.get(nodeId) ?? [];
+    const hot =
       this.highlightedFace !== null && this.highlightedFace.nodeId === nodeId
         ? (this.highlightedFace.faceIndex ?? -1)
         : -1;
-    const lit = this.litFaces === nodeId ? new Set(made) : null;
+    const lit = this.litFaces === nodeId ? new Set(this.featureFaces.get(nodeId) ?? []) : null;
+    const whole = nodeId === this.highlighted;
+    const anything = highlightable && (whole || hot >= 0 || (lit !== null && lit.size > 0));
 
-    mesh.geometry.clearGroups();
-    for (let index = 0; index < faces.length; index++) {
-      const face = faces[index]!;
-      const slot = index === hot ? 1 : (lit?.has(index) ?? false) ? 2 : 0;
-      mesh.geometry.addGroup(face.triangleStart * 3, face.triangleCount * 3, slot);
+    if (!anything) {
+      if (overlay !== undefined) overlay.visible = false;
+      return;
     }
-    mesh.material = [base, this.faceMaterial, this.litFaceMaterial];
+    if (overlay === undefined) {
+      overlay = new THREE.Mesh(new THREE.BufferGeometry(), [this.bodyTint, this.faceTint, this.litTint]);
+      // After the sketches, before the edges.
+      overlay.renderOrder = 1;
+      this.tints.set(nodeId, overlay);
+      this.scene.add(overlay);
+    }
+    // The body's own buffers, so a new mesh for the body is followed here and
+    // nothing is uploaded twice.
+    const geometry = overlay.geometry;
+    const source = mesh.geometry;
+    if (geometry.getAttribute('position') !== source.getAttribute('position')) {
+      geometry.setAttribute('position', source.getAttribute('position'));
+      geometry.setAttribute('normal', source.getAttribute('normal'));
+      geometry.setIndex(source.getIndex());
+      geometry.boundingSphere = source.boundingSphere;
+    }
+    geometry.clearGroups();
+    if (faces.length === 0) {
+      if (whole) geometry.addGroup(0, Infinity, 0);
+    } else {
+      for (let index = 0; index < faces.length; index++) {
+        const face = faces[index]!;
+        const slot = index === hot ? 1 : (lit?.has(index) ?? false) ? 2 : whole ? 0 : -1;
+        if (slot >= 0) geometry.addGroup(face.triangleStart * 3, face.triangleCount * 3, slot);
+      }
+    }
+    overlay.visible = mesh.visible;
   }
 
   /**
@@ -1915,6 +1955,11 @@ export class Viewport {
         this.scene.remove(lines);
         lines.geometry.dispose();
         this.edgeLines.delete(nodeId);
+      }
+      const tinted = this.tints.get(nodeId);
+      if (tinted !== undefined) {
+        this.scene.remove(tinted);
+        this.tints.delete(nodeId);
       }
       this.edges.delete(nodeId);
       this.chosenEdges.delete(nodeId);
@@ -2150,4 +2195,18 @@ function verticalGradient(top: number, bottom: number): THREE.Texture {
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   return texture;
+}
+
+/** An unlit, see-through colour for laying a highlight over a body. */
+function tint(colour: number, opacity: number): THREE.MeshBasicMaterial {
+  return new THREE.MeshBasicMaterial({
+    color: colour,
+    transparent: true,
+    opacity,
+    depthWrite: false,
+    toneMapped: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -4,
+  });
 }
