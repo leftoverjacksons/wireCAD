@@ -237,13 +237,23 @@ const RELATIONS: Relation[] = [
     apply: (p) => [{ kind: 'coincident', a: points(p)[0]!, b: points(p)[1]! }],
   },
   {
+    // Two circles, or a circle and a point. A round edge of the body comes into
+    // the sketch as its centre, a point, so "concentric with this bore" is a
+    // circle and a point, and means the circle's centre is on it.
     id: 'concentric',
     label: 'Concentric',
     check: needs(
-      (p, s) => lines(p).length === 2 && lines(p).every((i) => isCircle(s, i)),
-      'Pick two circles',
+      (p, s) =>
+        (lines(p).length === 2 && points(p).length === 0 && lines(p).every((i) => isCircle(s, i))) ||
+        (lines(p).length === 1 && points(p).length === 1 && isCircle(s, lines(p)[0]!)),
+      'Pick two circles, or a circle and a point — a round edge of the body gives its centre',
     ),
-    apply: (p) => [{ kind: 'concentric', a: lines(p)[0]!, b: lines(p)[1]! }],
+    apply: (p, s) => {
+      if (points(p).length === 0) return [{ kind: 'concentric', a: lines(p)[0]!, b: lines(p)[1]! }];
+      const circle = s.entities[lines(p)[0]!];
+      if (circle?.kind !== 'circle') return [];
+      return [{ kind: 'coincident', a: circle.centre, b: points(p)[0]! }];
+    },
   },
   {
     id: 'pointOnLine',

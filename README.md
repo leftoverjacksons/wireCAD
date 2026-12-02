@@ -260,7 +260,10 @@ is ready, typically around two seconds.
   the right of the caret.
 - **Constraining** — with Select, click points and edges in the 3D view, then
   apply a relation: Horizontal, Vertical, Parallel, Perpendicular, Equal,
-  Coincident, Concentric, On line, Midpoint. *Delete* removes what is picked,
+  Coincident, Concentric, On line, Midpoint. Concentric takes two circles, or
+  a circle and a point: a round edge of the body comes into the sketch as its
+  centre, so a circle is made concentric with a bore by picking the circle and
+  the bore's rim. *Delete* removes what is picked,
   along with every rule that referred to it. The panel says how many degrees of
   freedom are left, lists every rule with its number editable in place, and
   removes one with ×. A relation that would contradict what is already there is

@@ -65,6 +65,12 @@ test*.
       chose — New surface, or the Cut or Join it picked by itself — rather than
       New body.
 
+### Concentric with the body (this change)
+
+- [ ] In a sketch on a face, pick a drawn circle and the rim of a bore (Select,
+      click one then the other), then Concentric: the circle moves onto the
+      bore and stays there when the bore moves.
+
 ### Spot checks after pull request 37
 
 That change touched how every body on screen is identified. The suites cover
@@ -90,7 +96,7 @@ decision.
 | A Surface tab in the toolbar; a closed rectangle could be a solid or a surface | feature | Open. A *Surface* tab holding Extrude as a surface, Offset Surface, and what comes next (Thicken, Stitch, Trim) |
 | Sketches have no arcs or curves | feature | Open; planned (piece 5c, arcs, then 5d, splines) |
 | Shell should accept several faces to leave open | feature | Open |
-| Concentric: cannot pick existing geometry on the model to constrain a circle to | bug or gap | Open; to investigate. Measuring from a body's edge exists, so this is what concentric is not offered |
+| Concentric: cannot pick existing geometry on the model to constrain a circle to | bug | **Done** (this change): a round edge comes in as its centre point, and Concentric only took two circles; it now takes a circle and a point |
 | A plane should be visible inside the model (an offset plane buried in a body) | feature | Open |
 | Suppression: show which nodes it turns off downstream, and which node does it | feature | Open |
 | Export from a right-click menu (Structure row, node), not the buttons at the top | feature | Open |
