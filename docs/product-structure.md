@@ -101,24 +101,11 @@ and stays right when the body changes shape. If one side has several disjoint
 pieces they leave on that port together. A later *Separate* node can divide them,
 ranking by centroid as faces are ranked by normal.
 
-**By a surface.** wireCAD has no surfaces today. Every sheet it makes becomes a
-face of a solid. A splitting surface needs a source, roughly in order of use:
-
-1. **An open sketch curve, extruded.** Sketches currently report a loose end as an
-   error, because a profile must close. An open chain has to become legal when the
-   consumer wants a curve rather than a profile, which is a change to what a
-   sketch's output means, not just a relaxed check.
-2. **An offset of an existing face**, for a parting line that follows a curved top.
-3. **A face of another body, extended** past its edges.
-4. Lofts and sweeps, later.
-
-That needs a `surface` value on the wires, distinct from `geometry` (a solid) and
-`sketch` (a profile), so that a split cannot be handed a solid by mistake, and so
-that surfaces are drawn as sheets, not as bodies.
-
-A surface has an orientation just as a plane has a normal, so **Front** and
-**Back** still name the outputs. Each piece is classified by which side of the
-surface a point inside it lies on.
+**By a surface.** Any surface body can be the tool: an extruded open curve, an
+offset of a face, a face copied off another body and extended. Where these come
+from is the next section. A surface has an orientation just as a plane has a
+normal, so **Front** and **Back** still name the outputs. Each piece is
+classified by which side of the surface a point inside it lies on.
 
 **Kernel.** `BRepAlgoAPI_Splitter` takes faces and shells as tools and is the
 natural call. It has to be probed before it is relied on, like everything else
@@ -127,6 +114,116 @@ operations already proven. Either way the result is checked, not trusted. The
 volumes of the pieces must add up to the original's. A surface that does not
 fully cross the body notches it instead of dividing it, and the node must say so
 rather than hand on an uncut body.
+
+## Surface modelling
+
+Splitting by a surface needs surfaces, and surfaces are worth having for their
+own sake: a shape that is hard to describe as a solid is often easy as sheets
+that are trimmed, joined and then closed into a solid. wireCAD has none today.
+Every sheet it makes becomes a face of a solid.
+
+### A body is a solid or a sheet
+
+A **surface body** is a body like any other: born, named, carried through
+features, put in a component, shown in the tree. It is open (a sheet, or several
+sheets sewn together) instead of closed. Fusion keeps them in the same list for
+the same reason.
+
+That reverses something these notes said earlier. They proposed a `surface` type
+on the wires, separate from `geometry`, so a split could not be handed a solid by
+mistake. But Move, Delete face, Split and the library should take either, and
+what a Move produces is whatever it was given, which no wire type can know before
+evaluation. So:
+
+- **One `geometry` type on the wires.** The value says what it is: a solid or a
+  sheet.
+- **Ports that need one or the other check at evaluation** and say so: *Thicken
+  needs a surface; this is a solid*. This is the same kind of honest refusal a
+  fillet gives today when an edge cannot be rounded.
+- **A node whose output form is fixed may declare it** (*Patch* always makes a
+  sheet). The editor can then dim ports that could never accept it while a wire
+  is being dragged. This is a hint, not a type rule.
+
+### What surface modelling needs underneath
+
+- **Open sketch curves.** Sketches report a loose end as an error today, because
+  a profile has to close. A sketch's output has to be able to be a *curve*: an open
+  chain, or several. Whether the output is a profile or a curve depends on what it
+  is drawn as, not on what reads it. A closed loop can be used as either.
+- **Arcs and splines in sketches.** Today a sketch has lines and circles. Surfaces
+  built from straight lines are flat or ruled. A revolve gets curvature from
+  lines, but a loft or sweep that is meant to be smooth needs curved sections.
+  Arcs first; splines are the larger job, because the sketch solver has to hold
+  their control points.
+- **Picking edges and faces of sheets.** Patch, Stitch and Extend work on the
+  *boundary* edges of a sheet, so edge picking must offer them and tell them
+  apart from edges shared by two faces. Face and edge naming (normal and rank,
+  bounding-box fraction) works on sheets unchanged.
+- **Drawing sheets.** A sheet is seen from both sides, so it is drawn two-sided,
+  with its back a different tint so its orientation can be read. The orientation
+  is what decides Front and Back in a split and which way Thicken grows. It is
+  opaque and part of the model, so it is classed as a body in `Viewport.draw`,
+  and occlusion and path tracing have to cope with two-sided faces.
+- **Exporting sheets.** STEP carries them. STL is for printing, and an open sheet
+  cannot be printed, so STL export leaves sheets out and says so.
+
+### The operations
+
+Each is a node like any other, with a dialog and a live preview. The OCCT class
+named beside each is the likely call, not a verified one: each is probed before
+it is built on, because a listed API is not necessarily a bound one and nothing
+in this kernel throws when it fails.
+
+**Making surfaces**
+
+| Operation | What it does | Likely kernel call |
+|---|---|---|
+| Extrude (surface) | An open curve swept straight into a sheet. The existing Extrude gains a *New surface* operation, not a separate node | `BRepPrimAPI_MakePrism` on a wire |
+| Revolve | A curve turned about an axis. Solids want this too: wireCAD cannot revolve a solid yet either | `BRepPrimAPI_MakeRevol` |
+| Copy face | A face of a body, taken off as a sheet | the face itself, copied |
+| Offset surface | A sheet or faces moved along their normals | `BRepOffsetAPI_MakeOffsetShape` |
+| Patch | A sheet filling a closed loop of edges, optionally matching its neighbours' tangency | `BRepOffsetAPI_MakeFilling` |
+| Ruled | The straight-lined sheet between two curves | `BRepFill::Face`, or a two-section loft, ruled |
+| Loft | A sheet or solid through several sections | `BRepOffsetAPI_ThruSections` |
+| Sweep | A section carried along a path | `BRepOffsetAPI_MakePipeShell` |
+
+**Editing surfaces**
+
+| Operation | What it does | Likely kernel call |
+|---|---|---|
+| Trim | Cut a sheet with another sheet or a plane and keep one side. It is Split, applied to a sheet, with one side kept | `BRepAlgoAPI_Splitter` |
+| Extend | Grow a sheet past a boundary edge, naturally or as a straight continuation | to be found; `BRepLib` has a face extension in recent versions |
+| Delete face | Already exists for solids, where it heals or refuses. On a sheet it simply removes the face | existing |
+| Reverse normal | Flip a sheet's orientation | `TopoDS_Shape::Reversed` |
+| Stitch | Sew sheets that meet edge to edge into one. If the result is closed it becomes a solid, and the node says which it made | `BRepBuilderAPI_Sewing`, then `BRepBuilderAPI_MakeSolid` |
+| Unstitch | Take a body apart into its faces as sheets | an explorer over faces |
+| Thicken | Give a sheet thickness, making a solid, inward, outward or both | `BRepOffsetAPI_MakeThickSolid` |
+
+**Between surfaces and solids**
+
+| Operation | What it does | Likely kernel call |
+|---|---|---|
+| Split Body by a surface | Above | `BRepAlgoAPI_Splitter` |
+| Replace face | A face of a solid swapped for a sheet, the solid filled or cut to meet it. Built as a split by the sheet, extended, with one side kept, and not as a separate algorithm | as Split |
+| Boundary fill | The solid enclosed by a set of sheets and solids: pick the cells to keep | `BOPAlgo_MakerVolume` |
+
+Several of these are compositions of others. Trim is a split that keeps a side,
+and Replace face is a split by an extended sheet. Building them that way means
+one algorithm to make reliable rather than three, and the graph shows what was
+done.
+
+### Order
+
+The owner splits by surfaces fairly often, so the first surfaces are the ones a
+split needs. Beyond that the order follows what each makes possible:
+
+1. Open curves; Extrude (surface); Copy face; Offset surface. That is enough to
+   split by a surface.
+2. Thicken and Stitch: the ways out of surfaces and back into solids.
+3. Trim, Extend, Reverse normal, Delete face on sheets.
+4. Revolve, Ruled, Loft, Patch, with arcs in sketches.
+5. Sweep and Replace face; splines in sketches.
+6. Boundary fill.
 
 ## Components in the graph
 
@@ -429,8 +526,13 @@ read-only stage is where it can be judged before the work of editing is spent.
 | 1 | A node can show, pick and highlight more than one body (per port, not per node) | — | not started |
 | 2 | Bodies have an identity and a name; read-only Structure panel | 1 | not started |
 | 3 | Split Body by a plane: Front and Back, volumes checked | 1 | not started |
-| 4 | Open sketch chains; a `surface` value; extruded curve and offset face as surfaces | — | not started |
+| 4 | Surface bodies: open sketch curves; sheets drawn two-sided; Extrude (surface), Copy face, Offset surface | 1 | not started |
 | 5 | Split Body by a surface; refusing a surface that does not cross | 3, 4 | not started |
+| 5a | Thicken and Stitch | 4 | not started |
+| 5b | Trim, Extend, Reverse normal, Delete face on sheets | 4, 5 | not started |
+| 5c | Arcs in sketches; Revolve (solid and surface), Ruled, Loft, Patch | 4 | not started |
+| 5d | Splines in sketches; Sweep; Replace face | 5c | not started |
+| 5e | Boundary fill | 5a | not started |
 | 6 | Components: promote a group; local origin; interface; multi-body; tool-only flag | 2 | not started |
 | 7 | The Structure tree as an editor | 2, 6 | not started |
 | 8 | Instances: a component placed with a full transform and its own parameters, sharing cache | 6 | not started |
@@ -444,8 +546,8 @@ read-only stage is where it can be judged before the work of editing is spent.
 | 16 | STEP import as a reference component, not editable | 6 | not started |
 
 Pieces 1 to 3 are a first useful change on their own: bodies with names, and
-splitting by a plane. Piece 4 is independent of everything else and can be done
-whenever surfaces become pressing.
+splitting by a plane. The surface pieces, 4 to 5e, depend only on piece 1. They
+can be done alongside components, or before them if surfaces become pressing.
 
 ## Open questions
 
