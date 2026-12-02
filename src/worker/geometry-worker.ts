@@ -4,7 +4,7 @@ import { bodyOf, type BodyKey } from '../core/body.js';
 import { planDisplay } from '../core/display.js';
 import { Evaluator } from '../core/evaluator.js';
 import { Graph } from '../core/graph.js';
-import { NodeRegistry } from '../core/registry.js';
+import type { NodeRegistry } from '../core/registry.js';
 import type { NodeId, PlaneValue } from '../core/types.js';
 import { isPlane } from '../core/types.js';
 import { compoundOf } from '../geometry/build.js';
@@ -13,14 +13,7 @@ import type { OpenCascadeInstance, Shape } from '../geometry/kernel.js';
 import { disposeCacheEntry, isGeometry, loadKernel, tessellate } from '../geometry/kernel.js';
 import { writeStep } from '../geometry/step.js';
 import { writeBinaryStl } from '../geometry/stl.js';
-import { createFaceNodes } from '../nodes/face.js';
-import { mathNodes } from '../nodes/math.js';
-import { createConstrainedNodes } from '../nodes/constrained.js';
-import { createEdgeNodes } from '../nodes/edges.js';
-import { createModifyNodes } from '../nodes/modify.js';
-import { createSplitNodes } from '../nodes/split.js';
-import { planeNodes } from '../nodes/plane.js';
-import { createGeometryNodes } from '../nodes/solid.js';
+import { createKernelRegistry } from '../nodes/kernel-nodes.js';
 import type { EvalResult } from '../core/evaluator.js';
 import type {
   ContactAnswer,
@@ -302,15 +295,7 @@ async function start(): Promise<void> {
   const started = performance.now();
   oc = await loadKernel();
 
-  registry = new NodeRegistry();
-  registry.registerAll(mathNodes);
-  registry.registerAll(planeNodes);
-  registry.registerAll(createGeometryNodes(oc));
-  registry.registerAll(createFaceNodes(oc));
-  registry.registerAll(createModifyNodes(oc));
-  registry.registerAll(createSplitNodes(oc));
-  registry.registerAll(createEdgeNodes(oc));
-  registry.registerAll(createConstrainedNodes(oc));
+  registry = createKernelRegistry(oc);
   evaluator = new Evaluator(registry, new LruCache(256, disposeCacheEntry));
 
   ready = true;

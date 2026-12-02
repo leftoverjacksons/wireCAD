@@ -1,7 +1,8 @@
 /**
- * Checks per-edge fillet selection against the real kernel: that picking a
- * subset of edges rounds only those, and that the stored reference still finds
- * the same edges after the body is resized underneath it.
+ * Checks choosing edges for a fillet or chamfer in the interface: the dialogs
+ * ask for edges, a click in the view picks one, and a profile that drove an
+ * extrude stays out of the way of the body's lower edges. What the chosen
+ * edges become is checked without a browser, in src/nodes/modify.kernel.test.ts.
  *
  *   npm run dev
  *   npm run verify:edges
@@ -25,24 +26,7 @@ await page
   .filter({ hasText: 'kernel ready' })
   .waitFor({ timeout: 180_000 });
 
-await page.addInitScript(() => {});
 await page.evaluate(() => {
-  // Volume of a closed triangulation, by the divergence theorem.
-  window.__volume = (mesh) => {
-    const p = mesh.positions;
-    const ix = mesh.indices;
-    let total = 0;
-    for (let i = 0; i < ix.length; i += 3) {
-      const a = ix[i] * 3;
-      const b = ix[i + 1] * 3;
-      const c = ix[i + 2] * 3;
-      total +=
-        p[a] * (p[b + 1] * p[c + 2] - p[b + 2] * p[c + 1]) -
-        p[a + 1] * (p[b] * p[c + 2] - p[b + 2] * p[c]) +
-        p[a + 2] * (p[b] * p[c + 1] - p[b + 1] * p[c]);
-    }
-    return Math.abs(total) / 6;
-  };
   // A solve already in flight finishes first and reports the previous document,
   // so waiting for one tick can read stale results. Wait for the solver to go
   // quiet instead.
@@ -60,90 +44,12 @@ await page.evaluate(() => {
   };
 });
 
-const result = await page.evaluate(async () => {
-  const { graph } = window.wirecad;
-  const log = [];
-
-  graph.restore({ version: 1, nodes: [], edges: [] });
-  const rect = graph.addNode('sketch.rectangle', { id: 'rect', inputs: { width: 60, height: 40 } });
-  const extrude = graph.addNode('solid.extrude', { id: 'body', inputs: { distance: 20 } });
-  graph.connect({ node: rect.id, port: 'profile' }, { node: extrude.id, port: 'profile' });
-  await window.__settle();
-
-  const all = window.wirecad.viewport.edgesOf('body/solid') ?? [];
-  log.push(`extruded box exposes ${all.length} edges`);
-
-  const vertical = [];
-  for (const [index, edge] of all.entries()) {
-    if (Math.abs(edge.direction.z) > 0.9) vertical.push({ index, edge });
-  }
-  log.push(`${vertical.length} of them run vertically`);
-
-  const refs = [];
-  for (const { edge } of vertical) {
-    refs.push(
-      edge.fraction.x, edge.fraction.y, edge.fraction.z,
-      edge.direction.x, edge.direction.y, edge.direction.z,
-      edge.length,
-    );
-  }
-
-  const selection = graph.addNode('edge.selection', { id: 'sel', inputs: { refs } });
-  const fillet = graph.addNode('solid.fillet', { id: 'fil', inputs: { radius: 3 } });
-  graph.connect({ node: 'body', port: 'solid' }, { node: 'fil', port: 'solid' });
-  graph.connect({ node: selection.id, port: 'edges' }, { node: 'fil', port: 'edges' });
-  await window.__settle();
-
-  const read = () => {
-    const report = window.wirecad.reports().find((r) => r.nodeId === 'fil');
-    const mesh = window.wirecad.meshes().find((m) => m.nodeId === 'fil');
-    return {
-      error: report?.error ?? null,
-      volume: mesh === undefined ? null : window.__volume(mesh),
-    };
-  };
-
-  const selective = read();
-  log.push(`4 vertical edges at r=3: ${selective.error ?? `${selective.volume.toFixed(0)} mm3`}`);
-
-  // Resize the body. The reference is stored as a fraction of the bounding box,
-  // so it should still land on the same four edges.
-  graph.setInput('rect', 'width', 80);
-  await window.__settle();
-  const resized = read();
-  log.push(`after widening 60 -> 80: ${resized.error ?? `${resized.volume.toFixed(0)} mm3`}`);
-
-  // And a much taller body, which moves every midpoint in Z.
-  graph.setInput('body', 'distance', 50);
-  await window.__settle();
-  const taller = read();
-  log.push(`after extruding 20 -> 50: ${taller.error ?? `${taller.volume.toFixed(0)} mm3`}`);
-
-  return { log, selective, resized, taller };
-});
-
-for (const line of result.log) console.log(' ', line);
-
-// A cylinder of radius r replaced by a quarter-round at each of 4 corners removes
-// (1 - pi/4) * r^2 * height of material, and nothing else should change.
-const trim = (r, h) => (1 - Math.PI / 4) * r * r * h * 4;
-const expected = [
-  ['4 vertical edges ', result.selective, 60 * 40 * 20 - trim(3, 20)],
-  ['after widening   ', result.resized, 80 * 40 * 20 - trim(3, 20)],
-  ['after extruding  ', result.taller, 80 * 40 * 50 - trim(3, 50)],
-];
-
+// Which edges a stored selection finds, before and after the body changes
+// under it, and what Fillet and Chamfer then make of them, are checked on the
+// real kernel in src/nodes/modify.kernel.test.ts. Here, the way a person
+// chooses them: open the Fillet dialog from the toolbar and click an edge in
+// the 3D view.
 let failures = 0;
-for (const [name, got, want] of expected) {
-  const ok = got.error === null && got.volume !== null && Math.abs(got.volume - want) < want * 0.002;
-  if (!ok) failures += 1;
-  const detail = got.error ?? `${got.volume?.toFixed(0)} mm3, expected ${want.toFixed(0)}`;
-  console.log(`${ok ? 'PASS' : 'FAIL'}  ${name} → ${detail}`);
-}
-
-// The same thing again, but driven the way a person drives it: open the Fillet
-// dialog from the toolbar and click an edge in the 3D view.
-console.log('');
 console.log('through the toolbar and the viewport:');
 
 await page.evaluate(async () => {
@@ -192,56 +98,9 @@ if (target === null) {
   if (!madeNodes) process.exitCode = 1;
 }
 
-// Chamfer runs the same selection through a different kernel builder.
+// Chamfer asks for its edges the same way.
 console.log('');
 console.log('chamfer:');
-
-const cham = await page.evaluate(async () => {
-  const { graph } = window.wirecad;
-  graph.restore({ version: 1, nodes: [], edges: [] });
-  graph.addNode('sketch.rectangle', { id: 'rect', inputs: { width: 60, height: 40 } });
-  graph.addNode('solid.extrude', { id: 'body', inputs: { distance: 20 } });
-  graph.connect({ node: 'rect', port: 'profile' }, { node: 'body', port: 'profile' });
-  await window.__settle();
-
-  const refs = [];
-  for (const e of window.wirecad.viewport.edgesOf('body/solid') ?? []) {
-    if (Math.abs(e.direction.z) < 0.9) continue;
-    refs.push(e.fraction.x, e.fraction.y, e.fraction.z, e.direction.x, e.direction.y, e.direction.z, e.length);
-  }
-  graph.addNode('edge.selection', { id: 'sel', inputs: { refs } });
-  graph.addNode('solid.chamfer', { id: 'cham', inputs: { distance: 3 } });
-  graph.connect({ node: 'body', port: 'solid' }, { node: 'cham', port: 'solid' });
-  graph.connect({ node: 'sel', port: 'edges' }, { node: 'cham', port: 'edges' });
-  await window.__settle();
-
-  const ok = {
-    error: window.wirecad.reports().find((r) => r.nodeId === 'cham')?.error ?? null,
-    volume: (() => {
-      const mesh = window.wirecad.meshes().find((m) => m.nodeId === 'cham');
-      return mesh === undefined ? null : window.__volume(mesh);
-    })(),
-  };
-
-  // A distance no side can accommodate must report, not crash the kernel.
-  graph.setInput('cham', 'distance', 300);
-  await window.__settle();
-  const refused = window.wirecad.reports().find((r) => r.nodeId === 'cham')?.error ?? null;
-  return { ok, refused };
-});
-
-// Each 90-degree corner loses a right triangle of legs d, over the full height.
-const chamferWant = 60 * 40 * 20 - 4 * ((3 * 3) / 2) * 20;
-const chamferOk =
-  cham.ok.error === null && cham.ok.volume !== null && Math.abs(cham.ok.volume - chamferWant) < 1;
-console.log(
-  `${chamferOk ? 'PASS' : 'FAIL'}  4 vertical edges at 3 mm → ${cham.ok.error ?? `${cham.ok.volume?.toFixed(0)} mm3, expected ${chamferWant}`}`,
-);
-if (!chamferOk) process.exitCode = 1;
-
-const refusedOk = cham.refused !== null;
-console.log(`${refusedOk ? 'PASS' : 'FAIL'}  an impossible distance reports → ${cham.refused ?? 'no error raised'}`);
-if (!refusedOk) process.exitCode = 1;
 
 await page.getByRole('button', { name: 'Chamfer', exact: true }).click();
 const chamDialog = await page.locator('.feature-dialog').innerText();
