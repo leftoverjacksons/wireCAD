@@ -43,8 +43,9 @@ await page.evaluate(() => {
     const node = window.wirecad.graph.allNodes().find((n) => (n.label ?? n.type) === label);
     return node?.id ?? null;
   };
-  window.__name = (id) => {
-    const node = window.wirecad.graph.getNode(id);
+  // Bodies are keyed `node/port`; a bare node id names itself.
+  window.__name = (key) => {
+    const node = window.wirecad.graph.getNode(String(key).split('/')[0]);
     return node?.label ?? node?.type ?? id;
   };
   /** What is on screen, and how each of it is drawn. */
@@ -52,9 +53,9 @@ await page.evaluate(() => {
     await window.__settle();
     const { viewport } = window.wirecad;
     const ghosts = viewport.ghosts ?? new Map();
-    const shown = window.wirecad.visible();
+    const shown = window.wirecad.bodies();
     return {
-      model: shown.filter((id) => !ghosts.has(id)).map(window.__name).sort(),
+      model: shown.filter((body) => !ghosts.has(body)).map(window.__name).sort(),
       outlined: [...ghosts]
         .filter(([, mode]) => mode === 'edges')
         .map(([id]) => window.__name(id))
@@ -63,7 +64,7 @@ await page.evaluate(() => {
         let total = 0;
         for (const mesh of window.wirecad.meshes()) {
           if (mesh.kind !== 'solid') continue;
-          if (ghosts.has(mesh.nodeId)) continue;
+          if (ghosts.has(mesh.body)) continue;
           const p = mesh.positions;
           const ix = mesh.indices;
           let signed = 0;
@@ -280,7 +281,7 @@ await page.locator('.feature-dialog').waitFor({ state: 'visible' });
 const topEdge = await page.evaluate(() => {
   const view = window.wirecad.viewport;
   const edge = view
-    .edgesOf(window.__idOf('Body'))
+    .edgesOf(`${window.__idOf('Body')}/solid`)
     .find((e) => Math.abs(e.direction.x) > 0.99 && e.midpoint.z > 19 && e.midpoint.y < 1);
   return edge === undefined ? null : view.screenPositionOf(edge.midpoint);
 });

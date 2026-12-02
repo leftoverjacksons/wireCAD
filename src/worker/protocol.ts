@@ -1,6 +1,7 @@
+import type { BodyKey } from '../core/body.js';
 import type { EvalStats, NodeStatus } from '../core/evaluator.js';
 import type { SerializedGraph } from '../core/graph.js';
-import type { NodeId, PlaneValue } from '../core/types.js';
+import type { NodeId, PlaneValue, PortId } from '../core/types.js';
 import type { EdgeInfo, FaceInfo } from '../geometry/kernel.js';
 
 export interface SolveRequest {
@@ -46,8 +47,8 @@ export interface ContactRequest {
 export interface ContactAnswer {
   profile: NodeId;
   distance: number;
-  overlaps: Array<{ nodeId: NodeId; volume: number }>;
-  touches: NodeId[];
+  overlaps: Array<{ body: BodyKey; volume: number }>;
+  touches: BodyKey[];
 }
 
 export type ExportFormat = 'stl' | 'step';
@@ -57,7 +58,7 @@ export interface ExportRequest {
   requestId: number;
   format: ExportFormat;
   document: SerializedGraph;
-  nodeIds: NodeId[];
+  bodies: BodyKey[];
 }
 
 export type MainToWorker = SolveRequest | ExportRequest;
@@ -84,7 +85,9 @@ export interface NodeReport {
 export type MeshKind = 'solid' | 'sketch';
 
 export interface MeshPayload {
+  body: BodyKey;
   nodeId: NodeId;
+  portId: PortId;
   kind: MeshKind;
   positions: Float32Array;
   normals: Float32Array;
@@ -102,14 +105,14 @@ export interface SolvedMessage {
   type: 'solved';
   requestId: number;
   reports: NodeReport[];
-  visible: NodeId[];
+  visible: BodyKey[];
   /** Of those, the ones only on screen because the main thread pinned them. */
-  pinnedShown: NodeId[];
+  pinnedShown: BodyKey[];
   /**
    * Of those, the ones drawn as an outline: the model as it stands, over the
    * earlier state the view is rolled back to.
    */
-  rolledBack: NodeId[];
+  rolledBack: BodyKey[];
   meshes: MeshPayload[];
   /** Resolved planes, so the interface can sketch on whatever a node produced. */
   planes: Record<NodeId, PlaneValue>;

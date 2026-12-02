@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { defaultExtrude } from './extrude-default.js';
 
 const nothing = { overlaps: [], touches: [] };
-const intoBlock = { overlaps: [{ nodeId: 'block', volume: 120 }], touches: [] };
+const intoBlock = { overlaps: [{ body: 'block', volume: 120 }], touches: [] };
 const onBlock = { overlaps: [], touches: ['block'] };
 
 describe('the default an extrude takes from what it meets', () => {
@@ -19,15 +19,15 @@ describe('the default an extrude takes from what it meets', () => {
   });
 
   it('cuts rather than joins when it stands on one body and runs into another', () => {
-    const both = { overlaps: [{ nodeId: 'wall', volume: 5 }], touches: ['block'] };
+    const both = { overlaps: [{ body: 'wall', volume: 5 }], touches: ['block'] };
     expect(defaultExtrude(both, {})).toMatchObject({ operation: 'Cut', target: 'wall' });
   });
 
   it('cuts the body it was sketched on before one it merely runs into further', () => {
     const two = {
       overlaps: [
-        { nodeId: 'far', volume: 500 },
-        { nodeId: 'block', volume: 20 },
+        { body: 'far', volume: 500 },
+        { body: 'block', volume: 20 },
       ],
       touches: [],
     };
@@ -64,7 +64,7 @@ describe('what was set by hand', () => {
   });
 
   it('keeps a target chosen by hand, and follows it with the operation', () => {
-    const both = { overlaps: [{ nodeId: 'wall', volume: 5 }], touches: ['block'] };
+    const both = { overlaps: [{ body: 'wall', volume: 5 }], touches: ['block'] };
     expect(defaultExtrude(both, { target: 'block' })).toMatchObject({
       operation: 'Join',
       target: 'block',

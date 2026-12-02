@@ -1,11 +1,13 @@
+import { bodyKey, type BodyKey } from './body.js';
 import type { Graph } from './graph.js';
-import type { NodeId, PortId } from './types.js';
+import type { NodeId, PortDef, PortId } from './types.js';
 
 /**
  * What the viewport draws, and why.
  *
- * The rule the model runs on is one sentence: a node is drawn unless something
- * downstream consumes its geometry to make geometry. Everything else here is
+ * The rule the model runs on is one sentence: a body is drawn unless something
+ * downstream consumes it to make geometry. A body is one output of a node, not
+ * the node: the two halves of a split are consumed, and so replaced, apart. Everything else here is
  * that sentence with two exceptions — a node somebody asked to see, and a view
  * rolled back to an earlier point in the history.
  *
@@ -25,6 +27,7 @@ export type DisplayMode =
   | 'asked';
 
 export interface Shown {
+  nodeId: NodeId;
   /** The output whose geometry is drawn. */
   portId: PortId;
   kind: 'solid' | 'sketch';
@@ -38,13 +41,13 @@ export interface DisplayOptions {
   rolledBackTo?: NodeId | null;
 }
 
-/** The output whose geometry a node is drawn by, if it has one. */
-function displayableOf(graph: Graph, nodeId: NodeId) {
+/** The outputs whose geometry a node is drawn by: none, one, or one per piece. */
+export function displayablesOf(graph: Graph, nodeId: NodeId): PortDef[] {
   // A profile that has already been extruded is scaffolding rather than a body,
   // so one rule covers sketches and solids alike.
   return graph
     .schemaOf(nodeId)
-    .outputs.find((port) => port.type === 'sketch' || port.type === 'geometry');
+    .outputs.filter((port) => port.type === 'sketch' || port.type === 'geometry');
 }
 
 /**
@@ -68,15 +71,19 @@ function absentAt(graph: Graph, marker: NodeId): Set<NodeId> {
     for (const node of graph.allNodes()) {
       if (node.id === marker || absent.has(node.id)) continue;
 
-      const displayable = displayableOf(graph, node.id);
-      if (displayable === undefined) continue;
+      const displayables = displayablesOf(graph, node.id);
+      if (displayables.length === 0) continue;
 
-      const consumers = graph
-        .outgoingEdges(node.id)
-        .filter((edge) => edge.from.port === displayable.id);
-      // Nothing was reading it in the first place, so it stands on its own.
-      if (consumers.length === 0) continue;
-      if (!consumers.every((edge) => absent.has(edge.to.node))) continue;
+      // A node is left unused only when every body it makes is: one half of a
+      // split that nothing reads still stands on its own.
+      const unused = displayables.every((displayable) => {
+        const consumers = graph
+          .outgoingEdges(node.id)
+          .filter((edge) => edge.from.port === displayable.id);
+        // Nothing was reading it in the first place, so it stands on its own.
+        return consumers.length > 0 && consumers.every((edge) => absent.has(edge.to.node));
+      });
+      if (!unused) continue;
 
       absent.add(node.id);
       changed = true;
@@ -86,7 +93,7 @@ function absentAt(graph: Graph, marker: NodeId): Set<NodeId> {
   return absent;
 }
 
-export function planDisplay(graph: Graph, options: DisplayOptions = {}): Map<NodeId, Shown> {
+export function planDisplay(graph: Graph, options: DisplayOptions = {}): Map<BodyKey, Shown> {
   const pinned = options.pinned ?? new Set<NodeId>();
   const marker = options.rolledBackTo ?? null;
 
@@ -94,52 +101,53 @@ export function planDisplay(graph: Graph, options: DisplayOptions = {}): Map<Nod
   const at = marker !== null && graph.getNode(marker) !== undefined ? marker : null;
   const absent = at === null ? new Set<NodeId>() : absentAt(graph, at);
 
-  const plan = new Map<NodeId, Shown>();
+  const plan = new Map<BodyKey, Shown>();
 
   for (const node of graph.allNodes()) {
-    const displayable = displayableOf(graph, node.id);
-    if (displayable === undefined) continue;
+    for (const displayable of displayablesOf(graph, node.id)) {
+      // A solid is replaced only by something that makes geometry out of it. A
+      // query node such as face.plane reads the solid without standing in for
+      // it, so the body it reads must stay on screen.
+      const replacing = graph
+        .outgoingEdges(node.id)
+        .filter((edge) => edge.from.port === displayable.id)
+        .filter((edge) =>
+          graph.schemaOf(edge.to.node).outputs.some((port) => port.type === 'geometry'),
+        );
 
-    // A solid is replaced only by something that makes geometry out of it. A
-    // query node such as face.plane reads the solid without standing in for it,
-    // so the body it reads must stay on screen.
-    const replacing = graph
-      .outgoingEdges(node.id)
-      .filter((edge) => edge.from.port === displayable.id)
-      .filter((edge) =>
-        graph.schemaOf(edge.to.node).outputs.some((port) => port.type === 'geometry'),
-      );
+      // An explicit flag on the node overrides the guess in either direction.
+      const wanted = (replaced: boolean): boolean =>
+        node.visible !== false && (node.visible === true || !replaced);
 
-    // An explicit flag on the node overrides the guess in either direction.
-    const wanted = (replaced: boolean): boolean =>
-      node.visible !== false && (node.visible === true || !replaced);
+      const beyond = absent.has(node.id);
+      // The node being looked at is drawn whatever its own flag says. Hiding a
+      // result answers the question "is this in the way of the model"; rolling
+      // back to it is asking to see that feature, and a view that answers by
+      // showing nothing is answering a question nobody asked.
+      const model =
+        node.id === at ||
+        (!beyond && wanted(replacing.some((edge) => !absent.has(edge.to.node))));
+      // Only what would be the model if nothing were rolled back gets an
+      // outline. Outlining every node in the cone would draw the same body
+      // several times over, each one a feature's worth different from the last.
+      const outline = beyond && wanted(replacing.length > 0);
 
-    const beyond = absent.has(node.id);
-    // The node being looked at is drawn whatever its own flag says. Hiding a
-    // result answers the question "is this in the way of the model"; rolling
-    // back to it is asking to see that feature, and a view that answers by
-    // showing nothing is answering a question nobody asked.
-    const model =
-      node.id === at || (!beyond && wanted(replacing.some((edge) => !absent.has(edge.to.node))));
-    // Only what would be the model if nothing were rolled back gets an outline.
-    // Outlining every node in the cone would draw the same body several times
-    // over, each one a feature's worth different from the last.
-    const outline = beyond && wanted(replacing.length > 0);
+      const mode: DisplayMode | null = model
+        ? 'model'
+        : outline
+          ? 'outline'
+          : pinned.has(node.id)
+            ? 'asked'
+            : null;
+      if (mode === null) continue;
 
-    const mode: DisplayMode | null = model
-      ? 'model'
-      : outline
-        ? 'outline'
-        : pinned.has(node.id)
-          ? 'asked'
-          : null;
-    if (mode === null) continue;
-
-    plan.set(node.id, {
-      portId: displayable.id,
-      kind: displayable.type === 'sketch' ? 'sketch' : 'solid',
-      mode,
-    });
+      plan.set(bodyKey(node.id, displayable.id), {
+        nodeId: node.id,
+        portId: displayable.id,
+        kind: displayable.type === 'sketch' ? 'sketch' : 'solid',
+        mode,
+      });
+    }
   }
 
   return plan;

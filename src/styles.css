@@ -1557,3 +1557,74 @@ input[type='range'] {
   background: #ff61c614;
   pointer-events: none;
 }
+
+/* -------------------------------------------------------------- structure */
+
+#structure {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.structure-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 5px 6px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.structure-row:hover {
+  background: var(--accent-soft);
+}
+
+.structure-row.structure-selected {
+  border-color: var(--highlight);
+  background: rgba(255, 97, 198, 0.12);
+}
+
+.structure-row.structure-hidden {
+  color: var(--muted);
+}
+
+.structure-row.structure-hidden .structure-name {
+  font-style: italic;
+}
+
+.structure-icon svg {
+  display: block;
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: var(--type-geometry);
+  stroke-width: 1.2;
+  stroke-linejoin: round;
+}
+
+.structure-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.structure-kind {
+  flex: none;
+  padding: 1px 6px;
+  border: 1px solid var(--type-geometry);
+  border-radius: 999px;
+  color: var(--type-geometry);
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}

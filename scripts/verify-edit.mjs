@@ -50,7 +50,7 @@ await page.evaluate(() => {
     // model, so it is left out of the measurement.
     const ghosts = window.wirecad.viewport.ghosts ?? new Map();
     for (const mesh of window.wirecad.meshes()) {
-      if (mesh.kind !== 'solid' || ghosts.has(mesh.nodeId)) continue;
+      if (mesh.kind !== 'solid' || ghosts.has(mesh.body)) continue;
       const p = mesh.positions;
       const ix = mesh.indices;
       let signed = 0;
@@ -231,7 +231,11 @@ const sceneState = () =>
   page.evaluate(async () => {
     await window.__settle();
     const { viewport, graph } = window.wirecad;
-    const name = (id) => graph.getNode(id)?.label ?? graph.getNode(id)?.type ?? id;
+    // The viewport keys what it draws by body, `node/port`; name the node.
+    const name = (key) => {
+      const id = String(key).split('/')[0];
+      return graph.getNode(id)?.label ?? graph.getNode(id)?.type ?? id;
+    };
     return {
       ghosts: [...(viewport.ghosts ?? new Map())].map(([id, m]) => `${name(id)}:${m}`).sort(),
       lit: [...(viewport.chosenEdges ?? new Map())].map(([id, s]) => `${name(id)}:${s.size}`).sort(),

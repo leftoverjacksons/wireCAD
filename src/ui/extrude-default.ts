@@ -1,4 +1,3 @@
-import type { NodeId } from '../core/types.js';
 
 /**
  * Which way an extrude should default, from what it would run into.
@@ -8,26 +7,32 @@ import type { NodeId } from '../core/types.js';
  * against, and this says what that means for Operation and Target.
  */
 
-/** What the bare prism does to each body on screen, as the worker measured it. */
-export interface ExtrudeContact {
+/**
+ * What the bare prism does to each body on screen, as the worker measured it.
+ *
+ * Bodies are named by whatever id the caller uses — the dialog's are body keys,
+ * since one half of a split is a target the other half is not. The rule only
+ * compares them.
+ */
+export interface ExtrudeContact<Id extends string = string> {
   /** Bodies the prism runs into, with how much volume it shares with each. */
-  overlaps: ReadonlyArray<{ nodeId: NodeId; volume: number }>;
+  overlaps: ReadonlyArray<{ body: Id; volume: number }>;
   /** Bodies it lies against without entering. */
-  touches: readonly NodeId[];
+  touches: readonly Id[];
 }
 
 /**
  * What the person has said for themselves. A field left undefined is the
  * dialog's to decide; a target of null is somebody saying "no target".
  */
-export interface Stipulated {
+export interface Stipulated<Id extends string = string> {
   operation?: string;
-  target?: NodeId | null;
+  target?: Id | null;
 }
 
-export interface ExtrudeDefault {
+export interface ExtrudeDefault<Id extends string = string> {
   operation: string;
-  target: NodeId | null;
+  target: Id | null;
   /** Said in the dialog, so a choice nobody made is never a silent one. */
   reason: string | null;
 }
@@ -37,25 +42,25 @@ export interface ExtrudeDefault {
  * first, since that is the body the feature is about; after that, among bodies
  * run into, the one run into most.
  */
-function pick(
-  ids: readonly NodeId[],
-  prefers: (nodeId: NodeId) => boolean,
-): NodeId | null {
+function pick<Id extends string>(
+  ids: readonly Id[],
+  prefers: (body: Id) => boolean,
+): Id | null {
   return ids.find(prefers) ?? ids[0] ?? null;
 }
 
-export function defaultExtrude(
-  contact: ExtrudeContact,
-  stipulated: Stipulated,
-  prefers: (nodeId: NodeId) => boolean = () => false,
-  describe: (nodeId: NodeId) => string = (nodeId) => nodeId,
-): ExtrudeDefault {
+export function defaultExtrude<Id extends string>(
+  contact: ExtrudeContact<Id>,
+  stipulated: Stipulated<Id>,
+  prefers: (body: Id) => boolean = () => false,
+  describe: (body: Id) => string = (body) => body,
+): ExtrudeDefault<Id> {
   const overlapping = [...contact.overlaps]
     .sort((a, b) => b.volume - a.volume)
-    .map((entry) => entry.nodeId);
+    .map((entry) => entry.body);
   const runsInto = pick(overlapping, prefers);
   const restsOn = pick(contact.touches, prefers);
-  const overlaps = (nodeId: NodeId): boolean => overlapping.includes(nodeId);
+  const overlaps = (body: Id): boolean => overlapping.includes(body);
 
   // A target said by hand stands. Only the operation is left to choose, and
   // it follows what the extrusion does to that body.

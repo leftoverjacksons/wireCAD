@@ -42,7 +42,11 @@ await page.evaluate(() => {
   window.__shown = async () => {
     await window.__settle();
     const { graph, viewport } = window.wirecad;
-    const name = (id) => graph.getNode(id)?.label ?? graph.getNode(id)?.type ?? id;
+    // The viewport keys what it draws by body, `node/port`; name the node.
+    const name = (key) => {
+      const id = String(key).split('/')[0];
+      return graph.getNode(id)?.label ?? graph.getNode(id)?.type ?? id;
+    };
     return {
       shown: window.wirecad.visible().map(name).sort(),
       ghosts: [...(viewport.ghosts ?? new Map())].map(([id, mode]) => `${name(id)}:${mode}`).sort(),
@@ -118,7 +122,7 @@ const edges = await page.evaluate(async () => {
   const bore = graph.allNodes().find((n) => n.label === 'Bore');
   return {
     ...shown,
-    lit: viewport.chosenEdges?.get(bore?.id)?.size ?? 0,
+    lit: viewport.chosenEdges?.get(`${bore?.id}/solid`)?.size ?? 0,
   };
 });
 check('a selection lights edges ', edges.lit === verticals.length, `${edges.lit} of ${verticals.length} lit`);
@@ -130,7 +134,7 @@ const after = await page.evaluate(async () => {
   const shown = await window.__shown();
   const { graph, viewport } = window.wirecad;
   const bore = graph.allNodes().find((n) => n.label === 'Bore');
-  return { ...shown, lit: viewport.chosenEdges?.get(bore?.id)?.size ?? 0 };
+  return { ...shown, lit: viewport.chosenEdges?.get(`${bore?.id}/solid`)?.size ?? 0 };
 });
 check('and lets go of them after', after.lit === 0 && after.ghosts.length === 0,
   `${after.lit} lit · ${after.ghosts.join(',') || 'no ghosts'}`);
@@ -171,7 +175,8 @@ const superseded = await page.evaluate(async () => {
   const shown = await window.__shown();
   const { graph, viewport } = window.wirecad;
   const fillet = graph.allNodes().find((n) => n.type === 'solid.fillet');
-  return { ...shown, mode: viewport.ghosts?.get(fillet?.id) ?? null, lit: viewport.litFaces };
+  const ghost = [...(viewport.ghosts ?? new Map())].find(([key]) => key.startsWith(`${fillet?.id}/`));
+  return { ...shown, mode: ghost?.[1] ?? null, lit: viewport.litFaces };
 });
 check('and just those when hidden', superseded.mode === 'faces' && superseded.lit === null,
   `${superseded.mode ?? 'nothing'} · ${superseded.shown.join(',')}`);

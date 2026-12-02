@@ -70,7 +70,7 @@ const result = await page.evaluate(async () => {
   graph.connect({ node: rect.id, port: 'profile' }, { node: extrude.id, port: 'profile' });
   await window.__settle();
 
-  const all = window.wirecad.viewport.edgesOf('body') ?? [];
+  const all = window.wirecad.viewport.edgesOf('body/solid') ?? [];
   log.push(`extruded box exposes ${all.length} edges`);
 
   const vertical = [];
@@ -164,7 +164,7 @@ console.log(`${armsEdges ? 'PASS' : 'FAIL'}  Fillet dialog asks for edges → ${
 if (!armsEdges) process.exitCode = 1;
 
 const target = await page.evaluate(() => {
-  const edges = window.wirecad.viewport.edgesOf('body') ?? [];
+  const edges = window.wirecad.viewport.edgesOf('body/solid') ?? [];
   const vertical = edges.find((e) => Math.abs(e.direction.z) > 0.9);
   return vertical === undefined ? null : window.wirecad.viewport.screenPositionOf(vertical.midpoint);
 });
@@ -205,7 +205,7 @@ const cham = await page.evaluate(async () => {
   await window.__settle();
 
   const refs = [];
-  for (const e of window.wirecad.viewport.edgesOf('body') ?? []) {
+  for (const e of window.wirecad.viewport.edgesOf('body/solid') ?? []) {
     if (Math.abs(e.direction.z) < 0.9) continue;
     refs.push(e.fraction.x, e.fraction.y, e.fraction.z, e.direction.x, e.direction.y, e.direction.z, e.length);
   }
@@ -288,7 +288,7 @@ for (const [name, ok] of [
 
 await page.getByRole('button', { name: 'Fillet', exact: true }).click();
 const lower = await page.evaluate(() => {
-  const edges = window.wirecad.viewport.edgesOf('body') ?? [];
+  const edges = window.wirecad.viewport.edgesOf('body/solid') ?? [];
   // A bottom edge: horizontal, and sitting at the base of the bounding box.
   const found = edges.find((e) => Math.abs(e.direction.z) < 0.1 && e.fraction.z < 0.01);
   return found === undefined ? null : window.wirecad.viewport.screenPositionOf(found.midpoint);

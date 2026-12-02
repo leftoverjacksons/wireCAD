@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import type { NodeId, PlaneValue, Vec3 } from './core/types.js';
+import { bodyOf, nodeOfBody, type BodyKey } from './core/body.js';
+import type { NodeId, PlaneValue, PortId, Vec3 } from './core/types.js';
 import type { Motion } from './input/spacemouse.js';
 import { STILL, isStill, smoothMotion } from './input/spacemouse.js';
 import type { EdgeInfo, FaceInfo } from './geometry/kernel.js';
@@ -73,8 +74,22 @@ function round(value: number, step: number): number {
 export type DatumAxis = 'xy' | 'xz' | 'yz';
 
 export interface FaceHit {
+  /** The body hit: one output of a node, since a split makes two from one. */
+  body: BodyKey;
   nodeId: NodeId;
+  portId: PortId;
   faceIndex: number | null;
+}
+
+/**
+ * What the selection lights up: one body, or every body a node makes.
+ *
+ * Clicking half of a split selects that half; selecting the split's node in the
+ * graph selects what it made, which is both.
+ */
+export interface Highlight {
+  node: NodeId;
+  port?: PortId;
 }
 
 /**
@@ -115,7 +130,9 @@ export interface DragHandle {
 export type GhostMode = 'edges' | 'faint' | 'faces';
 
 export interface EdgeHit {
+  body: BodyKey;
   nodeId: NodeId;
+  portId: PortId;
   edgeIndex: number;
 }
 
@@ -156,14 +173,14 @@ export class Viewport {
   private readonly directionalLights: THREE.DirectionalLight[] = [];
   private dimmed = false;
   private readonly controls: OrbitControls;
-  private readonly meshes = new Map<NodeId, THREE.Mesh>();
-  private readonly kinds = new Map<NodeId, MeshKind>();
-  private readonly faces = new Map<NodeId, FaceInfo[]>();
-  private readonly faceIds = new Map<NodeId, Uint32Array>();
-  private readonly edgeLines = new Map<NodeId, THREE.LineSegments>();
-  private readonly edges = new Map<NodeId, EdgeInfo[]>();
-  /** Faces each node brought into being, by index into its face list. */
-  private readonly featureFaces = new Map<NodeId, number[]>();
+  private readonly meshes = new Map<BodyKey, THREE.Mesh>();
+  private readonly kinds = new Map<BodyKey, MeshKind>();
+  private readonly faces = new Map<BodyKey, FaceInfo[]>();
+  private readonly faceIds = new Map<BodyKey, Uint32Array>();
+  private readonly edgeLines = new Map<BodyKey, THREE.LineSegments>();
+  private readonly edges = new Map<BodyKey, EdgeInfo[]>();
+  /** Faces each body's node brought into being, by index into its face list. */
+  private readonly featureFaces = new Map<BodyKey, number[]>();
 
   private readonly material = new THREE.MeshStandardMaterial({
     color: 0xff9900,
@@ -217,7 +234,7 @@ export class Viewport {
    * Per body, the triangles to tint: its own geometry object sharing the body's
    * vertex buffers, so it has groups of its own and costs no memory.
    */
-  private readonly tints = new Map<NodeId, THREE.Mesh>();
+  private readonly tints = new Map<BodyKey, THREE.Mesh>();
 
   // Transparent, though fully opaque, only so they draw after the highlight
   // tints, which are transparent and come first by render order: a line
@@ -271,10 +288,10 @@ export class Viewport {
     opacity: 0.9,
   });
   private edgePickListener: ((hit: EdgeHit | null) => void) | null = null;
-  private highlighted: NodeId | null = null;
+  private highlighted: Highlight | null = null;
   private highlightedFace: FaceHit | null = null;
   private hoveredEdge: EdgeHit | null = null;
-  private chosenEdges = new Map<NodeId, Set<number>>();
+  private chosenEdges = new Map<BodyKey, Set<number>>();
   private edgePicking = false;
   /**
    * Bodies not drawn the ordinary way.
@@ -283,18 +300,18 @@ export class Viewport {
    * there to pick, not there to look at. 'faint' is for one being pointed at —
    * what a node made, shown through whatever has replaced it since.
    */
-  private ghosts = new Map<NodeId, GhostMode>();
+  private ghosts = new Map<BodyKey, GhostMode>();
   /** A node whose own faces are picked out on a body drawn the ordinary way. */
   private litFaces: NodeId | null = null;
   /** While set, only this body's edges can be picked. */
-  private edgeSource: NodeId | null = null;
+  private edgeSource: BodyKey | null = null;
   /**
    * Bodies drawn only as an outline because the view is rolled back past them.
    * They are a picture of what is built on the point being looked at, not
    * something to work on, and they sit almost exactly where the body being
    * worked on is: left pickable, they took clicks meant for it.
    */
-  private outlined = new Set<NodeId>();
+  private outlined = new Set<BodyKey>();
   private framed = false;
   /** Where six-axis motion comes from, asked once a frame. */
   private motionSource: (() => Motion) | null = null;
@@ -549,13 +566,13 @@ export class Viewport {
   private draw(): void {
     const renderer = this.renderer;
     const bodies: THREE.Mesh[] = [];
-    for (const [nodeId, mesh] of this.meshes) {
-      const ghost = this.ghosts.get(nodeId);
+    for (const [key, mesh] of this.meshes) {
+      const ghost = this.ghosts.get(key);
       // Dimmed bodies are see-through, and occlusion has no business on those.
       const body =
         mesh.visible &&
         !this.dimmed &&
-        this.kinds.get(nodeId) === 'solid' &&
+        this.kinds.get(key) === 'solid' &&
         ghost !== 'faint' &&
         ghost !== 'faces';
       if (body) {
@@ -708,7 +725,7 @@ export class Viewport {
   setEdgesShown(shown: boolean): void {
     if (this.showEdges === shown) return;
     this.showEdges = shown;
-    for (const nodeId of this.edgeLines.keys()) this.applyEdgeMaterials(nodeId);
+    for (const key of this.edgeLines.keys()) this.applyEdgeMaterials(key);
   }
 
   /** Distinguishes a click from an orbit drag so picking does not fight the camera. */
@@ -837,18 +854,32 @@ export class Viewport {
     const hit = this.raycaster.intersectObjects(this.pickableMeshes(), false)[0];
     if (hit === undefined) return null;
 
-    const nodeId = hit.object.userData.nodeId;
-    if (typeof nodeId !== 'string') return null;
+    const body = hit.object.userData.body as BodyKey | undefined;
+    if (typeof body !== 'string') return null;
 
     // Three's faceIndex is the triangle index; map it back to the B-rep face.
-    const ids = this.faceIds.get(nodeId);
+    const ids = this.faceIds.get(body);
     const triangle = hit.faceIndex;
     const faceIndex =
       triangle !== undefined && triangle !== null && ids !== undefined && triangle < ids.length
         ? (ids[triangle] ?? null)
         : null;
 
-    return { nodeId, faceIndex };
+    return { ...this.ownerOf(body), faceIndex };
+  }
+
+  /** The body's key alongside the node and port it names, as the hits carry them. */
+  private ownerOf(body: BodyKey): { body: BodyKey; nodeId: NodeId; portId: PortId } {
+    const { node, port } = bodyOf(body);
+    return { body, nodeId: node, portId: port };
+  }
+
+  /** Whether the selection takes in this body. */
+  private isHighlighted(body: BodyKey): boolean {
+    const highlighted = this.highlighted;
+    if (highlighted === null) return false;
+    const { nodeId, portId } = this.ownerOf(body);
+    return nodeId === highlighted.node && (highlighted.port === undefined || highlighted.port === portId);
   }
 
   onPick(listener: (hit: FaceHit | null) => void): void {
@@ -1068,13 +1099,13 @@ export class Viewport {
   }
 
   /** Which bodies are only an outline of what comes after the point looked at. */
-  setOutlined(nodeIds: readonly NodeId[]): void {
-    this.outlined = new Set(nodeIds);
+  setOutlined(bodies: readonly BodyKey[]): void {
+    this.outlined = new Set(bodies);
   }
 
   private pickableMeshes(): THREE.Object3D[] {
     return [...this.meshes]
-      .filter(([nodeId]) => !this.outlined.has(nodeId))
+      .filter(([key]) => !this.outlined.has(key))
       .map(([, mesh]) => mesh);
   }
 
@@ -1082,9 +1113,9 @@ export class Viewport {
     // Only bodies have edges worth filleting; a profile's outline sitting in the
     // same place would otherwise swallow the click.
     const lines = [...this.edgeLines]
-      .filter(([nodeId]) => this.kinds.get(nodeId) === 'solid')
-      .filter(([nodeId]) => !this.outlined.has(nodeId))
-      .filter(([nodeId]) => this.edgeSource === null || nodeId === this.edgeSource)
+      .filter(([key]) => this.kinds.get(key) === 'solid')
+      .filter(([key]) => !this.outlined.has(key))
+      .filter(([key]) => this.edgeSource === null || key === this.edgeSource)
       .map(([, lines]) => lines);
     if (lines.length === 0) return null;
 
@@ -1096,17 +1127,17 @@ export class Viewport {
     const hit = hits[0];
     if (hit === undefined) return null;
 
-    const nodeId = hit.object.userData.nodeId;
-    if (typeof nodeId !== 'string') return null;
+    const body = hit.object.userData.body as BodyKey | undefined;
+    if (typeof body !== 'string') return null;
 
     // Three reports the segment index; map it back to the B-rep edge that owns it.
     const segment = hit.index === undefined || hit.index === null ? null : Math.floor(hit.index / 2);
     if (segment === null) return null;
 
-    const edges = this.edges.get(nodeId) ?? [];
+    const edges = this.edges.get(body) ?? [];
     for (const [index, edge] of edges.entries()) {
       if (segment >= edge.segmentStart && segment < edge.segmentStart + edge.segmentCount) {
-        return { nodeId, edgeIndex: index };
+        return { ...this.ownerOf(body), edgeIndex: index };
       }
     }
     return null;
@@ -1120,18 +1151,18 @@ export class Viewport {
     if (!enabled) this.hoveredEdge = null;
     // Both ways: edges hidden by the overlay toggle come back while they are
     // being picked from.
-    for (const nodeId of this.edgeLines.keys()) this.applyEdgeMaterials(nodeId);
+    for (const key of this.edgeLines.keys()) this.applyEdgeMaterials(key);
   }
 
   setHoveredEdge(hit: EdgeHit | null): void {
     const same =
-      this.hoveredEdge?.nodeId === hit?.nodeId && this.hoveredEdge?.edgeIndex === hit?.edgeIndex;
+      this.hoveredEdge?.body === hit?.body && this.hoveredEdge?.edgeIndex === hit?.edgeIndex;
     if (same) return;
 
     const previous = this.hoveredEdge;
     this.hoveredEdge = hit;
-    if (previous !== null) this.applyEdgeMaterials(previous.nodeId);
-    if (hit !== null) this.applyEdgeMaterials(hit.nodeId);
+    if (previous !== null) this.applyEdgeMaterials(previous.body);
+    if (hit !== null) this.applyEdgeMaterials(hit.body);
   }
 
   /** The edges currently in a selection, drawn so the user can see the set grow. */
@@ -1144,46 +1175,46 @@ export class Viewport {
    * A body shown because its node was clicked is 'faint' — visible through what
    * replaced it, and plainly not the model itself.
    */
-  setGhosts(modes: ReadonlyMap<NodeId, GhostMode>): void {
+  setGhosts(modes: ReadonlyMap<BodyKey, GhostMode>): void {
     const same =
       modes.size === this.ghosts.size &&
-      [...modes].every(([nodeId, mode]) => this.ghosts.get(nodeId) === mode);
+      [...modes].every(([key, mode]) => this.ghosts.get(key) === mode);
     if (same) return;
 
     const touched = new Set([...this.ghosts.keys(), ...modes.keys()]);
     this.ghosts = new Map(modes);
-    for (const nodeId of touched) {
-      const mesh = this.meshes.get(nodeId);
+    for (const key of touched) {
+      const mesh = this.meshes.get(key);
       if (mesh !== undefined) {
-        const mode = this.ghosts.get(nodeId);
+        const mode = this.ghosts.get(key);
         mesh.visible = mode !== 'edges';
         mesh.renderOrder =
-          mode === 'faint' || mode === 'faces' ? 3 : this.kinds.get(nodeId) === 'sketch' ? 1 : 0;
+          mode === 'faint' || mode === 'faces' ? 3 : this.kinds.get(key) === 'sketch' ? 1 : 0;
       }
-      this.applyMaterials(nodeId);
-      this.applyEdgeMaterials(nodeId);
+      this.applyMaterials(key);
+      this.applyEdgeMaterials(key);
     }
   }
 
   /** Restrict edge picking to one body, so a preview cannot swallow the clicks. */
-  setEdgeSource(nodeId: NodeId | null): void {
-    this.edgeSource = nodeId;
+  setEdgeSource(body: BodyKey | null): void {
+    this.edgeSource = body;
   }
 
-  setChosenEdges(nodeId: NodeId, indices: readonly number[]): void {
-    if (indices.length === 0) this.chosenEdges.delete(nodeId);
-    else this.chosenEdges.set(nodeId, new Set(indices));
-    this.applyEdgeMaterials(nodeId);
+  setChosenEdges(body: BodyKey, indices: readonly number[]): void {
+    if (indices.length === 0) this.chosenEdges.delete(body);
+    else this.chosenEdges.set(body, new Set(indices));
+    this.applyEdgeMaterials(body);
   }
 
   clearChosenEdges(): void {
     const touched = [...this.chosenEdges.keys()];
     this.chosenEdges.clear();
-    for (const nodeId of touched) this.applyEdgeMaterials(nodeId);
+    for (const key of touched) this.applyEdgeMaterials(key);
   }
 
-  edgesOf(nodeId: NodeId): readonly EdgeInfo[] | undefined {
-    return this.edges.get(nodeId);
+  edgesOf(body: BodyKey): readonly EdgeInfo[] | undefined {
+    return this.edges.get(body);
   }
 
   /** Where a model point lands on screen, in client coordinates. */
@@ -1710,27 +1741,27 @@ export class Viewport {
     }
   }
 
-  private baseMaterial(nodeId: NodeId): THREE.Material {
+  private baseMaterial(key: BodyKey): THREE.Material {
     // A ghost is not the model, so it does not take the model's colours.
-    if (this.ghosts.get(nodeId) === 'faint') return this.faintMaterial;
+    if (this.ghosts.get(key) === 'faint') return this.faintMaterial;
 
 
     // A sketch is an overlay already and takes its highlight as a material; a
     // solid's highlight is a tint over it (see `tints`).
-    const isSketch = this.kinds.get(nodeId) === 'sketch';
-    if (isSketch) return nodeId === this.highlighted ? this.sketchHighlightMaterial : this.sketchMaterial;
+    const isSketch = this.kinds.get(key) === 'sketch';
+    if (isSketch) return this.isHighlighted(key) ? this.sketchHighlightMaterial : this.sketchMaterial;
     return this.material;
   }
 
   /** One render group per B-rep face, so a single face can carry its own material. */
-  private applyMaterials(nodeId: NodeId): void {
-    const mesh = this.meshes.get(nodeId);
+  private applyMaterials(key: BodyKey): void {
+    const mesh = this.meshes.get(key);
     if (mesh === undefined) return;
 
-    const faces = this.faces.get(nodeId) ?? [];
-    const base = this.baseMaterial(nodeId);
-    const mode = this.ghosts.get(nodeId);
-    const made = this.featureFaces.get(nodeId) ?? [];
+    const faces = this.faces.get(key) ?? [];
+    const base = this.baseMaterial(key);
+    const mode = this.ghosts.get(key);
+    const made = this.featureFaces.get(key) ?? [];
 
     // Only what this node added, and nothing of what it was added to.
     if (mode === 'faces') {
@@ -1747,19 +1778,20 @@ export class Viewport {
 
     mesh.geometry.clearGroups();
     mesh.material = base;
-    this.applyTint(nodeId, mesh, mode === undefined && this.kinds.get(nodeId) === 'solid');
+    this.applyTint(key, mesh, mode === undefined && this.kinds.get(key) === 'solid');
   }
 
   /** Lays the body's highlights over it: the whole body, its picked face, its own faces. */
-  private applyTint(nodeId: NodeId, mesh: THREE.Mesh, highlightable: boolean): void {
-    let overlay = this.tints.get(nodeId);
-    const faces = this.faces.get(nodeId) ?? [];
+  private applyTint(key: BodyKey, mesh: THREE.Mesh, highlightable: boolean): void {
+    let overlay = this.tints.get(key);
+    const faces = this.faces.get(key) ?? [];
     const hot =
-      this.highlightedFace !== null && this.highlightedFace.nodeId === nodeId
+      this.highlightedFace !== null && this.highlightedFace.body === key
         ? (this.highlightedFace.faceIndex ?? -1)
         : -1;
-    const lit = this.litFaces === nodeId ? new Set(this.featureFaces.get(nodeId) ?? []) : null;
-    const whole = nodeId === this.highlighted;
+    const lit =
+      this.litFaces === nodeOfBody(key) ? new Set(this.featureFaces.get(key) ?? []) : null;
+    const whole = this.isHighlighted(key);
     const anything = highlightable && (whole || hot >= 0 || (lit !== null && lit.size > 0));
 
     if (!anything) {
@@ -1770,7 +1802,7 @@ export class Viewport {
       overlay = new THREE.Mesh(new THREE.BufferGeometry(), [this.bodyTint, this.faceTint, this.litTint]);
       // After the sketches, before the edges.
       overlay.renderOrder = 1;
-      this.tints.set(nodeId, overlay);
+      this.tints.set(key, overlay);
       this.scene.add(overlay);
     }
     // The body's own buffers, so a new mesh for the body is followed here and
@@ -1805,49 +1837,52 @@ export class Viewport {
    */
   setLitFaces(nodeId: NodeId | null): void {
     if (this.litFaces === nodeId) return;
-    const previous = this.litFaces;
+    const touched = [this.litFaces, nodeId];
     this.litFaces = nodeId;
-    if (previous !== null) this.applyMaterials(previous);
-    if (nodeId !== null) this.applyMaterials(nodeId);
+    for (const key of this.meshes.keys()) {
+      if (touched.includes(nodeOfBody(key))) this.applyMaterials(key);
+    }
   }
 
-  /** Whether this node reported faces of its own making. */
-  hasFeatureFaces(nodeId: NodeId): boolean {
-    return (this.featureFaces.get(nodeId) ?? []).length > 0;
+  /** Whether this body's node reported faces of its own making on it. */
+  hasFeatureFaces(body: BodyKey): boolean {
+    return (this.featureFaces.get(body) ?? []).length > 0;
   }
 
-  setHighlight(nodeId: NodeId | null): void {
-    if (this.highlighted === nodeId) return;
-    this.highlighted = nodeId;
-    for (const id of this.meshes.keys()) this.applyMaterials(id);
+  setHighlight(target: Highlight | null): void {
+    const same =
+      this.highlighted?.node === target?.node && this.highlighted?.port === target?.port;
+    if (same) return;
+    this.highlighted = target === null ? null : { ...target };
+    for (const key of this.meshes.keys()) this.applyMaterials(key);
   }
 
   setFaceHighlight(hit: FaceHit | null): void {
     const same =
-      this.highlightedFace?.nodeId === hit?.nodeId &&
+      this.highlightedFace?.body === hit?.body &&
       this.highlightedFace?.faceIndex === hit?.faceIndex;
     if (same) return;
 
     const previous = this.highlightedFace;
     this.highlightedFace = hit !== null && hit.faceIndex !== null ? hit : null;
-    if (previous !== null) this.applyMaterials(previous.nodeId);
-    if (this.highlightedFace !== null) this.applyMaterials(this.highlightedFace.nodeId);
+    if (previous !== null) this.applyMaterials(previous.body);
+    if (this.highlightedFace !== null) this.applyMaterials(this.highlightedFace.body);
   }
 
-  facesOf(nodeId: NodeId): readonly FaceInfo[] | undefined {
-    return this.faces.get(nodeId);
+  facesOf(key: BodyKey): readonly FaceInfo[] | undefined {
+    return this.faces.get(key);
   }
 
   /** Visible bodies, excluding sketch profiles, which do not belong in an export. */
-  solidNodes(): NodeId[] {
-    return [...this.kinds].filter(([, kind]) => kind === 'solid').map(([nodeId]) => nodeId);
+  solidBodies(): BodyKey[] {
+    return [...this.kinds].filter(([, kind]) => kind === 'solid').map(([key]) => key);
   }
 
   setMesh(payload: MeshPayload): void {
-    this.kinds.set(payload.nodeId, payload.kind);
-    this.faces.set(payload.nodeId, payload.faces);
-    this.featureFaces.set(payload.nodeId, payload.featureFaces);
-    this.faceIds.set(payload.nodeId, payload.faceIds);
+    this.kinds.set(payload.body, payload.kind);
+    this.faces.set(payload.body, payload.faces);
+    this.featureFaces.set(payload.body, payload.featureFaces);
+    this.faceIds.set(payload.body, payload.faceIds);
 
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.BufferAttribute(payload.positions, 3));
@@ -1855,35 +1890,35 @@ export class Viewport {
     geometry.setIndex(new THREE.BufferAttribute(payload.indices, 1));
     geometry.computeBoundingSphere();
 
-    const existing = this.meshes.get(payload.nodeId);
+    const existing = this.meshes.get(payload.body);
     if (existing !== undefined) {
       existing.geometry.dispose();
       existing.geometry = geometry;
     } else {
       const mesh = new THREE.Mesh(geometry, this.material);
-      mesh.userData.nodeId = payload.nodeId;
-      mesh.visible = this.ghosts.get(payload.nodeId) !== 'edges';
+      mesh.userData.body = payload.body;
+      mesh.visible = this.ghosts.get(payload.body) !== 'edges';
       mesh.renderOrder = payload.kind === 'sketch' ? 1 : 0;
       mesh.renderOrder = payload.kind === 'sketch' ? 1 : 0;
-      this.meshes.set(payload.nodeId, mesh);
+      this.meshes.set(payload.body, mesh);
       this.scene.add(mesh);
     }
 
-    this.applyMaterials(payload.nodeId);
+    this.applyMaterials(payload.body);
     this.setEdgeGeometry(payload);
     this.sizeDatums();
   }
 
   /** Edges are their own object: line picking and surface picking do not mix. */
   private setEdgeGeometry(payload: MeshPayload): void {
-    this.edges.set(payload.nodeId, payload.edges);
+    this.edges.set(payload.body, payload.edges);
 
-    const existing = this.edgeLines.get(payload.nodeId);
+    const existing = this.edgeLines.get(payload.body);
     if (payload.edges.length === 0) {
       if (existing !== undefined) {
         this.scene.remove(existing);
         existing.geometry.dispose();
-        this.edgeLines.delete(payload.nodeId);
+        this.edgeLines.delete(payload.body);
       }
       return;
     }
@@ -1897,32 +1932,32 @@ export class Viewport {
       existing.geometry = geometry;
     } else {
       const lines = new THREE.LineSegments(geometry, this.edgeMaterial);
-      lines.userData.nodeId = payload.nodeId;
+      lines.userData.body = payload.body;
       lines.renderOrder = 2;
-      this.edgeLines.set(payload.nodeId, lines);
+      this.edgeLines.set(payload.body, lines);
       this.scene.add(lines);
     }
 
-    this.applyEdgeMaterials(payload.nodeId);
+    this.applyEdgeMaterials(payload.body);
   }
 
   /** One render group per B-rep edge, mirroring how faces carry their own material. */
-  private applyEdgeMaterials(nodeId: NodeId): void {
-    const lines = this.edgeLines.get(nodeId);
+  private applyEdgeMaterials(key: BodyKey): void {
+    const lines = this.edgeLines.get(key);
     if (lines === undefined) return;
 
-    const edges = this.edges.get(nodeId) ?? [];
-    const chosen = this.chosenEdges.get(nodeId);
-    const hot = this.hoveredEdge?.nodeId === nodeId ? this.hoveredEdge.edgeIndex : -1;
+    const edges = this.edges.get(key) ?? [];
+    const chosen = this.chosenEdges.get(key);
+    const hot = this.hoveredEdge?.body === key ? this.hoveredEdge.edgeIndex : -1;
 
     // A ghost's outline is the ghost's colour, so which is which is never in
     // doubt when one stands exactly where the other does.
-    const ghost = this.ghosts.get(nodeId);
+    const ghost = this.ghosts.get(key);
     const hidden =
       !this.showEdges &&
       !this.edgePicking &&
       ghost === undefined &&
-      this.kinds.get(nodeId) === 'solid';
+      this.kinds.get(key) === 'solid';
     const base =
       ghost === 'faint' ? this.ghostEdgeMaterial : hidden ? this.hiddenEdgeMaterial : this.edgeMaterial;
 
@@ -1939,32 +1974,32 @@ export class Viewport {
     lines.material = [base, this.edgeHoverMaterial, this.edgeChosenMaterial];
   }
 
-  retain(visible: readonly NodeId[]): void {
+  retain(visible: readonly BodyKey[]): void {
     const keep = new Set(visible);
-    for (const [nodeId, mesh] of this.meshes) {
-      if (keep.has(nodeId)) continue;
+    for (const [key, mesh] of this.meshes) {
+      if (keep.has(key)) continue;
       this.scene.remove(mesh);
       mesh.geometry.dispose();
-      this.meshes.delete(nodeId);
-      this.kinds.delete(nodeId);
-      this.faces.delete(nodeId);
-      this.featureFaces.delete(nodeId);
-      this.faceIds.delete(nodeId);
-      const lines = this.edgeLines.get(nodeId);
+      this.meshes.delete(key);
+      this.kinds.delete(key);
+      this.faces.delete(key);
+      this.featureFaces.delete(key);
+      this.faceIds.delete(key);
+      const lines = this.edgeLines.get(key);
       if (lines !== undefined) {
         this.scene.remove(lines);
         lines.geometry.dispose();
-        this.edgeLines.delete(nodeId);
+        this.edgeLines.delete(key);
       }
-      const tinted = this.tints.get(nodeId);
+      const tinted = this.tints.get(key);
       if (tinted !== undefined) {
         this.scene.remove(tinted);
-        this.tints.delete(nodeId);
+        this.tints.delete(key);
       }
-      this.edges.delete(nodeId);
-      this.chosenEdges.delete(nodeId);
-      if (this.highlightedFace?.nodeId === nodeId) this.highlightedFace = null;
-      if (this.hoveredEdge?.nodeId === nodeId) this.hoveredEdge = null;
+      this.edges.delete(key);
+      this.chosenEdges.delete(key);
+      if (this.highlightedFace?.body === key) this.highlightedFace = null;
+      if (this.hoveredEdge?.body === key) this.hoveredEdge = null;
     }
 
     this.sizeDatums();

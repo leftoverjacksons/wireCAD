@@ -1,6 +1,7 @@
+import { bodyKey, type BodyKey } from '../core/body.js';
 import type { Graph } from '../core/graph.js';
 import { spliceAfter } from '../core/rewire.js';
-import type { DataType, NodeId, PortRef, Vec3 } from '../core/types.js';
+import type { DataType, NodeId, PortId, PortRef, Vec3 } from '../core/types.js';
 import { EDGE_STRIDE } from '../nodes/edges.js';
 import { EXTRUDE_OPERATIONS } from '../nodes/solid.js';
 import { COLUMN_GAP, NODE_WIDTH, ROW_GAP, nodeHeight } from './metrics.js';
@@ -192,6 +193,17 @@ export const tabs: readonly FeatureTab[] = [
             ],
             splice: true,
           },
+          {
+            // One body in, two out, named by which side of the plane they lie.
+            id: 'split',
+            label: 'Split Body',
+            nodeType: 'solid.split',
+            operands: [
+              { id: 'solid', label: 'Body', type: 'geometry' },
+              { id: 'plane', label: 'Plane', type: 'plane' },
+            ],
+            numbers: [],
+          },
         ],
       },
       {
@@ -269,9 +281,17 @@ export function specForNode(graph: Graph, nodeId: NodeId): FeatureSpec | null {
 }
 
 /** Where a plane came from: an existing node, or a face that needs a reference node. */
+/**
+ * An operand as chosen: a node, or a face of a body.
+ *
+ * `port` says which of the node's outputs was meant, for a node that makes more
+ * than one body — the half of a split that was clicked. Left out, the node's
+ * first output of the type wanted is meant, which for every node with one body
+ * is the only one.
+ */
 export type PlaneChoice =
-  | { kind: 'node'; nodeId: NodeId }
-  | { kind: 'face'; nodeId: NodeId; normal: Vec3; rank: number };
+  | { kind: 'node'; nodeId: NodeId; port?: PortId }
+  | { kind: 'face'; nodeId: NodeId; port?: PortId; normal: Vec3; rank: number };
 
 /**
  * Turn a plane choice into a port, creating the face reference node when the
@@ -289,7 +309,7 @@ export function resolvePlaneSource(
     return port;
   }
 
-  const source = outputPortFor(graph, choice.nodeId, 'geometry');
+  const source = outputPortFor(graph, choice.nodeId, 'geometry', choice.port);
   if (source === null) throw new Error('A face reference needs a solid');
 
   const node = graph.addNode('face.plane', {
@@ -350,26 +370,51 @@ export function resolveEdgeSource(
   return { node: node.id, port: 'edges' };
 }
 
-/** The output port on `nodeId` that can drive an operand of the given type. */
-export function outputPortFor(graph: Graph, nodeId: NodeId, type: DataType): PortRef | null {
+/**
+ * The output port on `nodeId` that can drive an operand of the given type: the
+ * one asked for, when it is of that type, or else the first that is.
+ */
+export function outputPortFor(
+  graph: Graph,
+  nodeId: NodeId,
+  type: DataType,
+  wanted?: PortId,
+): PortRef | null {
   const node = graph.getNode(nodeId);
   if (node === null || node === undefined) return null;
   const schema = graph.schemaOf(nodeId);
-  const port = schema.outputs.find((candidate) => candidate.type === type);
+  const port =
+    schema.outputs.find((candidate) => candidate.type === type && candidate.id === wanted) ??
+    schema.outputs.find((candidate) => candidate.type === type);
   return port === undefined ? null : { node: nodeId, port: port.id };
 }
 
+/** The body a node and an optional port name, or null for a node making none. */
+export function bodyFor(graph: Graph, nodeId: NodeId, port?: PortId): BodyKey | null {
+  const source = outputPortFor(graph, nodeId, 'geometry', port);
+  return source === null ? null : bodyKey(source.node, source.port);
+}
+
+/**
+ * What could fill an operand of the given type: one entry per output of that
+ * type, so the two halves of a split are offered apart. A node with one such
+ * output is listed by its own name, as it always was.
+ */
 export function candidatesFor(
   graph: Graph,
   type: DataType,
   exclude: ReadonlySet<NodeId> = new Set(),
-): Array<{ nodeId: NodeId; label: string }> {
-  const results: Array<{ nodeId: NodeId; label: string }> = [];
+): Array<{ nodeId: NodeId; port: PortId; label: string }> {
+  const results: Array<{ nodeId: NodeId; port: PortId; label: string }> = [];
   for (const node of graph.allNodes()) {
     if (exclude.has(node.id)) continue;
     const schema = graph.schemaOf(node.id);
-    if (!schema.outputs.some((port) => port.type === type)) continue;
-    results.push({ nodeId: node.id, label: node.label ?? schema.label });
+    const ports = schema.outputs.filter((port) => port.type === type);
+    const name = node.label ?? schema.label;
+    for (const port of ports) {
+      const label = ports.length > 1 ? `${name} · ${port.label}` : name;
+      results.push({ nodeId: node.id, port: port.id, label });
+    }
   }
   return results;
 }
@@ -466,7 +511,7 @@ export function buildFeature(
 
     if (into !== undefined) {
       if (source === undefined) throw new Error('There is nothing to splice this onto');
-      spliceAfter(graph, source.node, node.id);
+      spliceAfter(graph, source.node, node.id, source.port);
     }
   } catch (thrown) {
     graph.removeNode(node.id);

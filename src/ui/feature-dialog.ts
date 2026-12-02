@@ -1,6 +1,7 @@
+import { bodyKey, bodyOf, type BodyKey } from '../core/body.js';
 import type { Graph } from '../core/graph.js';
 import { removeAndHeal } from '../core/rewire.js';
-import type { NodeId, PortRef, Vec3 } from '../core/types.js';
+import type { NodeId, PortId, PortRef, Vec3 } from '../core/types.js';
 import type { FeatureSpec, OperandSpec, PlaneChoice } from './features.js';
 import type { EdgeRef } from '../nodes/edges.js';
 import { packEdgeRefs } from '../nodes/edges.js';
@@ -48,7 +49,15 @@ export interface PickedEdge {
  */
 interface EdgeChoice {
   nodeId: NodeId;
+  /** Which of the node's bodies, for a node making more than one. */
+  port?: PortId;
   picks: Map<number, EdgeRef>;
+}
+
+/** Something already selected, to fill the first operand with. */
+export interface Preselection {
+  node: NodeId;
+  port?: PortId;
 }
 
 type OperandChoice = PlaneChoice;
@@ -85,7 +94,7 @@ export class FeatureDialog {
    * What the person has set by hand, which the geometry then leaves alone. The
    * rest of an automatic feature's operation and target follows what it meets.
    */
-  private stipulated: Stipulated = {};
+  private stipulated: Stipulated<BodyKey> = {};
   /** Why the operation and target are what they are, when nobody chose them. */
   private autoReason: string | null = null;
 
@@ -134,7 +143,7 @@ export class FeatureDialog {
     this.spliceAt = nodeId;
   }
 
-  open(spec: FeatureSpec, preselected: NodeId | null): void {
+  open(spec: FeatureSpec, preselected: Preselection | null): void {
     // Whatever was open is abandoned, preview and all.
     if (this.spec !== null) this.close();
 
@@ -158,9 +167,9 @@ export class FeatureDialog {
       if (
         first !== undefined &&
         first.type !== 'face' &&
-        outputPortFor(this.graph, preselected, first.type) !== null
+        outputPortFor(this.graph, preselected.node, first.type, preselected.port) !== null
       ) {
-        this.chosen.set(first.id, { kind: 'node', nodeId: preselected });
+        this.chosen.set(first.id, { kind: 'node', nodeId: preselected.node, port: preselected.port });
       }
     }
 
@@ -226,6 +235,7 @@ export class FeatureDialog {
         this.chosen.set(operand.id, {
           kind: 'face',
           nodeId: wire.from.node,
+          port: wire.from.port,
           normal: {
             x: Number(this.graph.inputValue(nodeId, 'nx') ?? 0),
             y: Number(this.graph.inputValue(nodeId, 'ny') ?? 0),
@@ -236,7 +246,7 @@ export class FeatureDialog {
         continue;
       }
 
-      this.chosen.set(operand.id, { kind: 'node', nodeId: wire.from.node });
+      this.chosen.set(operand.id, { kind: 'node', nodeId: wire.from.node, port: wire.from.port });
     }
   }
 
@@ -302,6 +312,14 @@ export class FeatureDialog {
     return this.chosen.get(portId)?.nodeId ?? null;
   }
 
+  /** Which body is feeding an operand, for whoever needs its faces or edges. */
+  operandBody(portId: string): BodyKey | null {
+    const choice = this.chosen.get(portId);
+    if (choice === undefined) return null;
+    const source = outputPortFor(this.graph, choice.nodeId, 'geometry', choice.port);
+    return source === null ? null : bodyKey(source.node, source.port);
+  }
+
   /** The face picked for an operand, when one was picked rather than a node. */
   operandFace(portId: string): PickedFace | null {
     const choice = this.chosen.get(portId);
@@ -361,8 +379,10 @@ export class FeatureDialog {
       if (choice === undefined) parts.push(`${operand.id}=`);
       else if (choice.kind === 'face') {
         const { x, y, z } = choice.normal;
-        parts.push(`${operand.id}=face:${choice.nodeId}:${choice.rank}:${x},${y},${z}`);
-      } else parts.push(`${operand.id}=node:${choice.nodeId}`);
+        parts.push(
+          `${operand.id}=face:${choice.nodeId}/${choice.port ?? ''}:${choice.rank}:${x},${y},${z}`,
+        );
+      } else parts.push(`${operand.id}=node:${choice.nodeId}/${choice.port ?? ''}`);
     }
     if (this.edges !== null) {
       parts.push(`edges=${this.edges.nodeId}:${[...this.edges.picks.keys()].sort().join('.')}`);
@@ -452,7 +472,7 @@ export class FeatureDialog {
    * standing in for a plane becomes a face reference; anything else is taken as
    * the node itself.
    */
-  offerPick(nodeId: NodeId, face: PickedFace | null): boolean {
+  offerPick(nodeId: NodeId, face: PickedFace | null, port?: PortId): boolean {
     const spec = this.spec;
     const armed = this.armedOperand;
     if (spec === null || armed === null) return false;
@@ -476,13 +496,13 @@ export class FeatureDialog {
         this.setMessage('That face is not on a solid');
         return false;
       }
-      this.chosen.set(armed, { kind: 'face', nodeId, normal: face.normal, rank: face.rank });
+      this.chosen.set(armed, { kind: 'face', nodeId, port, normal: face.normal, rank: face.rank });
       this.advance();
       return true;
     }
 
     if (operand.type === 'plane' && face !== null) {
-      this.chosen.set(armed, { kind: 'face', nodeId, normal: face.normal, rank: face.rank });
+      this.chosen.set(armed, { kind: 'face', nodeId, port, normal: face.normal, rank: face.rank });
       this.advance();
       return true;
     }
@@ -496,14 +516,17 @@ export class FeatureDialog {
       return false;
     }
 
-    this.chosen.set(armed, { kind: 'node', nodeId });
-    if (this.isAutomatic && armed === 'target') this.stipulated.target = nodeId;
+    this.chosen.set(armed, { kind: 'node', nodeId, port });
+    if (this.isAutomatic && armed === 'target') {
+      const source = outputPortFor(this.graph, nodeId, 'geometry', port);
+      this.stipulated.target = source === null ? null : bodyKey(source.node, source.port);
+    }
     this.advance();
     return true;
   }
 
   /** Clicking an edge adds it; clicking it again takes it back out. */
-  offerEdge(nodeId: NodeId, edge: PickedEdge): boolean {
+  offerEdge(nodeId: NodeId, edge: PickedEdge, port?: PortId): boolean {
     const spec = this.spec;
     const armed = this.armedOperand;
     if (spec === null || armed === null) return false;
@@ -518,18 +541,18 @@ export class FeatureDialog {
       return false;
     }
 
-    if (this.edges !== null && this.edges.nodeId !== nodeId) {
+    if (this.edges !== null && (this.edges.nodeId !== nodeId || this.edges.port !== port)) {
       this.setMessage('All the edges have to be on one body');
       return false;
     }
 
-    const choice = this.edges ?? { nodeId, picks: new Map<number, EdgeRef>() };
+    const choice = this.edges ?? { nodeId, port, picks: new Map<number, EdgeRef>() };
     if (choice.picks.has(edge.index)) choice.picks.delete(edge.index);
     else choice.picks.set(edge.index, edge.ref);
 
     this.edges = choice.picks.size === 0 ? null : choice;
     if (this.edges === null) this.chosen.delete(armed);
-    else this.chosen.set(armed, { kind: 'node', nodeId });
+    else this.chosen.set(armed, { kind: 'node', nodeId, port });
 
     this.edgeListener?.(this.edges);
     // Stay armed: picking edges is a set, not a single answer.
@@ -584,13 +607,19 @@ export class FeatureDialog {
     const decided = defaultExtrude(
       answer,
       this.stipulated,
-      (nodeId) => this.isSketchedOn(request.profile, nodeId),
-      (nodeId) => this.describeNode(nodeId),
+      (body) => this.isSketchedOn(request.profile, bodyOf(body).node),
+      (body) => this.describeBody(body),
     );
 
     const operation = this.choices.get('operation');
     const target = this.chosen.get('target');
-    const currentTarget = target?.kind === 'node' ? target.nodeId : null;
+    const currentTarget =
+      target?.kind === 'node'
+        ? (() => {
+            const source = outputPortFor(this.graph, target.nodeId, 'geometry', target.port);
+            return source === null ? null : bodyKey(source.node, source.port);
+          })()
+        : null;
     this.autoReason = decided.reason;
     if (operation === decided.operation && currentTarget === decided.target) {
       this.render();
@@ -599,7 +628,10 @@ export class FeatureDialog {
 
     this.choices.set('operation', decided.operation);
     if (decided.target === null) this.chosen.delete('target');
-    else this.chosen.set('target', { kind: 'node', nodeId: decided.target });
+    else {
+      const { node, port } = bodyOf(decided.target);
+      this.chosen.set('target', { kind: 'node', nodeId: node, port });
+    }
     if (this.armedOperand === 'target') {
       this.armedOperand = null;
       this.callbacks.onArmedChanged(false);
@@ -657,8 +689,23 @@ export class FeatureDialog {
       : (node.label ?? this.graph.registry.require(node.type).label);
   }
 
+  /** A body in words: its node's name, and which of its bodies when it has several. */
+  private describeBody(body: BodyKey): string {
+    const { node, port } = bodyOf(body);
+    return this.describePort(node, port);
+  }
+
+  private describePort(nodeId: NodeId, port: PortId | undefined): string {
+    const name = this.describeNode(nodeId);
+    if (port === undefined || this.graph.getNode(nodeId) === undefined) return name;
+    const outputs = this.graph.schemaOf(nodeId).outputs.filter((entry) => entry.type === 'geometry');
+    if (outputs.length < 2) return name;
+    const label = outputs.find((entry) => entry.id === port)?.label ?? port;
+    return `${name} · ${label}`;
+  }
+
   private describe(choice: OperandChoice): string {
-    const label = this.describeNode(choice.nodeId);
+    const label = this.describePort(choice.nodeId, choice.port);
     return choice.kind === 'face' ? `Face of ${label} (rank ${choice.rank})` : label;
   }
 
@@ -672,7 +719,7 @@ export class FeatureDialog {
   private wiredDescription(operand: OperandSpec, nodeId: NodeId): string {
     const wire = this.graph.incomingEdge(nodeId, operand.id);
     if (wire === undefined) return 'unconnected';
-    const body = this.describeNode(wire.from.node);
+    const body = this.describePort(wire.from.node, wire.from.port);
 
     if (operand.type === 'edges') {
       const selection = this.graph.incomingEdge(nodeId, 'edges');
@@ -758,17 +805,26 @@ export class FeatureDialog {
 
       for (const candidate of candidatesFor(this.graph, operand.type, this.previewNodes())) {
         const option = document.createElement('option');
-        option.value = candidate.nodeId;
+        // Valued by node and port, so each half of a split is its own entry.
+        option.value = bodyKey(candidate.nodeId, candidate.port);
         option.textContent = candidate.label;
         select.append(option);
       }
 
-      select.value = choice?.nodeId ?? '';
+      const current =
+        choice === undefined
+          ? null
+          : outputPortFor(this.graph, choice.nodeId, operand.type, choice.port);
+      select.value = current === null ? '' : bodyKey(current.node, current.port);
       select.addEventListener('change', () => {
-        if (select.value === '') this.chosen.delete(operand.id);
-        else this.chosen.set(operand.id, { kind: 'node', nodeId: select.value });
+        const value = select.value === '' ? null : (select.value as BodyKey);
+        if (value === null) this.chosen.delete(operand.id);
+        else {
+          const { node, port } = bodyOf(value);
+          this.chosen.set(operand.id, { kind: 'node', nodeId: node, port });
+        }
         if (this.isAutomatic && operand.id === 'target') {
-          this.stipulated.target = select.value === '' ? null : select.value;
+          this.stipulated.target = value;
           this.reconsider();
         }
         this.advance();
@@ -917,7 +973,7 @@ export class FeatureDialog {
   ): PortRef {
     if (choice.kind === 'node') {
       if (operand.type === 'face') throw new Error(`${operand.label} must be a picked face`);
-      const port = outputPortFor(this.graph, choice.nodeId, operand.type);
+      const port = outputPortFor(this.graph, choice.nodeId, operand.type, choice.port);
       if (port === null) throw new Error(`${operand.label} is not a ${operand.type}`);
       return port;
     }
@@ -949,7 +1005,7 @@ export class FeatureDialog {
           if (picked === null || picked.picks.size === 0) {
             throw new Error(`${operand.label}: pick at least one edge`);
           }
-          const source = outputPortFor(this.graph, picked.nodeId, 'geometry');
+          const source = outputPortFor(this.graph, picked.nodeId, 'geometry', picked.port);
           if (source === null) throw new Error(`${operand.label} is not on a solid`);
 
           operands[operand.id] = source;
@@ -964,7 +1020,7 @@ export class FeatureDialog {
         // A picked face wires the body it belongs to and writes its own selector.
         if (operand.type === 'face') {
           if (choice.kind !== 'face') throw new Error(`${operand.label} must be a picked face`);
-          const source = outputPortFor(this.graph, choice.nodeId, 'geometry');
+          const source = outputPortFor(this.graph, choice.nodeId, 'geometry', choice.port);
           if (source === null) throw new Error(`${operand.label} is not on a solid`);
 
           operands[operand.id] = source;

@@ -63,7 +63,7 @@ await page.evaluate(() => {
     const ghosts = window.wirecad.viewport.ghosts ?? new Map();
     const mesh = window.wirecad
       .meshes()
-      .find((m) => m.kind === 'solid' && !ghosts.has(m.nodeId));
+      .find((m) => m.kind === 'solid' && !ghosts.has(m.body));
     if (mesh === undefined) return null;
     const bore = mesh.nodeId;
 
@@ -239,7 +239,7 @@ const healed = await page.evaluate(async () => {
   const ghosts = window.wirecad.viewport.ghosts ?? new Map();
   let total = 0;
   for (const mesh of window.wirecad.meshes()) {
-    if (mesh.kind !== 'solid' || ghosts.has(mesh.nodeId)) continue;
+    if (mesh.kind !== 'solid' || ghosts.has(mesh.body)) continue;
     const p = mesh.positions;
     const ix = mesh.indices;
     let signed = 0;

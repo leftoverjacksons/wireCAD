@@ -1,0 +1,283 @@
+/**
+ * Checks splitting a body by a plane: the dialog makes two bodies from one
+ * node, each half is a body of its own to click, select and work on, a plane
+ * that misses is refused rather than passed over, and the Structure panel
+ * follows each half by the side it was born on.
+ *
+ *   npm run dev
+ *   npm run verify:split
+ */
+import { chromium } from 'playwright';
+
+const url = process.env.WIRECAD_URL ?? 'http://localhost:5173/';
+const executablePath = process.env.CHROMIUM_PATH;
+const shots = process.env.SHOTS_DIR ?? null;
+
+const browser = await chromium.launch({
+  ...(executablePath === undefined ? {} : { executablePath }),
+  args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'],
+});
+const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+const pageErrors = [];
+page.on('pageerror', (error) => pageErrors.push(String(error)));
+
+await page.goto(url, { waitUntil: 'domcontentloaded' });
+await page
+  .locator('#kernel-status')
+  .filter({ hasText: 'kernel ready' })
+  .waitFor({ timeout: 180_000 });
+
+let failures = 0;
+const check = (name, ok, detail) => {
+  if (!ok) failures += 1;
+  console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail === undefined ? '' : ` → ${detail}`}`);
+};
+
+await page.evaluate(() => {
+  window.__settle = async () => {
+    const before = window.wirecad.solves();
+    window.wirecad.solve();
+    for (let i = 0; i < 300; i++) {
+      await new Promise((r) => setTimeout(r, 100));
+      if (window.wirecad.solves() <= before) continue;
+      const seen = window.wirecad.solves();
+      await new Promise((r) => setTimeout(r, 300));
+      if (window.wirecad.solves() === seen) return;
+    }
+    throw new Error(`solve did not settle (pending=${window.wirecad.pending()})`);
+  };
+  /** Every solid on screen as the model, by body: its volume and its centre. */
+  window.__bodies = async () => {
+    await window.__settle();
+    const ghosts = window.wirecad.viewport.ghosts ?? new Map();
+    const out = {};
+    for (const mesh of window.wirecad.meshes()) {
+      if (mesh.kind !== 'solid' || ghosts.has(mesh.body)) continue;
+      const p = mesh.positions;
+      const ix = mesh.indices;
+      let signed = 0;
+      for (let i = 0; i < ix.length; i += 3) {
+        const a = ix[i] * 3;
+        const b = ix[i + 1] * 3;
+        const c = ix[i + 2] * 3;
+        signed +=
+          p[a] * (p[b + 1] * p[c + 2] - p[b + 2] * p[c + 1]) -
+          p[a + 1] * (p[b] * p[c + 2] - p[b + 2] * p[c]) +
+          p[a + 2] * (p[b] * p[c + 1] - p[b + 1] * p[c]);
+      }
+      let z = 0;
+      for (let i = 2; i < p.length; i += 3) z += p[i];
+      out[mesh.body] = { volume: Math.round(Math.abs(signed) / 6), z: z / (p.length / 3) };
+    }
+    return out;
+  };
+  window.__error = (type) => {
+    const node = window.wirecad.graph.allNodes().find((n) => n.type === type);
+    return window.wirecad.reports().find((r) => r.nodeId === node?.id)?.error ?? null;
+  };
+});
+
+// A 60 x 40 x 20 block, and a plane 8 above the XY plane to cut it with.
+await page.evaluate(async () => {
+  const { graph } = window.wirecad;
+  graph.restore({ version: 1, nodes: [], edges: [] });
+  graph.addNode('plane.xy', { id: 'xy', label: 'XY Plane' });
+  graph.addNode('sketch.rectangle', { id: 'rect', inputs: { width: 60, height: 40 } });
+  graph.addNode('solid.extrude', { id: 'block', label: 'Block', inputs: { distance: 20 } });
+  graph.addNode('plane.offset', { id: 'cut', label: 'Lid line', inputs: { distance: 8 } });
+  graph.connect({ node: 'xy', port: 'plane' }, { node: 'rect', port: 'plane' });
+  graph.connect({ node: 'rect', port: 'profile' }, { node: 'block', port: 'profile' });
+  graph.connect({ node: 'xy', port: 'plane' }, { node: 'cut', port: 'plane' });
+  window.wirecad.select('block');
+  await window.__settle();
+});
+
+console.log('splitting through the dialog:');
+const dialog = page.locator('.feature-dialog');
+await page.getByRole('button', { name: 'Split Body', exact: true }).click();
+await dialog.waitFor({ state: 'visible', timeout: 10_000 });
+// The block was selected, so it is the body; the plane is chosen from the list.
+const planeSelect = dialog.locator('.feature-row', { hasText: 'Plane' }).locator('select');
+await planeSelect.selectOption({ label: 'Lid line' });
+await page.waitForTimeout(300);
+
+const preview = await page.evaluate(() => window.__bodies());
+const previewVolumes = Object.values(preview).map((b) => b.volume).sort((a, b) => a - b);
+check(
+  'the preview is two bodies',
+  previewVolumes.length === 2 && previewVolumes[0] === 19200 && previewVolumes[1] === 28800,
+  previewVolumes.join(' + '),
+);
+
+await dialog.getByRole('button', { name: 'Create', exact: true }).click();
+await page.waitForTimeout(500);
+
+const split = await page.evaluate(async () => {
+  const node = window.wirecad.graph.allNodes().find((n) => n.type === 'solid.split');
+  const bodies = await window.__bodies();
+  return { id: node?.id ?? null, bodies };
+});
+const front = split.bodies[`${split.id}/front`];
+const back = split.bodies[`${split.id}/back`];
+check(
+  'the front is the side the plane faces',
+  front !== undefined && front.volume === 28800 && front.z > 8,
+  JSON.stringify(front),
+);
+check(
+  'and the back the rest',
+  back !== undefined && back.volume === 19200 && back.z < 8,
+  JSON.stringify(back),
+);
+
+if (shots !== null) await page.screenshot({ path: `${shots}/split-made.png` });
+
+console.log('each half is a body of its own:');
+/**
+ * Clicks a body where the camera can see it, and fails loudly if the click
+ * would reach anything else.
+ *
+ * Not its centre: that is inside the block, and the ray through it from an
+ * isometric camera meets the other half's side first. The middle of the +X
+ * face, which the opening view looks at, is the body's own.
+ */
+async function clickBody(body) {
+  const at = await page.evaluate((key) => {
+    const mesh = window.wirecad.meshes().find((m) => m.body === key);
+    const p = mesh.positions;
+    let maxX = -Infinity;
+    let minY = Infinity;
+    let maxY = -Infinity;
+    let minZ = Infinity;
+    let maxZ = -Infinity;
+    for (let i = 0; i < p.length; i += 3) {
+      maxX = Math.max(maxX, p[i]);
+      minY = Math.min(minY, p[i + 1]);
+      maxY = Math.max(maxY, p[i + 1]);
+      minZ = Math.min(minZ, p[i + 2]);
+      maxZ = Math.max(maxZ, p[i + 2]);
+    }
+    const point = { x: maxX, y: (minY + maxY) / 2, z: (minZ + maxZ) / 2 };
+    const screen = window.wirecad.viewport.screenPositionOf(point);
+    const element = document.elementFromPoint(screen.x, screen.y);
+    const hit = window.wirecad.viewport.faceAt(screen.x, screen.y);
+    return { ...screen, on: element?.tagName ?? null, hits: hit?.body ?? null };
+  }, body);
+  if (at.on !== 'CANVAS') throw new Error(`a click on ${body} would land on ${at.on}, not the view`);
+  if (at.hits !== body) throw new Error(`a click meant for ${body} would hit ${at.hits}`);
+  await page.mouse.click(at.x, at.y);
+  await page.waitForTimeout(300);
+}
+
+await page.evaluate(() => window.wirecad.select(null));
+await clickBody(`${split.id}/back`);
+const pickedBack = await page.evaluate(() => {
+  const highlighted = window.wirecad.viewport.highlighted;
+  return highlighted === null ? null : `${highlighted.node}/${highlighted.port ?? '*'}`;
+});
+check('clicking the back selects the back alone', pickedBack === `${split.id}/back`, String(pickedBack));
+
+// Move the back half down: the move must be wired from the back, not the
+// first output of the node, and the front must not go with it.
+await page.getByRole('button', { name: 'Move', exact: true }).click();
+await dialog.waitFor({ state: 'visible', timeout: 10_000 });
+const dz = dialog.locator('.feature-row', { hasText: 'Z' }).locator('input.feature-number');
+await dz.fill('-5');
+await dz.press('Enter');
+await page.waitForTimeout(300);
+await dialog.getByRole('button', { name: 'Create', exact: true }).click();
+await page.waitForTimeout(500);
+
+const moved = await page.evaluate(async () => {
+  const { graph } = window.wirecad;
+  const move = graph.allNodes().find((n) => n.type === 'solid.move');
+  const wire = move === undefined ? undefined : graph.incomingEdge(move.id, 'solid');
+  const bodies = await window.__bodies();
+  return { from: wire === undefined ? null : `${wire.from.node}/${wire.from.port}`, move: move?.id, bodies };
+});
+check('a move is wired from the half it was given', moved.from === `${split.id}/back`, String(moved.from));
+const movedBack = moved.bodies[`${moved.move}/result`];
+const stayedFront = moved.bodies[`${split.id}/front`];
+check(
+  'and moves only that half',
+  movedBack !== undefined &&
+    stayedFront !== undefined &&
+    Math.abs(movedBack.z - (back.z - 5)) < 0.01 &&
+    Math.abs(stayedFront.z - front.z) < 0.01,
+  `back z ${movedBack?.z.toFixed(2)} (was ${back.z.toFixed(2)}) · front z ${stayedFront?.z.toFixed(2)}`,
+);
+
+console.log('the structure panel:');
+const rows = await page.evaluate(() =>
+  [...document.querySelectorAll('#structure .structure-row')].map((row) => ({
+    name: row.querySelector('.structure-name')?.textContent ?? '',
+    body: row.dataset.body,
+  })),
+);
+check(
+  'lists each half by where it was born',
+  rows.map((r) => r.name).join(',') === 'Split Body · Front,Split Body · Back',
+  rows.map((r) => r.name).join(','),
+);
+check(
+  'and finds the back where it is now',
+  rows.find((r) => r.name === 'Split Body · Back')?.body === `${moved.move}/result`,
+  String(rows.find((r) => r.name === 'Split Body · Back')?.body),
+);
+
+await page.evaluate(() => window.wirecad.select(null));
+await page.locator('#structure .structure-row', { hasText: 'Front' }).click();
+await page.waitForTimeout(300);
+const fromPanel = await page.evaluate(() => {
+  const highlighted = window.wirecad.viewport.highlighted;
+  return highlighted === null ? null : `${highlighted.node}/${highlighted.port ?? '*'}`;
+});
+check('clicking a row selects that body', fromPanel === `${split.id}/front`, String(fromPanel));
+const ghostsAfterRow = await page.evaluate(async () => {
+  await window.__settle();
+  return [...(window.wirecad.viewport.ghosts ?? new Map()).keys()];
+});
+// The front is on screen as the model already. Ghosting its node would also
+// put up the back where it was before the move, a third slab nobody asked for.
+check(
+  'and puts up no ghost of the other half',
+  ghostsAfterRow.length === 0,
+  ghostsAfterRow.join(',') || 'no ghosts',
+);
+
+if (shots !== null) {
+  await page.screenshot({ path: `${shots}/split-structure.png` });
+  await page.locator('#structure').screenshot({ path: `${shots}/split-panel.png` });
+}
+
+console.log('a plane that misses:');
+await page.evaluate(async () => {
+  window.wirecad.graph.setInput('cut', 'distance', 40);
+  await window.__settle();
+});
+const missed = await page.evaluate(() => window.__error('solid.split'));
+check('is refused, saying why', /does not cross/.test(missed ?? ''), String(missed));
+await page.evaluate(async () => {
+  window.wirecad.graph.setInput('cut', 'distance', 8);
+  await window.__settle();
+});
+
+console.log('suppressing the split:');
+await page.evaluate(async () => {
+  const { graph } = window.wirecad;
+  const node = graph.allNodes().find((n) => n.type === 'solid.split');
+  graph.setSuppressed(node.id, true);
+  await window.__settle();
+});
+const suppressed = await page.evaluate(() => window.__bodies());
+const whole = Object.values(suppressed).map((b) => b.volume);
+check('hands the whole body on through the front', whole.join(',') === '48000', whole.join(','));
+check(
+  'and leaves what read the back saying so',
+  (await page.evaluate(() => window.__error('solid.move'))) !== null,
+  String(await page.evaluate(() => window.__error('solid.move'))),
+);
+
+console.log(pageErrors.length === 0 ? 'no page errors' : pageErrors.slice(0, 3));
+await browser.close();
+if (failures > 0 || pageErrors.length > 0) process.exitCode = 1;

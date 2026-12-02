@@ -15,10 +15,10 @@ architecture is in `README.md`.
   CHROMIUM_PATH=/opt/pw-browsers/chromium npm run verify:browser
   ```
 
-  There are twenty-three, one `verify:<name>` script each: `browser shell edges
+  There are twenty-four, one `verify:<name>` script each: `browser shell edges
   profile extrude links constraints preview ghost drag glyphs datums menu move
   edit rollback viewport-menu references operation offset spacemouse trace
-  groups`. They take several minutes together
+  groups split`. They take several minutes together
   and they are the only thing that actually tests geometry, because the kernel
   is WebAssembly and does not run in the unit suite.
 - Anything about the interface is claimed only after looking at a screenshot.
@@ -46,7 +46,12 @@ architecture is in `README.md`.
 - `First()` is `First_1()`, and the reference it hands back is freed by
   `RemoveFirst()`. Take a `Reversed()` copy to keep a shape past that.
 - `TopTools_ListIteratorOfListOfShape` is unbound — empty the list instead.
-- `BRepPrimAPI_MakeBox_2` takes four arguments, not the obvious two.
+- `BRepPrimAPI_MakeBox_2` takes four arguments, not the obvious two;
+  `MakeBox_3` takes two corner points. `Build()` takes no progress argument.
+- The glue does load under Node, which is the quick way to probe a binding:
+  copy `opencascade.wasm.js` with its `export default` turned into
+  `module.exports`, `require` it, and pass the `.wasm` file's bytes as
+  `wasmBinary`. Not wired into the unit suite yet.
 
 ## Invariants worth not breaking
 
@@ -58,6 +63,11 @@ architecture is in `README.md`.
   positive; reversed, applying it turns the geometry back to front.
 - **A drawing asserts only what it shows.** An edge drawn flat is horizontal;
   its length is never assumed. A fresh sketch is honestly under-constrained.
+- **A body is a node's output port, not the node.** A split makes two from one
+  node. The viewport, hits, ghosts, chosen edges and meshes are keyed by
+  `BodyKey` (`node/port`); what is about the node — the eye, roll-back, the
+  ghost of what it made — stays per node. A test probing a viewport map with a
+  bare node id finds nothing and fails for the wrong reason.
 - **Points the body placed are not unknowns.** A sketch's reference points keep
   their slots in the solver's vector but have no Jacobian column. Anything that
   counts freedom, drags, or deletes points has to ask `fixedPoints` first.
