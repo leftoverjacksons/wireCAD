@@ -7,15 +7,15 @@ architecture is in `README.md`.
 
 ## Prove it before you say it
 
-- `npm test` — the unit suite, then the kernel suite; about three seconds.
-  `npm run test:unit` and `npm run test:kernel` run one each. `npm run
-  typecheck` — no emit, strict.
-- A test named `*.kernel.test.ts` gets the real kernel from
-  `loadTestKernel()` (`src/testing/kernel.ts`) and can evaluate node
-  definitions through a `Graph` and an `Evaluator`, as
-  `src/nodes/split.kernel.test.ts` does. The kernel loads once per run, in one
-  worker shared by every such file; a kernel test that leaves state on `oc`
-  leaves it for the next file.
+- `npm test` — the unit suite, about two seconds. `npm run test:kernel` — the
+  kernel suite, about six, most of it Shell. `npm run test:all` runs both, and
+  is what the deploy runs. `npm run typecheck` — no emit, strict.
+- A test named `*.kernel.test.ts` runs on the real kernel. `kernelModel()`
+  (`src/testing/model.ts`) gives a document to build with every node the worker
+  has, and reads back exact volumes, extents, areas and edges; a read
+  re-evaluates if the document changed. The kernel loads once per run, in one
+  worker shared by every such file; a test that leaves state on `oc` leaves it
+  for the next file.
 - The browser suites need a dev server already running and Chromium's path:
 
   ```
@@ -23,12 +23,13 @@ architecture is in `README.md`.
   CHROMIUM_PATH=/opt/pw-browsers/chromium npm run verify:browser
   ```
 
-  There are twenty-four, one `verify:<name>` script each: `browser shell edges
-  profile extrude links constraints preview ghost drag glyphs datums menu move
-  edit rollback viewport-menu references operation offset spacemouse trace
-  groups split`. They take several minutes together, and apart from the
-  kernel suite's few checks they are the only thing that tests geometry. A
-  geometric fact that needs no interface belongs in a kernel test.
+  There are twenty-two, one `verify:<name>` script each: `browser edges
+  profile links constraints preview ghost drag glyphs datums menu move edit
+  rollback viewport-menu references operation offset spacemouse trace groups
+  split`. They take several minutes together. A geometric fact that needs no
+  interface belongs in a kernel test instead; the browser suites keep what
+  only a browser can show — dialogs, clicks, previews — and the volumes that
+  prove a dialog wired the graph as it should.
 - Anything about the interface is claimed only after looking at a screenshot.
   Assertions pass on things that look wrong.
 - A screenshot read at reduced size turns a one-pixel coloured line white. Read

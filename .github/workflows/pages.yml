@@ -26,7 +26,7 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npm test
+      - run: npm run test:all
       # A project site is served from /<repository>/, not the domain root, so
       # asset URLs are made relative: the build then works at whatever path it
       # is served from, including a renamed repository or a custom domain.

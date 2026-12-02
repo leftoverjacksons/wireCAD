@@ -501,18 +501,16 @@ recomputed, blue for served from cache, red for failed.
 | Command | Purpose |
 | --- | --- |
 | `npm run dev` | Vite dev server |
-| `npm test` | The unit suite, then the kernel suite: a few seconds in all |
-| `npm run test:unit` | Only the tests that need no kernel |
-| `npm run test:kernel` | Only `*.kernel.test.ts`: node definitions evaluated on the real OpenCASCADE build |
+| `npm test` | The unit suite: everything that needs no kernel, in about two seconds |
+| `npm run test:kernel` | `*.kernel.test.ts`: nodes evaluated on the real OpenCASCADE build, in about six seconds |
+| `npm run test:all` | Both, as the deploy runs them |
 | `npm run typecheck` | TypeScript, no emit |
 | `npm run build` | Production build |
 | `npm run verify:browser` | Drives a running dev server in Chromium and reports solve statistics |
-| `npm run verify:shell` | Builds fillet-and-shell bodies in Chromium and checks the hollowed volumes |
-| `npm run verify:edges` | Checks per-edge fillet selection, and that a selection survives a resize |
-| `npm run verify:profile` | Checks a profile's named dimensions drive its geometry, typed or wired |
-| `npm run verify:extrude` | Checks an extrude cuts and intersects its target, and that a new document wires no parameters |
+| `npm run verify:edges` | Checks the Fillet and Chamfer dialogs pick edges by clicking them in the view |
+| `npm run verify:profile` | Checks a profile shows its named dimensions on its node |
 | `npm run verify:links` | Checks one node's dimension can drive another's, and that renaming sticks |
-| `npm run verify:constraints` | Checks a constrained sketch solves to the size its dimensions ask for |
+| `npm run verify:constraints` | Checks drawing and dimensioning a constrained sketch in a sketch session |
 | `npm run verify:datums` | Checks the origin planes are clickable, feed a dialog, and give way to a body in front of them |
 | `npm run verify:glyphs` | Checks relations are drawn on the sketch, and that picking one and pressing Delete takes it back |
 | `npm run verify:drag` | Checks a sketch can be pushed around by hand, and that where a dimension is put decides what it measures |
@@ -617,10 +615,12 @@ still reports success while returning several disconnected open shells enclosing
 no volume. Nothing raises; the result is silently empty. Shell checks for a
 single closed shell of positive volume and refuses with a reason instead.
 
-`npm run verify:shell` pins this down against the real kernel: it builds each
-case, measures the hollowed volume from the triangulation and checks it against
-the solid it came from, so a path that quietly returns the unhollowed body or an
-empty shape fails the run.
+`src/nodes/modify.kernel.test.ts` pins this down against the real kernel: it
+hollows a plain box to its exact volume, hollows boxes filleted wider than the
+wall and checks the outside is untouched and the material amounts to a wall a
+little under the thickness asked for, and checks that a wall as thick as the
+fillets is refused with its reason. A path that quietly returns the unhollowed
+body or an empty shape fails the run.
 
 ## Referring to a face that has no normal
 
@@ -655,9 +655,10 @@ moves the midpoint of every vertical edge, so an absolute position would go
 looking in the wrong place; the fraction does not move at all. Matching then
 takes the nearest candidate in that fractional space, after discarding any whose
 chord points a different way, and refuses rather than guessing when the nearest
-is still too far. `npm run verify:edges` holds this to account: it fillets four
-vertical edges, then widens and heightens the body underneath the selection and
-checks the volume against what those four rounded corners should leave.
+is still too far. `src/nodes/modify.kernel.test.ts` holds this to account: it
+fillets four vertical edges, then widens and heightens the body underneath the
+selection and checks the volume against what those four rounded corners should
+leave.
 
 The selection lives in its own `Edge Selection` node, so the set is visible in
 the graph and can be rewired into another operation later rather than being
@@ -1107,9 +1108,11 @@ other parts go fragile and what is built instead, and the order of the pieces.
   see *Hollowing a filleted body* below.
 - The bundled kernel is the full OpenCASCADE build (14 MB gzipped). A trimmed
   custom build would cut first-load cost substantially.
-- Only a little geometry is tested under Node. The kernel suite
-  (`*.kernel.test.ts`) evaluates node definitions on the real kernel, but so far
-  holds only Split Body; everything else is still checked by the browser suites,
-  which take minutes. The published glue is an ES module that Node cannot load,
-  so the suite runs a CommonJS copy that `src/testing/kernel-setup.ts` writes
-  under `node_modules/.cache/` at the start of each run.
+- Not all geometry is tested under Node yet. The kernel suite
+  (`*.kernel.test.ts`) covers extrude and its operations, a drawn and a
+  constrained profile, Shell, Fillet and Chamfer on chosen edges, Move, Split
+  Body, and what an extrusion would meet, which goes through Face Plane. Offset
+  planes, Delete Face and sketches measured from a body's edges are still
+  checked only in the browser, which takes minutes. The published glue is an ES module that Node cannot
+  load, so the suite runs a CommonJS copy that `src/testing/kernel-setup.ts`
+  writes under `node_modules/.cache/` at the start of each run.
