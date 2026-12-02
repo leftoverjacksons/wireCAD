@@ -49,6 +49,8 @@ export interface ContactAnswer {
   distance: number;
   overlaps: Array<{ body: BodyKey; volume: number }>;
   touches: BodyKey[];
+  /** Whether the profile closes any outline: one that does not can only make a surface. */
+  closed: boolean;
 }
 
 export type ExportFormat = 'stl' | 'step';
@@ -69,6 +71,8 @@ export interface ExportedMessage {
   format: ExportFormat;
   /** Always backed by a fresh, transferable ArrayBuffer — never the WASM heap. */
   data: Uint8Array<ArrayBuffer>;
+  /** Surfaces asked for and not written: an STL is for printing, and a sheet has no inside. */
+  surfacesLeftOut: number;
 }
 
 export interface ReadyMessage {
@@ -82,7 +86,11 @@ export interface NodeReport {
   error?: string;
 }
 
-export type MeshKind = 'solid' | 'sketch';
+/**
+ * What a mesh is drawn as. A sheet is a body like a solid — picked, selected,
+ * shaded — but open, so it is seen from both sides.
+ */
+export type MeshKind = 'solid' | 'sheet' | 'sketch';
 
 export interface MeshPayload {
   body: BodyKey;

@@ -10,8 +10,12 @@ import type { NodeId, PortId } from '../core/types.js';
  * does, and nothing here changes the design. Components, instances and joints
  * join it as they are built (docs/product-structure.md).
  */
+/** Which a body is, once a solve has said: the graph alone cannot tell. */
+export type BodyForm = 'solid' | 'sheet';
+
 export class StructurePanel {
   private entries: readonly BodyEntry[] = [];
+  private forms: ReadonlyMap<BodyKey, BodyForm> = new Map();
   private selected: { node: NodeId; port?: PortId } | null = null;
 
   constructor(
@@ -32,6 +36,15 @@ export class StructurePanel {
       });
     this.entries = entries;
     if (!same) this.render();
+  }
+
+  /** What each body is, as far as the solves so far have said. */
+  setForms(forms: ReadonlyMap<BodyKey, BodyForm>): void {
+    const changed =
+      forms.size !== this.forms.size ||
+      [...forms].some(([key, form]) => this.forms.get(key) !== form);
+    this.forms = new Map(forms);
+    if (changed) this.render();
   }
 
   setSelection(selected: { node: NodeId; port?: PortId } | null): void {
@@ -70,9 +83,11 @@ export class StructurePanel {
       name.className = 'structure-name';
       name.textContent = entry.name;
 
+      const sheet = this.forms.get(entry.body) === 'sheet';
+      if (sheet) row.classList.add('structure-sheet');
       const kind = document.createElement('span');
       kind.className = 'structure-kind';
-      kind.textContent = 'Body';
+      kind.textContent = sheet ? 'Surface' : 'Body';
 
       row.append(icon, name, kind);
       row.addEventListener('click', () => this.onPick(entry.body));

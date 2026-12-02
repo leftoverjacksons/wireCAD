@@ -2,6 +2,7 @@ import type { NodeDefinition, NodeSchema, PlaneValue, Vec3 } from '../core/types
 import { compoundOf } from '../geometry/build.js';
 import type { OpenCascadeInstance, Shape } from '../geometry/kernel.js';
 import { geometry, kernelCall, shapeOf } from '../geometry/kernel.js';
+import { requireSolid } from '../geometry/forms.js';
 import { asPlane } from './coerce.js';
 
 /**
@@ -167,6 +168,8 @@ export function createSplitNodes(oc: OpenCascadeInstance): NodeDefinition[] {
     ...splitSchema,
     evaluate(inputs) {
       const body = shapeOf(inputs.solid ?? null, 'solid');
+      // A surface is trimmed, not split; that comes with surfaces' own editing.
+      requireSolid(oc, body, 'Split Body');
       if (inputs.plane === undefined || inputs.plane === null) {
         throw new Error('Split Body needs a plane — wire one into Plane');
       }

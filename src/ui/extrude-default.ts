@@ -19,6 +19,11 @@ export interface ExtrudeContact<Id extends string = string> {
   overlaps: ReadonlyArray<{ body: Id; volume: number }>;
   /** Bodies it lies against without entering. */
   touches: readonly Id[];
+  /**
+   * Whether the sketch closes any outline. One that does not can only make a
+   * surface; left out, it is taken to close one.
+   */
+  closed?: boolean;
 }
 
 /**
@@ -62,6 +67,16 @@ export function defaultExtrude<Id extends string>(
   const restsOn = pick(contact.touches, prefers);
   const overlaps = (body: Id): boolean => overlapping.includes(body);
 
+  // A sketch that closes nothing has no solid to make, whatever it meets: the
+  // only thing it can be is a surface, unless somebody said otherwise.
+  if (contact.closed === false && stipulated.operation === undefined) {
+    return {
+      operation: 'New surface',
+      target: null,
+      reason: 'New surface, because the sketch closes no outline.',
+    };
+  }
+
   // A target said by hand stands. Only the operation is left to choose, and
   // it follows what the extrusion does to that body.
   if (stipulated.target !== undefined) {
@@ -79,7 +94,9 @@ export function defaultExtrude<Id extends string>(
   // plausibly means: the one the sketch is on, if the extrusion meets it.
   if (stipulated.operation !== undefined) {
     const operation = stipulated.operation;
-    if (operation === 'New body') return { operation, target: null, reason: null };
+    if (operation === 'New body' || operation === 'New surface') {
+      return { operation, target: null, reason: null };
+    }
 
     const met = [...overlapping, ...contact.touches];
     const target =

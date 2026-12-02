@@ -10,15 +10,41 @@ export type Region =
   | { kind: 'loop'; entities: number[]; points: number[] };
 
 /**
+ * A run of lines that does not close: a curve, not an outline. It bounds no
+ * material, so it makes no face; it is what a surface is extruded from.
+ *
+ * It runs the way its first-drawn line was drawn. Which way a curve runs is
+ * which way a surface swept from it faces, so it must not depend on which end
+ * a walk happened to start from: drawing the curve the other way round is how
+ * a sheet is turned over.
+ */
+export interface Chain {
+  entities: number[];
+  /** In order along the chain, one more than its edges. */
+  points: number[];
+}
+
+/**
  * The closed regions the sketch bounds.
  *
- * Every circle is a region of its own. Lines have to form closed loops: each
- * point they meet at joins exactly two of them, which is what makes the walk
- * below unambiguous and what a face can actually be built from. A loose end or
- * a branch is reported rather than guessed at.
+ * Every circle is a region of its own. Lines that close form loops: each point
+ * on one joins exactly two lines, which is what makes the walk below
+ * unambiguous and what a face can be built from. Lines that do not close are
+ * chains, returned by `chainsOf`, not guessed shut. A branch is reported:
+ * three lines at a point is neither an outline nor a curve.
  */
 export function regionsOf(sketch: Sketch): Region[] {
+  return partsOf(sketch).regions;
+}
+
+/** The open curves the sketch holds, as runs of lines from one loose end to the other. */
+export function chainsOf(sketch: Sketch): Chain[] {
+  return partsOf(sketch).chains;
+}
+
+function partsOf(sketch: Sketch): { regions: Region[]; chains: Chain[] } {
   const regions: Region[] = [];
+  const chains: Chain[] = [];
   const lineIndices: number[] = [];
 
   for (const [index, entity] of sketch.entities.entries()) {
@@ -40,15 +66,39 @@ export function regionsOf(sketch: Sketch): Region[] {
   }
 
   for (const [point, list] of meeting) {
-    if (list.length === 1) {
-      throw new Error(`Point ${point + 1} is a loose end — every edge has to meet another`);
-    }
     if (list.length > 2) {
       throw new Error(`Point ${point + 1} joins ${list.length} edges, and a profile cannot branch`);
     }
   }
 
   const walked = new Set<number>();
+
+  // Open chains first, each walked from one of its two loose ends, so that
+  // what is left over afterwards can only be closed loops.
+  for (const [end, list] of meeting) {
+    if (list.length !== 1 || walked.has(list[0]!)) continue;
+    const points = [end];
+    const entities: number[] = [];
+    let at = end;
+    let next: number | undefined = list[0];
+    while (next !== undefined) {
+      walked.add(next);
+      entities.push(next);
+      const line = sketch.entities[next] as Line;
+      at = line.a === at ? line.b : line.a;
+      points.push(at);
+      next = meeting.get(at)!.find((index) => !walked.has(index));
+    }
+    const first = Math.min(...entities);
+    const position = entities.indexOf(first);
+    const drawn = sketch.entities[first] as Line;
+    if (points[position] !== drawn.a) {
+      points.reverse();
+      entities.reverse();
+    }
+    chains.push({ entities, points });
+  }
+
   for (const start of lineIndices) {
     if (walked.has(start)) continue;
 
@@ -72,7 +122,7 @@ export function regionsOf(sketch: Sketch): Region[] {
     regions.push({ kind: 'loop', entities, points });
   }
 
-  return regions;
+  return { regions, chains };
 }
 
 /**

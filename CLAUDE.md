@@ -23,10 +23,10 @@ architecture is in `README.md`.
   CHROMIUM_PATH=/opt/pw-browsers/chromium npm run verify:browser
   ```
 
-  There are twenty-two, one `verify:<name>` script each: `browser edges
+  There are twenty-three, one `verify:<name>` script each: `browser edges
   profile links constraints preview ghost drag glyphs datums menu move edit
   rollback viewport-menu references operation offset spacemouse trace groups
-  split`. They take several minutes together. A geometric fact that needs no
+  split surface`. They take several minutes together. A geometric fact that needs no
   interface belongs in a kernel test instead; the browser suites keep what
   only a browser can show — dialogs, clicks, previews — and the volumes that
   prove a dialog wired the graph as it should.
@@ -55,6 +55,8 @@ architecture is in `README.md`.
 - `First()` is `First_1()`, and the reference it hands back is freed by
   `RemoveFirst()`. Take a `Reversed()` copy to keep a shape past that.
 - `TopTools_ListIteratorOfListOfShape` is unbound — empty the list instead.
+- `compoundOf` hands a single shape back as itself, not wrapped. Free what
+  went into a compound only when there was more than one (`gathered` does).
 - `BRepPrimAPI_MakeBox_2` takes four arguments, not the obvious two;
   `MakeBox_3` takes two corner points. `Build()` takes no progress argument.
 - The glue loads under Node only as CommonJS: its closing `export default`
@@ -78,6 +80,11 @@ architecture is in `README.md`.
   `BodyKey` (`node/port`); what is about the node — the eye, roll-back, the
   ghost of what it made — stays per node. A test probing a viewport map with a
   bare node id finds nothing and fails for the wrong reason.
+- **A body is a solid or a sheet**, and the wire carries both as `geometry`;
+  the shape says which (`src/geometry/forms.ts`). A feature that only works on
+  solids must call `requireSolid` first: given a sheet, the kernel answers
+  wrong without a word. An input that reads a body to make a new one says
+  `keeps`, or the body it read is taken off screen as if replaced.
 - **Points the body placed are not unknowns.** A sketch's reference points keep
   their slots in the solver's vector but have no Jacobian column. Anything that
   counts freedom, drags, or deletes points has to ask `fixedPoints` first.

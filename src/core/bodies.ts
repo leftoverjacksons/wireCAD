@@ -1,4 +1,5 @@
 import { bodyKey, bodyOf, type BodyKey } from './body.js';
+import { replaces } from './display.js';
 import type { Graph } from './graph.js';
 import type { NodeId, PortDef } from './types.js';
 
@@ -53,7 +54,10 @@ export function originOf(graph: Graph, body: BodyKey): BodyKey {
     if (solidOutputs(graph, node).length > 1) return current;
     if (graph.inputValue(node, 'operation') === 'New body') return current;
 
-    const carried = graph.schemaOf(node).inputs.find((port) => port.type === 'geometry');
+    // An input that only reads is not carried: what the node makes is new.
+    const carried = graph
+      .schemaOf(node)
+      .inputs.find((port) => port.type === 'geometry' && port.keeps !== true);
     const wire = carried === undefined ? undefined : graph.incomingEdge(node, carried.id);
     if (wire === undefined) return current;
     current = bodyKey(wire.from.node, wire.from.port);
@@ -91,7 +95,7 @@ export function bodiesOf(graph: Graph): BodyEntry[] {
       const replaced = graph
         .outgoingEdges(node.id)
         .filter((edge) => edge.from.port === port.id)
-        .some((edge) => solidOutputs(graph, edge.to.node).length > 0);
+        .some((edge) => replaces(graph, edge.to.node, edge.to.port));
       if (replaced) continue;
 
       const body = bodyKey(node.id, port.id);

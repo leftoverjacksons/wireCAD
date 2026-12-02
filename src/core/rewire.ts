@@ -50,7 +50,8 @@ export function passThroughOf(
     // is a reading of the node, not a way through it.
     if (output.echoes !== undefined) continue;
 
-    const input = schema.inputs.find((port) => port.type === output.type);
+    // An input the node only reads is not a way through it.
+    const input = schema.inputs.find((port) => port.type === output.type && port.keeps !== true);
     if (input === undefined) continue;
     return { input: input.id, output: output.id, type: output.type };
   }

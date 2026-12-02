@@ -2,6 +2,7 @@ import type { NodeDefinition, NodeSchema, PortDef } from '../core/types.js';
 import { circleFace, polygonFace, rectangleFace } from '../geometry/build.js';
 import type { OpenCascadeInstance, Shape } from '../geometry/kernel.js';
 import { geometry, geometryOf, kernelCall, shapeOf } from '../geometry/kernel.js';
+import { gathered, profileCurves, profileFaces, requireSolid } from '../geometry/forms.js';
 import { WORLD_XY } from '../geometry/plane.js';
 import { asList, asNumber, asPlane, asPositive } from './coerce.js';
 import { echoDimensions } from './echo.js';
@@ -86,7 +87,12 @@ export function cornerPort(corner: number, axis: 'u' | 'v'): string {
 }
 
 /** What an extrude does when it meets the body it is pointed at. */
-export const EXTRUDE_OPERATIONS = ['New body', 'Join', 'Cut', 'Intersect'] as const;
+/**
+ * What an extrude does with what it makes. *New surface* sweeps the sketch's
+ * curves rather than filling its outlines: an open line becomes a sheet, and a
+ * closed outline a tube with its ends open.
+ */
+export const EXTRUDE_OPERATIONS = ['New body', 'Join', 'Cut', 'Intersect', 'New surface'] as const;
 
 export const extrudeSchema: NodeSchema = echoDimensions({
   type: 'solid.extrude',
@@ -216,13 +222,30 @@ export function createGeometryNodes(oc: OpenCascadeInstance): NodeDefinition[] {
         normal.y * distance,
         normal.z * distance,
       );
-      const maker = new oc.BRepPrimAPI_MakePrism_1(profile.handle as Shape, direction, false, true);
+      const operation = asOperation(inputs.operation ?? null);
+
+      // A solid is filled from what the sketch closes; a surface is swept from
+      // every curve in it. Each takes only its own part of the profile, so a
+      // line drawn beside an outline does not grow a sheet off a solid.
+      const source = profile.handle as Shape;
+      const parts =
+        operation === 'New surface' ? profileCurves(oc, source) : profileFaces(oc, source);
+      if (parts.length === 0) {
+        direction.delete();
+        throw new Error(
+          operation === 'New surface'
+            ? 'This sketch has nothing drawn in it to sweep'
+            : 'This sketch closes no outline to make a solid from — extrude it as a New surface',
+        );
+      }
+      const swept = gathered(oc, parts);
+      const maker = new oc.BRepPrimAPI_MakePrism_1(swept, direction, false, true);
       const solid = maker.Shape();
       maker.delete();
+      swept.delete?.();
       direction.delete();
 
-      const operation = asOperation(inputs.operation ?? null);
-      if (operation === 'New body') return { solid: geometry(solid) };
+      if (operation === 'New body' || operation === 'New surface') return { solid: geometry(solid) };
 
       // Cutting a bore is the same feature as raising a boss, pointed the other
       // way, so the combine lives here rather than in a node of its own.
@@ -237,7 +260,9 @@ export function createGeometryNodes(oc: OpenCascadeInstance): NodeDefinition[] {
         Intersect: 'BRepAlgoAPI_Common_3',
       } as const;
 
-      const combine = new oc[constructors[operation]](shapeOf(target, 'target'), solid);
+      const into = shapeOf(target, 'target');
+      requireSolid(oc, into, operation);
+      const combine = new oc[constructors[operation]](into, solid);
       kernelCall(operation, 'this shape cannot be combined with the target', () => combine.Build());
       if (!combine.IsDone()) {
         combine.delete?.();
@@ -254,6 +279,8 @@ export function createGeometryNodes(oc: OpenCascadeInstance): NodeDefinition[] {
     evaluate(inputs) {
       const base = shapeOf(inputs.base ?? null, 'base');
       const tool = shapeOf(inputs.tool ?? null, 'tool');
+      requireSolid(oc, base, schema.label);
+      requireSolid(oc, tool, schema.label);
 
       const operation = new oc[constructor](base, tool);
       kernelCall(schema.label, 'these two shapes cannot be combined', () => operation.Build());

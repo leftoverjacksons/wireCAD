@@ -115,8 +115,8 @@ is ready, typically around two seconds.
   mark the sketch draws for that rule, so the icon also teaches what the bar,
   ∥, ⊥, =, diamond, ring and triangle mean when they turn up on a drawing.
 - **Toolbar** — the **Solid** tab's groups are *Create* (Create Sketch, Edit
-  Sketch, Extrude), *Modify* (Fillet, Chamfer, Shell, Move, Split Body), *Combine* (Cut,
-  Union, Intersect) and *Construct* (XY/XZ/YZ datum planes, Offset Plane). Each
+  Sketch, Extrude), *Modify* (Fillet, Chamfer, Shell, Move, Split Body),
+  *Surface* (Offset Surface), *Combine* (Cut, Union, Intersect) and *Construct* (XY/XZ/YZ datum planes, Offset Plane). Each
   button opens a dialog. A sketch comes first because it is what an extrude is
   made from, and drawing a rectangle or a circle is done in one. The older
   ready-made Rectangle and Circle profile nodes — the starter model is built
@@ -160,7 +160,8 @@ is ready, typically around two seconds.
   is done, so a second edge lands where you meant it rather than on the preview.
 - **Extrude** — one node makes bodies and takes them away. *Operation* says what
   it does to the body wired into *Target*: **New body**, **Join**, **Cut** or
-  **Intersect**. A bore is the same node as the block it goes through, pointed at
+  **Intersect** — or **New surface**, which sweeps the sketch's curves into a
+  sheet rather than filling its outlines into a solid. A bore is the same node as the block it goes through, pointed at
   it, so the starter model is four nodes rather than a block, a plug and a
   boolean. The *Combine* buttons are still there for putting two bodies that
   already exist together.
@@ -342,6 +343,33 @@ is ready, typically around two seconds.
   clicking it in the view does, and feeds a dialog waiting for one. It does not
   edit anything yet; components, instances and joints join it as they are built
   (`docs/product-structure.md`).
+- **Surfaces** — a body is a solid or a *surface*: a sheet, open rather than
+  closed. A sketch that does not close is no longer an error: a run of lines
+  that stops short is a curve, and an extrude of a sketch that closes nothing
+  defaults to *New surface* and says so. New surface sweeps every curve in the
+  sketch, closed outlines included, so a rectangle swept as a surface is a tube
+  with its ends open; New body, Join, Cut and Intersect take only what the
+  sketch closes, so a line drawn beside an outline grows no sheet off a solid.
+  A surface is drawn from both sides, orange in front and grey-blue behind,
+  because which way it faces matters: it is what will decide which side of a
+  cut is the front. It faces the way its curve was drawn — the way the first
+  line drawn in it runs — so drawing the curve the other way round turns it
+  over. Surfaces are picked, selected, moved and listed like any body, marked
+  *Surface* in the Structure panel. What only a solid can have done to it —
+  fillet, chamfer, shell, delete face, the booleans, a split — refuses a
+  surface and says so, rather than letting the kernel hand back something
+  wrong. STEP exports surfaces; STL, which is for printing, leaves them out and
+  says how many it left.
+- **Copying a face** — *Copy face as surface*, from a face's right-click menu,
+  takes that face off as a sheet of its own and leaves the body whole. The face
+  is named by where it sits, as *Delete face* names one, so a curved face can
+  be copied as well as a flat one.
+- **Offsetting a surface** — *Offset Surface* makes a copy of a surface moved
+  along its own normals: the way it faces is the way a positive distance goes.
+  Where it is flat it keeps its size; around a bend it grows on the outside,
+  rounding the corner, and shrinks on the inside. The surface it was made from
+  stays where it was. A solid is refused, with the suggestion to copy a face
+  off it first.
 - **Moving a body** — *Move* shifts a body along X, Y and Z, and where the move
   lands in the chain decides what that means. Moving the last body picks the
   whole thing up, bores and fillets and all, as if you had lifted it. Moving a
@@ -1084,15 +1112,20 @@ other parts go fragile and what is built instead, and the order of the pieces.
   so it defaults to a new body rather than a join.
 - Sketch entities are lines and circles. No arcs, splines, or trimming, so a
   rounded outline is a fillet on the solid rather than in the sketch.
-- Lines have to meet exactly two at a point. A sketch that branches or trails a
-  loose end is reported rather than partly built.
+- Lines may not branch: three meeting at a point is neither an outline nor a
+  curve, and is reported rather than partly built.
 - One radius per Fillet node and one distance per Chamfer node. Varying the
   amount across edges means a second node, rather than a list of groups in one
   dialog. Chamfers are symmetric; there is no two-distance or distance-and-angle
   form yet.
 - No draft, sweep, loft, or patterns yet.
-- Split Body cuts with a plane. Cutting with a surface waits for surfaces, which
-  wireCAD does not make yet (`docs/product-structure.md`, *Surface modelling*).
+- Split Body cuts with a plane. Cutting with a surface is the next piece of
+  work (`docs/product-structure.md`, *Surface modelling*), and so are Thicken
+  and Stitch, the ways from surfaces back to solids. Until then a surface can be
+  made, offset and exported, but not turned into a solid or used to cut one.
+- A surface's back is tinted by a change to the rasteriser's shader, which the
+  path tracer does not use. A traced surface is likely to show its front colour
+  on both sides; this has not been checked.
 - A split names its halves by side, and so does the Structure panel. Renaming
   the node renames both; a half has no name of its own to give it.
 - The Structure panel only lists and selects. Gathering bodies into components,

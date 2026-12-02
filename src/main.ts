@@ -14,6 +14,7 @@ import { constrainedSchemas } from './nodes/constrained.js';
 import { edgeSchemas, matchEdgeRefs, unpackEdgeRefs } from './nodes/edges.js';
 import { modifySchemas } from './nodes/modify.js';
 import { splitSchemas } from './nodes/split.js';
+import { surfaceSchemas } from './nodes/surface.js';
 import { planeNodes } from './nodes/plane.js';
 import { geometrySchemas } from './nodes/solid.js';
 import { installDriverScrollFilter } from './input/driver-scroll.js';
@@ -68,6 +69,7 @@ registry.registerAll(geometrySchemas);
 registry.registerAll(faceSchemas);
 registry.registerAll(modifySchemas);
 registry.registerAll(splitSchemas);
+registry.registerAll(surfaceSchemas);
 registry.registerAll(edgeSchemas);
 registry.registerAll(constrainedSchemas);
 
@@ -221,6 +223,11 @@ let lastReports: NodeReport[] = [];
 const lastMeshes = new Map<BodyKey, MeshPayload>();
 let solveCount = 0;
 let lastVisible: BodyKey[] = [];
+/**
+ * Whether each body is a solid or a sheet, as last solved. Kept for a body that
+ * goes off screen, so the Structure panel goes on calling a hidden surface one.
+ */
+const knownForms = new Map<BodyKey, 'solid' | 'sheet'>();
 /** Of those, the ones on screen only because something asked for them. */
 let lastPinnedShown = new Set<BodyKey>();
 
@@ -331,7 +338,7 @@ const sketchSession = new SketchSession(viewportEl, graph, viewport, {
   showTools: (groups, finish) => toolbar.showContext('sketch', 'Sketch', groups, finish),
   hideTools: () => toolbar.hideContext(),
   visibleSolids: () =>
-    [...lastMeshes.values()].filter((mesh) => mesh.kind === 'solid').map((mesh) => mesh.body),
+    [...lastMeshes.values()].filter((mesh) => mesh.kind !== 'sketch').map((mesh) => mesh.body),
   onExit: () => {
     document.body.classList.remove('sketching');
     // Whatever was held on screen for the sketch to measure from can go.
@@ -655,8 +662,9 @@ function hasGeometryOutput(nodeId: NodeId): boolean {
 
 function requestExport(format: ExportFormat): void {
   // The selected body, or every body of the selected node when the node was
-  // picked in the graph, or failing a selection everything solid on screen.
-  const solid = viewport.solidBodies();
+  // picked in the graph, or failing a selection every body on screen. Whether
+  // a surface can go in is the format's question, answered by the worker.
+  const solid = viewport.modelBodies();
   const bodies =
     selected !== null && hasGeometryOutput(selected)
       ? selectedPort !== undefined
@@ -1198,6 +1206,11 @@ viewport.onContextPick((hit, clientX, clientY) => {
       label: 'Delete face',
       detail: 'and heal the gap over',
     });
+    items.push({
+      action: 'copy-face',
+      label: 'Copy face as surface',
+      detail: 'leaving the body whole',
+    });
   }
 
   const onNode = nodeMenu(graph, nodeId, {
@@ -1225,6 +1238,10 @@ viewport.onContextPick((hit, clientX, clientY) => {
       }
       if (action === 'delete-face') {
         deleteFace(hit);
+        return;
+      }
+      if (action === 'copy-face') {
+        copyFace(hit);
         return;
       }
       editor.runMenuAction(nodeId, action as NodeMenuAction);
@@ -1267,6 +1284,35 @@ function deleteFace(hit: FaceHit): void {
     return;
   }
 
+  placeDownstream(graph, node.id);
+  applySelection(node.id, true);
+  editor.reveal(node.id);
+  requestSolve();
+}
+
+/**
+ * Takes a face off a body as a sheet of its own: a `Copy Face` node reading the
+ * body, which stays as it was. Appended, not spliced in: nothing built on the
+ * body is built on the copy.
+ */
+function copyFace(hit: FaceHit): void {
+  const faces = viewport.facesOf(hit.body);
+  const face = hit.faceIndex === null ? undefined : faces?.[hit.faceIndex];
+  if (face === undefined) {
+    statusEl.textContent = 'That face has not been solved yet — try again in a moment.';
+    return;
+  }
+
+  history.capture();
+  const node = graph.addNode('surface.copyface', {
+    inputs: {
+      fx: face.fraction.x,
+      fy: face.fraction.y,
+      fz: face.fraction.z,
+      area: face.area,
+    },
+  });
+  graph.connect({ node: hit.nodeId, port: hit.portId }, { node: node.id, port: 'solid' });
   placeDownstream(graph, node.id);
   applySelection(node.id, true);
   editor.reveal(node.id);
@@ -1531,7 +1577,11 @@ worker.onmessage = (event: MessageEvent<WorkerToMain>) => {
   if (message.type === 'exported') {
     const mime = message.format === 'stl' ? 'model/stl' : 'application/step';
     download(message.data, timestampedName(message.format), mime);
-    statusEl.textContent = `exported ${(message.data.byteLength / 1024).toFixed(0)} kB of ${message.format.toUpperCase()}`;
+    const left =
+      message.surfacesLeftOut > 0
+        ? ` — ${message.surfacesLeftOut} surface${message.surfacesLeftOut === 1 ? '' : 's'} left out, which cannot be printed`
+        : '';
+    statusEl.textContent = `exported ${(message.data.byteLength / 1024).toFixed(0)} kB of ${message.format.toUpperCase()}${left}`;
     return;
   }
 
@@ -1545,6 +1595,7 @@ worker.onmessage = (event: MessageEvent<WorkerToMain>) => {
   lastReports = message.reports;
   if (message.contact !== undefined && dialog.isOpen) dialog.applyContact(message.contact);
   for (const mesh of message.meshes) {
+    if (mesh.kind !== 'sketch') knownForms.set(mesh.body, mesh.kind);
     lastMeshes.set(mesh.body, mesh);
     const centre = centreOfMesh(mesh.positions);
     if (centre !== null) lastCentres.set(mesh.body, centre);
@@ -1619,6 +1670,7 @@ worker.onmessage = (event: MessageEvent<WorkerToMain>) => {
   viewport.frameOnce();
   editor.setStatuses(message.reports);
   editor.setShown(visibleNodes());
+  structure.setForms(knownForms);
 
   // Rolled back to a feature that is failing, there is nothing of it to draw —
   // and an empty view with no reason given is the worst way to be told.

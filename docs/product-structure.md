@@ -526,7 +526,7 @@ read-only stage is where it can be judged before the work of editing is spent.
 | 1 | A node can show, pick and highlight more than one body (per port, not per node) | — | **done** |
 | 2 | Bodies have an identity and a name; read-only Structure panel | 1 | **done** |
 | 3 | Split Body by a plane: Front and Back, volumes checked | 1 | **done** |
-| 4 | Surface bodies: open sketch curves; sheets drawn two-sided; Extrude (surface), Copy face, Offset surface | 1 | not started |
+| 4 | Surface bodies: open sketch curves; sheets drawn two-sided; Extrude (surface), Copy face, Offset surface | 1 | **done** |
 | 5 | Split Body by a surface; refusing a surface that does not cross | 3, 4 | not started |
 | 5a | Thicken and Stitch | 4 | not started |
 | 5b | Trim, Extend, Reverse normal, Delete face on sheets | 4, 5 | not started |
@@ -586,6 +586,33 @@ Suppressing a split hands the whole body on through *Front* and nothing through
 built on the back half says it has nothing to work on rather than being given
 a guess. The surface pieces, 4 to 5e, depend only on piece 1. They
 can be done alongside components, or before them if surfaces become pressing.
+
+The owner chose surfaces next, before components. Piece 4 went in as written,
+with these found on the way:
+
+- **Which way a curve runs is which way its surface faces.** A chain was first
+  walked from whichever loose end the walk met first, so a surface's front was
+  an accident of map order. A chain now runs the way its first-drawn line was
+  drawn, and drawing a curve backwards is how a surface is turned over until
+  *Reverse normal* exists. A test the first version got wrong found it: an L's
+  two walls turn together, so from any one camera both show the same side.
+- **A sheet's back is coloured in the shader**, by `gl_FrontFacing`, on one
+  two-sided material. Three has no back colour of its own, and two meshes per
+  sheet would have doubled picking and fought over depth.
+- **Reading a body is not replacing it.** Copy Face and Offset Surface make a
+  body out of one they leave alone, which the rule "a body is replaced by what
+  makes geometry from it" got wrong. An input port can now say `keeps`: it is
+  not a replacement for display, not the carried body for identity, and not a
+  way through when the node is suppressed — a held-back Copy Face makes
+  nothing rather than handing the block on as a "surface".
+- **Solid and sheet are asked of the shape** (`src/geometry/forms.ts`), as the
+  plan above said, and the solid-only features ask before the kernel is given
+  a sheet it would answer wrongly without a word.
+- **`compoundOf` hands one shape back as itself.** Freeing what went into a
+  compound after building it freed the result when there was only one. Found
+  by the first kernel test, in seconds rather than a browser run.
+- **The extrude's contact probe ignores curves**: only closed faces can run
+  into a body or stand on one, and a sheet is not offered as something to join.
 
 ## Open questions
 

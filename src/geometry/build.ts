@@ -50,6 +50,36 @@ export function wireFromPoints(oc: OpenCascadeInstance, points: readonly Vec3[])
   return wire;
 }
 
+/** A wire through the points in order, left open: a curve, not an outline. */
+export function polylineWire(oc: OpenCascadeInstance, points: readonly Vec3[]): Shape {
+  if (points.length < 2) throw new Error('A curve needs at least two points');
+
+  const wireMaker = new oc.BRepBuilderAPI_MakeWire_1();
+  for (let i = 0; i + 1 < points.length; i++) {
+    const from = points[i]!;
+    const to = points[i + 1]!;
+    if (from.x === to.x && from.y === to.y && from.z === to.z) continue;
+
+    const p1 = new oc.gp_Pnt_3(from.x, from.y, from.z);
+    const p2 = new oc.gp_Pnt_3(to.x, to.y, to.z);
+    const edgeMaker = new oc.BRepBuilderAPI_MakeEdge_3(p1, p2);
+    wireMaker.Add_1(edgeMaker.Edge());
+    edgeMaker.delete();
+    p1.delete();
+    p2.delete();
+  }
+
+  // Every edge collapsed onto one point leaves the maker with nothing, and
+  // asking it for the wire then would not fail loudly.
+  if (!wireMaker.IsDone()) {
+    wireMaker.delete();
+    throw new Error('A curve here solved to a single point');
+  }
+  const wire = wireMaker.Wire();
+  wireMaker.delete();
+  return wire;
+}
+
 export function faceFromPoints(oc: OpenCascadeInstance, points: readonly Vec3[]): Shape {
   return faceFromWire(oc, wireFromPoints(oc, points));
 }

@@ -63,6 +63,15 @@ const nodes: NodeDefinition[] = [
     ],
     evaluate: () => ({ front: null, back: null }),
   },
+  {
+    // Reads a body to make one of its own, like a face copied off as a surface.
+    type: 'test.copy',
+    label: 'Copy',
+    category: 'Test',
+    inputs: [{ id: 'solid', label: 'Solid', type: 'geometry', keeps: true }],
+    outputs: [{ id: 'surface', label: 'Surface', type: 'geometry' }],
+    evaluate: () => ({ surface: null }),
+  },
 ];
 
 function setup(): Graph {
@@ -110,6 +119,15 @@ describe('what the model draws on its own', () => {
 
     // A face selector takes nothing away, so what it reads stays on screen.
     expect(modes(graph)).toEqual({ Round: 'model' });
+  });
+
+  it('keeps a body something reads to make a body of its own, and shows both', () => {
+    const graph = setup();
+    const { round } = chain(graph);
+    const copy = graph.addNode('test.copy', { label: 'Copy' });
+    graph.connect({ node: round, port: 'result' }, { node: copy.id, port: 'solid' });
+
+    expect(modes(graph)).toEqual({ Round: 'model', Copy: 'model' });
   });
 
   it('obeys a node told to show or hide', () => {

@@ -187,6 +187,12 @@ export class Viewport {
     metalness: 0.0,
     roughness: 0.45,
   });
+  /**
+   * A sheet's: seen from both sides, with its back a cooler colour, so which
+   * way it faces can be read off the screen — that is what decides a split's
+   * Front and Back, and which way a thickening grows.
+   */
+  private readonly sheetMaterial = sheetMaterial(0xff9900, 0x7d8fb8);
   private readonly sketchMaterial = new THREE.MeshStandardMaterial({
     color: 0xf4ff61,
     metalness: 0.0,
@@ -572,7 +578,7 @@ export class Viewport {
       const body =
         mesh.visible &&
         !this.dimmed &&
-        this.kinds.get(key) === 'solid' &&
+        this.isBody(key) &&
         ghost !== 'faint' &&
         ghost !== 'faces';
       if (body) {
@@ -1113,7 +1119,7 @@ export class Viewport {
     // Only bodies have edges worth filleting; a profile's outline sitting in the
     // same place would otherwise swallow the click.
     const lines = [...this.edgeLines]
-      .filter(([key]) => this.kinds.get(key) === 'solid')
+      .filter(([key]) => this.isBody(key))
       .filter(([key]) => !this.outlined.has(key))
       .filter(([key]) => this.edgeSource === null || key === this.edgeSource)
       .map(([, lines]) => lines);
@@ -1750,7 +1756,13 @@ export class Viewport {
     // solid's highlight is a tint over it (see `tints`).
     const isSketch = this.kinds.get(key) === 'sketch';
     if (isSketch) return this.isHighlighted(key) ? this.sketchHighlightMaterial : this.sketchMaterial;
-    return this.material;
+    return this.kinds.get(key) === 'sheet' ? this.sheetMaterial : this.material;
+  }
+
+  /** A solid or a sheet: part of the model, shaded, and offering faces and edges. */
+  private isBody(key: BodyKey): boolean {
+    const kind = this.kinds.get(key);
+    return kind === 'solid' || kind === 'sheet';
   }
 
   /** One render group per B-rep face, so a single face can carry its own material. */
@@ -1778,7 +1790,7 @@ export class Viewport {
 
     mesh.geometry.clearGroups();
     mesh.material = base;
-    this.applyTint(key, mesh, mode === undefined && this.kinds.get(key) === 'solid');
+    this.applyTint(key, mesh, mode === undefined && this.isBody(key));
   }
 
   /** Lays the body's highlights over it: the whole body, its picked face, its own faces. */
@@ -1873,9 +1885,9 @@ export class Viewport {
     return this.faces.get(key);
   }
 
-  /** Visible bodies, excluding sketch profiles, which do not belong in an export. */
-  solidBodies(): BodyKey[] {
-    return [...this.kinds].filter(([, kind]) => kind === 'solid').map(([key]) => key);
+  /** Visible bodies, solid or sheet, leaving out sketches, which do not belong in an export. */
+  modelBodies(): BodyKey[] {
+    return [...this.kinds.keys()].filter((key) => this.isBody(key));
   }
 
   setMesh(payload: MeshPayload): void {
@@ -1957,7 +1969,7 @@ export class Viewport {
       !this.showEdges &&
       !this.edgePicking &&
       ghost === undefined &&
-      this.kinds.get(key) === 'solid';
+      this.isBody(key);
     const base =
       ghost === 'faint' ? this.ghostEdgeMaterial : hidden ? this.hiddenEdgeMaterial : this.edgeMaterial;
 
@@ -2233,9 +2245,39 @@ function verticalGradient(top: number, bottom: number): THREE.Texture {
 }
 
 /** An unlit, see-through colour for laying a highlight over a body. */
+/**
+ * A standard material shaded one colour from the front and another from the
+ * back. Three has no back colour of its own, so the fragment shader is told
+ * which side it is drawing and swaps the colour there.
+ */
+function sheetMaterial(front: number, back: number): THREE.MeshStandardMaterial {
+  const material = new THREE.MeshStandardMaterial({
+    color: front,
+    metalness: 0.0,
+    roughness: 0.45,
+    side: THREE.DoubleSide,
+  });
+  const backColour = new THREE.Color(back);
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.backDiffuse = { value: backColour };
+    shader.fragmentShader = shader.fragmentShader
+      .replace('void main() {', 'uniform vec3 backDiffuse;\nvoid main() {')
+      .replace(
+        'vec4 diffuseColor = vec4( diffuse, opacity );',
+        'vec4 diffuseColor = vec4( gl_FrontFacing ? diffuse : backDiffuse, opacity );',
+      );
+  };
+  // One program for every sheet, rather than one per compile.
+  material.customProgramCacheKey = () => 'sheet-two-sided';
+  return material;
+}
+
 function tint(colour: number, opacity: number): THREE.MeshBasicMaterial {
   return new THREE.MeshBasicMaterial({
     color: colour,
+    // A sheet is selected from either side; on a solid the back faces lie
+    // behind its own front ones and are depth-tested away.
+    side: THREE.DoubleSide,
     transparent: true,
     opacity,
     depthWrite: false,

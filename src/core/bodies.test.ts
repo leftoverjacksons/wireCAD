@@ -72,6 +72,15 @@ const nodes: NodeDefinition[] = [
     outputs: [{ id: 'plane', label: 'Plane', type: 'plane' }],
     evaluate: none,
   },
+  {
+    // Reads a body to make one of its own, like a face copied off as a surface.
+    type: 'test.copy',
+    label: 'Copy',
+    category: 'Test',
+    inputs: [{ id: 'solid', label: 'Solid', type: 'geometry', keeps: true }],
+    outputs: [{ id: 'surface', label: 'Surface', type: 'geometry' }],
+    evaluate: none,
+  },
 ];
 
 function setup(): Graph {
@@ -175,6 +184,16 @@ describe('which bodies a design has', () => {
     graph.connect({ node: solid, port: 'solid' }, { node: reader.id, port: 'solid' });
 
     expect(names(graph)).toEqual(['Block']);
+  });
+
+  it('makes a new body of what is made from a body only read, and keeps the one read', () => {
+    const graph = setup();
+    const solid = block(graph);
+    const copy = graph.addNode('test.copy', { label: 'Lid face' });
+    graph.connect({ node: solid, port: 'solid' }, { node: copy.id, port: 'solid' });
+
+    expect(names(graph)).toEqual(['Block', 'Lid face']);
+    expect(originOf(graph, bodyKey(copy.id, 'surface'))).toBe(bodyKey(copy.id, 'surface'));
   });
 
   it('still lists a hidden body, and says it is hidden', () => {

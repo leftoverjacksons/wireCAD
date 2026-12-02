@@ -68,6 +68,14 @@ export interface PortDef {
   /** A fixed set of answers, drawn as a dropdown rather than a text field. */
   readonly options?: readonly string[];
   /**
+   * The node reads the body on this port without standing in for it. What it
+   * makes is a body of its own — a face copied off a block as a surface — and
+   * the body it read stays on screen, in the structure, and unreplaced. Nor is
+   * it handed through when the node is suppressed: nothing passes through a
+   * node that only looked.
+   */
+  readonly keeps?: boolean;
+  /**
    * An output that just repeats an input of this id. A dimension a node holds is
    * worth reading elsewhere — a bore radius driving the fillet that breaks its
    * edge — so it is offered as an output without the node having to say so again

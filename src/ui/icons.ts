@@ -329,6 +329,40 @@ function split(): string {
   );
 }
 
+/**
+ * A sheet bent round a corner, and a copy of it standing off along its
+ * normals, towards the eye: the copy slides out from the sheet while hovered.
+ * Drawn as the near corner of a box, the two walls a solid's front and side
+ * would be, so it reads as the same kind of thing as the others.
+ */
+function offsetSurface(): string {
+  const H = 1.7;
+  const bend = (out: number): { front: V[]; side: V[] } => ({
+    front: [
+      [-1.3, 0.9 + out, 0],
+      [1.1 + out, 0.9 + out, 0],
+      [1.1 + out, 0.9 + out, H],
+      [-1.3, 0.9 + out, H],
+    ],
+    side: [
+      [1.1 + out, -1.3, 0],
+      [1.1 + out, 0.9 + out, 0],
+      [1.1 + out, 0.9 + out, H],
+      [1.1 + out, -1.3, H],
+    ],
+  });
+  const sheet = bend(0);
+  const copy = bend(0.8);
+  const shift = iso([0.8, 0.8, 0]);
+  return (
+    `<polygon class="ic-front" points="${pts(sheet.front)}"/>` +
+    `<polygon class="ic-side" points="${pts(sheet.side)}"/>` +
+    `<g><polygon class="ic-tool" points="${pts(copy.front)}"/>` +
+    `<polygon class="ic-tool" points="${pts(copy.side)}"/>` +
+    `${animateTranslate([CX - shift[0], CY - shift[1]], [0, 0])}</g>`
+  );
+}
+
 function cut(): string {
   const block = solid(box([-1.4, -0.6, 0], [2.4, 1.8, 1.3]));
   const tool = box([-0.2, 0.1, 0.4], [1.2, 1.6, 1.2]);
@@ -544,6 +578,7 @@ const DRAWINGS: Record<string, () => string> = {
   shell,
   move,
   split,
+  'offset-surface': offsetSurface,
   cut,
   union,
   intersect,

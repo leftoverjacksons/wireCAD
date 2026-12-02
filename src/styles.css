@@ -1609,6 +1609,15 @@ input[type='range'] {
   stroke-linejoin: round;
 }
 
+.structure-sheet .structure-icon svg {
+  stroke: var(--evaluated);
+}
+
+.structure-sheet .structure-kind {
+  border-color: var(--evaluated);
+  color: var(--evaluated);
+}
+
 .structure-name {
   flex: 1;
   min-width: 0;
