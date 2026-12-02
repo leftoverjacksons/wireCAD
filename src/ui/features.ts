@@ -207,6 +207,18 @@ export const tabs: readonly FeatureTab[] = [
         ],
       },
       {
+        label: 'Surface',
+        features: [
+          {
+            id: 'offset-surface',
+            label: 'Offset Surface',
+            nodeType: 'surface.offset',
+            operands: [{ id: 'surface', label: 'Surface', type: 'geometry' }],
+            numbers: [{ id: 'distance', label: 'Distance', value: 5 }],
+          },
+        ],
+      },
+      {
         label: 'Combine',
         features: [combine('cut', 'Cut'), combine('union', 'Union'), combine('intersect', 'Intersect')],
       },

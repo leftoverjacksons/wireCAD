@@ -1,6 +1,7 @@
 import type { NodeDefinition, NodeSchema, Vec3 } from '../core/types.js';
 import type { OpenCascadeInstance, Shape } from '../geometry/kernel.js';
 import { geometry, kernelCall, shapeOf, tessellate } from '../geometry/kernel.js';
+import { requireSolid } from '../geometry/forms.js';
 import { length } from '../geometry/plane.js';
 import { asNumber, asPositive } from './coerce.js';
 import { echoDimensions } from './echo.js';
@@ -273,6 +274,7 @@ export function createModifyNodes(oc: OpenCascadeInstance): NodeDefinition[] {
       ...schema,
       evaluate(inputs) {
         const shape = shapeOf(inputs.solid ?? null, 'solid');
+        requireSolid(oc, shape, schema.label);
         const amount = asPositive(inputs[amountPort] ?? null, amountPort);
 
         // An empty selection takes every edge, which is what these nodes did
@@ -322,6 +324,7 @@ export function createModifyNodes(oc: OpenCascadeInstance): NodeDefinition[] {
     ...shellSchema,
     evaluate(inputs) {
       const shape = shapeOf(inputs.solid ?? null, 'solid');
+      requireSolid(oc, shape, 'Shell');
       const thickness = asPositive(inputs.thickness ?? null, 'thickness');
 
       const requested: Vec3 = {
@@ -428,6 +431,7 @@ export function createModifyNodes(oc: OpenCascadeInstance): NodeDefinition[] {
     ...defeatureSchema,
     evaluate: (inputs) => {
       const shape = shapeOf(inputs.solid ?? null, 'solid');
+      requireSolid(oc, shape, 'Delete Face');
       const ref = {
         fx: asNumber(inputs.fx ?? null, 'fx'),
         fy: asNumber(inputs.fy ?? null, 'fy'),

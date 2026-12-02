@@ -8,6 +8,7 @@ import { createModifyNodes } from './modify.js';
 import { planeNodes } from './plane.js';
 import { createGeometryNodes } from './solid.js';
 import { createSplitNodes } from './split.js';
+import { createSurfaceNodes } from './surface.js';
 
 /**
  * Every node the solver can evaluate, bound to a kernel.
@@ -23,6 +24,7 @@ export function createKernelRegistry(oc: OpenCascadeInstance): NodeRegistry {
   registry.registerAll(createFaceNodes(oc));
   registry.registerAll(createModifyNodes(oc));
   registry.registerAll(createSplitNodes(oc));
+  registry.registerAll(createSurfaceNodes(oc));
   registry.registerAll(createEdgeNodes(oc));
   registry.registerAll(createConstrainedNodes(oc));
   return registry;

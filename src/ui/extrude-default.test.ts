@@ -6,6 +6,27 @@ const intoBlock = { overlaps: [{ body: 'block', volume: 120 }], touches: [] };
 const onBlock = { overlaps: [], touches: ['block'] };
 
 describe('the default an extrude takes from what it meets', () => {
+  it('is a new surface when the sketch closes nothing, whatever it meets', () => {
+    expect(defaultExtrude({ ...intoBlock, closed: false }, {})).toEqual({
+      operation: 'New surface',
+      target: null,
+      reason: 'New surface, because the sketch closes no outline.',
+    });
+  });
+
+  it('leaves an operation chosen by hand alone, even for a sketch that closes nothing', () => {
+    expect(defaultExtrude({ ...nothing, closed: false }, { operation: 'New body' })).toMatchObject({
+      operation: 'New body',
+    });
+  });
+
+  it('gives a surface chosen by hand no target, as it gives a new body none', () => {
+    expect(defaultExtrude(intoBlock, { operation: 'New surface' })).toMatchObject({
+      operation: 'New surface',
+      target: null,
+    });
+  });
+
   it('is a new body when it meets nothing', () => {
     expect(defaultExtrude(nothing, {})).toMatchObject({ operation: 'New body', target: null });
   });

@@ -41,6 +41,16 @@ export interface DisplayOptions {
   rolledBackTo?: NodeId | null;
 }
 
+/**
+ * Whether what reads a body on this input stands in for it: it makes geometry,
+ * and does not merely read the body to make some of its own.
+ */
+export function replaces(graph: Graph, nodeId: NodeId, inputPort: PortId): boolean {
+  const schema = graph.schemaOf(nodeId);
+  if (schema.inputs.find((port) => port.id === inputPort)?.keeps === true) return false;
+  return schema.outputs.some((port) => port.type === 'geometry');
+}
+
 /** The outputs whose geometry a node is drawn by: none, one, or one per piece. */
 export function displayablesOf(graph: Graph, nodeId: NodeId): PortDef[] {
   // A profile that has already been extruded is scaffolding rather than a body,
@@ -111,9 +121,7 @@ export function planDisplay(graph: Graph, options: DisplayOptions = {}): Map<Bod
       const replacing = graph
         .outgoingEdges(node.id)
         .filter((edge) => edge.from.port === displayable.id)
-        .filter((edge) =>
-          graph.schemaOf(edge.to.node).outputs.some((port) => port.type === 'geometry'),
-        );
+        .filter((edge) => replaces(graph, edge.to.node, edge.to.port));
 
       // An explicit flag on the node overrides the guess in either direction.
       const wanted = (replaced: boolean): boolean =>

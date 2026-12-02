@@ -9,6 +9,7 @@ import type { NodeId, PlaneValue } from '../core/types.js';
 import { isPlane } from '../core/types.js';
 import { compoundOf } from '../geometry/build.js';
 import { probeExtrude } from '../geometry/contact.js';
+import { formOf, gathered, profileFaces } from '../geometry/forms.js';
 import type { OpenCascadeInstance, Shape } from '../geometry/kernel.js';
 import { disposeCacheEntry, isGeometry, loadKernel, tessellate } from '../geometry/kernel.js';
 import { writeStep } from '../geometry/step.js';
@@ -96,6 +97,10 @@ function solve(request: SolveRequest): void {
 
     const { mesh: buffers, faceHandles } = tessellate(oc, value.handle as Shape);
     triangles += buffers.indices.length / 3;
+    // The plan knows a body by its port's type; whether it is open or closed
+    // is the shape's to say.
+    const kind =
+      shown.kind === 'solid' && formOf(oc, value.handle as Shape) === 'sheet' ? 'sheet' : shown.kind;
 
     // Which of the meshed faces are the ones this node made, if it said.
     const made = (value.newFaces ?? []) as Shape[];
@@ -108,7 +113,7 @@ function solve(request: SolveRequest): void {
       body,
       nodeId,
       portId: shown.portId,
-      kind: shown.kind,
+      kind,
       ...buffers,
       featureFaces,
     });
@@ -199,6 +204,8 @@ function measureContact(
     const nodeResult = result.results.get(nodeId);
     const value = nodeResult?.outputs[shown.portId];
     if (nodeResult === undefined || value === undefined || !isGeometry(value)) continue;
+    // A sheet has no volume to run into and nothing to join onto.
+    if (formOf(oc, value.handle as Shape) !== 'solid') continue;
     bodies.push({ body, hash: nodeResult.hash, shape: value.handle as Shape });
   }
 
@@ -215,9 +222,16 @@ function measureContact(
     distance: asked.distance,
     overlaps: [],
     touches: [],
+    closed: false,
   };
+  // Only what the sketch closes can run into a body or stand on one; its
+  // curves sweep sheets, which take no volume from anything.
+  const faces = profileFaces(oc, profile.handle as Shape);
+  answer.closed = faces.length > 0;
+  const closed = faces.length > 0 ? gathered(oc, faces) : null;
   const normal = profile.plane?.normal ?? { x: 0, y: 0, z: 1 };
-  const probe = probeExtrude(oc, profile.handle as Shape, normal, asked.distance);
+  const probe = closed === null ? null : probeExtrude(oc, closed, normal, asked.distance);
+  closed?.delete?.();
   if (probe !== null) {
     try {
       for (const body of bodies) {
@@ -242,6 +256,7 @@ function exportShapes(request: ExportRequest): void {
   const result = evaluator.evaluate(graph);
 
   const shapes: Shape[] = [];
+  let surfacesLeftOut = 0;
   for (const body of request.bodies) {
     const { node, port } = bodyOf(body);
     const nodeResult = result.results.get(node);
@@ -251,10 +266,23 @@ function exportShapes(request: ExportRequest): void {
     if (graph.schemaOf(node).outputs.find((entry) => entry.id === port)?.type !== 'geometry') continue;
 
     const value = nodeResult.outputs[port];
-    if (value !== undefined && isGeometry(value)) shapes.push(value.handle as Shape);
+    if (value === undefined || !isGeometry(value)) continue;
+    const shape = value.handle as Shape;
+    // STEP carries surfaces; a print needs an inside, which a sheet has not.
+    if (request.format === 'stl' && formOf(oc, shape) === 'sheet') {
+      surfacesLeftOut += 1;
+      continue;
+    }
+    shapes.push(shape);
   }
 
-  if (shapes.length === 0) throw new Error('Nothing solid to export');
+  if (shapes.length === 0) {
+    throw new Error(
+      surfacesLeftOut > 0
+        ? 'A surface cannot be printed: it has no inside. Thicken it, or export STEP'
+        : 'Nothing solid to export',
+    );
+  }
 
   const shape = compoundOf(oc, shapes);
   const data =
@@ -262,7 +290,7 @@ function exportShapes(request: ExportRequest): void {
       ? writeStep(oc, shape)
       : writeBinaryStl(tessellate(oc, shape, EXPORT_DEFLECTION, 0.2).mesh);
 
-  post({ type: 'exported', requestId: request.requestId, format: request.format, data }, [
+  post({ type: 'exported', requestId: request.requestId, format: request.format, data, surfacesLeftOut }, [
     data.buffer,
   ]);
 }

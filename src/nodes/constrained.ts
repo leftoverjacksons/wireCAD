@@ -1,12 +1,12 @@
 import type { NodeDefinition, NodeSchema, PortDef, Value } from '../core/types.js';
-import { circleWire, compoundOf, faceWithHoles, wireFromPoints } from '../geometry/build.js';
+import { circleWire, compoundOf, faceWithHoles, polylineWire, wireFromPoints } from '../geometry/build.js';
 import type { OpenCascadeInstance, Shape } from '../geometry/kernel.js';
 import { geometry, shapeOf, tessellate } from '../geometry/kernel.js';
 import { WORLD_XY, pointOnPlane } from '../geometry/plane.js';
 import { decodeSketch, dimensionsOf, refsOf } from '../sketch/model.js';
 import { placeReferences } from '../sketch/references.js';
 import type { Region } from '../sketch/regions.js';
-import { nestRegions, regionsOf, signedArea } from '../sketch/regions.js';
+import { chainsOf, nestRegions, regionsOf, signedArea } from '../sketch/regions.js';
 import { solveSketch } from '../sketch/solver.js';
 import { asPlane } from './coerce.js';
 
@@ -143,9 +143,12 @@ export function createConstrainedNodes(oc: OpenCascadeInstance): NodeDefinition[
       // Whatever the sketch closes around becomes material, and whatever is
       // drawn inside that becomes a hole in it. One sketch can hold as many of
       // both as it likes; nesting decides which is which, not drawing order.
+      // What it does not close is a curve, carried alongside the faces for
+      // whatever wants one — a surface extruded from it.
       const regions = regionsOf(model);
-      if (regions.length === 0) {
-        throw new Error('This sketch has nothing closed in it yet — draw a loop or a circle');
+      const chains = chainsOf(model);
+      if (regions.length === 0 && chains.length === 0) {
+        throw new Error('This sketch has nothing drawn in it yet — draw a loop, a circle, or a line');
       }
 
       // A wire bounds material when it runs anticlockwise and takes it away
@@ -176,7 +179,17 @@ export function createConstrainedNodes(oc: OpenCascadeInstance): NodeDefinition[
         ),
       );
 
-      return { profile: geometry(compoundOf(oc, faces), plane) };
+      const curves = chains.map((chain) =>
+        polylineWire(
+          oc,
+          chain.points.map((index) => {
+            const point = result.points[index]!;
+            return pointOnPlane(plane, point.u, point.v);
+          }),
+        ),
+      );
+
+      return { profile: geometry(compoundOf(oc, [...faces, ...curves]), plane) };
     },
   };
 
