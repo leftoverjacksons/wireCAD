@@ -44,6 +44,14 @@ architecture is in `README.md`.
   that ray-casts the canvas still has to ask `elementFromPoint` whether a click
   there would reach it.
 
+## What the owner has to test
+
+`docs/to-test.md` holds what is merged and waiting for the owner to try, and
+their reports with where each stands. When the owner asks what to test, answer
+from it. Keep it current as part of finishing a change: add what can now be
+seen, move a report to done when its fix merges, and take out what the owner
+has tried.
+
 ## The kernel lies quietly
 
 `opencascade.js` is compiled with C++ exception catching turned **off**.

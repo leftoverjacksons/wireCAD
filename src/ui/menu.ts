@@ -38,6 +38,11 @@ export interface MenuRequest {
 export function showMenu(container: HTMLElement, request: MenuRequest): () => void {
   const menu = document.createElement('div');
   menu.className = 'menu';
+  // Where the browser fires its own menu after the button comes back up
+  // (Windows does), ours is already open under the cursor and takes that
+  // event: the canvas's refusal of it never runs, and the browser's menu
+  // opens over this one.
+  menu.addEventListener('contextmenu', (event) => event.preventDefault());
 
   const heading = document.createElement('div');
   heading.className = 'menu-title';

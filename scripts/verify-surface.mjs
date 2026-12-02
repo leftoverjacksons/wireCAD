@@ -287,6 +287,123 @@ if (shots !== null) {
   });
 }
 
+console.log('offsetting a face of a solid:');
+// The block alone, selected, as someone would start: Offset Surface should not
+// take the solid, but wait for a face of it to be clicked, and copy that off.
+await page.evaluate(async () => {
+  const { graph } = window.wirecad;
+  graph.restore({ version: 1, nodes: [], edges: [] });
+  graph.addNode('plane.xy', { id: 'xy' });
+  graph.addNode('sketch.rectangle', { id: 'rect', inputs: { width: 60, height: 40 } });
+  graph.addNode('solid.extrude', { id: 'block', label: 'Block', inputs: { distance: 20 } });
+  graph.connect({ node: 'xy', port: 'plane' }, { node: 'rect', port: 'plane' });
+  graph.connect({ node: 'rect', port: 'profile' }, { node: 'block', port: 'profile' });
+  window.wirecad.select('block');
+  await window.__settle();
+});
+await page.getByRole('button', { name: 'Offset Surface', exact: true }).click();
+await dialog.waitFor({ state: 'visible', timeout: 10_000 });
+const waitingForFace = await dialog
+  .locator('.feature-row', { hasText: 'Surface or face' })
+  .locator('select')
+  .inputValue();
+check('a selected solid is not taken as the surface', waitingForFace === '', JSON.stringify(waitingForFace));
+
+const blockTop = await page.evaluate(() => {
+  const at = window.wirecad.viewport.screenPositionOf({ x: 30, y: 20, z: 20 });
+  return { ...at, on: document.elementFromPoint(at.x, at.y)?.tagName ?? null, hit: window.wirecad.viewport.faceAt(at.x, at.y)?.body ?? null };
+});
+if (blockTop.on !== 'CANVAS' || blockTop.hit !== 'block/solid') {
+  throw new Error(`the block's top is under ${blockTop.on}, hitting ${blockTop.hit}`);
+}
+await page.mouse.click(blockTop.x, blockTop.y);
+await page.waitForTimeout(500);
+const faceDistance = dialog.locator('.feature-row', { hasText: 'Distance' }).locator('input.feature-number');
+await faceDistance.fill('10');
+await faceDistance.press('Enter');
+await page.waitForTimeout(500);
+await dialog.getByRole('button', { name: 'Create', exact: true }).click();
+await page.waitForTimeout(500);
+const offsetFace = await page.evaluate(async () => {
+  window.wirecad.select(null);
+  await window.__settle();
+  const { graph } = window.wirecad;
+  const offset = graph.allNodes().find((n) => n.type === 'surface.offset');
+  const feed = offset === undefined ? undefined : graph.incomingEdge(offset.id, 'surface');
+  const copy = feed === undefined ? undefined : graph.getNode(feed.from.node);
+  const mesh = window.wirecad.meshes().find((m) => m.nodeId === offset?.id);
+  let z = 0;
+  for (let i = 2; i < (mesh?.positions.length ?? 0); i += 3) z += mesh.positions[i];
+  return {
+    chain: `${copy?.type ?? '?'} → ${offset?.type ?? '?'}`,
+    copiedFrom: copy === undefined ? null : graph.incomingEdge(copy.id, 'solid')?.from.node ?? null,
+    z: mesh === undefined ? null : z / (mesh.positions.length / 3),
+    errors: window.wirecad.reports().filter((r) => r.error !== undefined).map((r) => r.error),
+  };
+});
+check(
+  'clicking its top copies the face off and offsets the copy',
+  offsetFace.chain === 'surface.copyface → surface.offset' &&
+    offsetFace.copiedFrom === 'block' &&
+    Math.abs((offsetFace.z ?? 0) - 30) < 1e-3 &&
+    offsetFace.errors.length === 0,
+  JSON.stringify(offsetFace),
+);
+
+console.log('the graph says what the dialog chose:');
+// An extrude whose operation the dialog decided must show that decision on
+// its node, not the value the node was first made with.
+await page.evaluate(async () => {
+  const { graph } = window.wirecad;
+  graph.restore({ version: 1, nodes: [], edges: [] });
+  graph.addNode('plane.xy', { id: 'xy' });
+  graph.addNode('sketch.constrained', {
+    id: 'curve',
+    inputs: { points: [0, 0, 40, 0, 40, 20], entities: [['line', 0, 1], ['line', 1, 2]], constraints: [], dims: [] },
+  });
+  graph.connect({ node: 'xy', port: 'plane' }, { node: 'curve', port: 'plane' });
+  window.wirecad.select('curve');
+  await window.__settle();
+});
+await page.getByRole('button', { name: 'Extrude', exact: true }).click();
+await dialog.waitFor({ state: 'visible', timeout: 10_000 });
+await page.waitForTimeout(1500);
+await dialog.getByRole('button', { name: 'Create', exact: true }).click();
+await page.waitForTimeout(800);
+const onNode = await page.evaluate(() => {
+  const extrude = window.wirecad.graph.allNodes().find((n) => n.type === 'solid.extrude');
+  const element = document.querySelector(`[data-node-id="${extrude?.id}"]`);
+  return {
+    stored: extrude === undefined ? null : window.wirecad.graph.inputValue(extrude.id, 'operation'),
+    shown: element?.querySelector('select.port-choice')?.value ?? null,
+  };
+});
+check(
+  "the extrude node's Operation reads what was chosen",
+  onNode.stored === 'New surface' && onNode.shown === 'New surface',
+  JSON.stringify(onNode),
+);
+
+console.log('the right-click menu:');
+// Windows fires the browser's own menu after the button comes back up, by
+// which time ours is under the cursor and takes the event.
+const sheetPoint = await page.evaluate(() => {
+  const at = window.wirecad.viewport.screenPositionOf({ x: 20, y: 0, z: 5 });
+  return { ...at, hit: window.wirecad.viewport.faceAt(at.x, at.y)?.body ?? null };
+});
+if (sheetPoint.hit === null) throw new Error('no body under the right-click point');
+await page.mouse.move(sheetPoint.x, sheetPoint.y);
+await page.mouse.click(sheetPoint.x, sheetPoint.y, { button: 'right' });
+await page.waitForTimeout(400);
+const prevented = await page.evaluate(() => {
+  const menu = document.querySelector('.menu');
+  if (menu === null) return null;
+  const event = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
+  menu.dispatchEvent(event);
+  return event.defaultPrevented;
+});
+check("a right-click landing on our menu does not open the browser's", prevented === true, String(prevented));
+
 console.log(pageErrors.length === 0 ? 'no page errors' : pageErrors.slice(0, 3));
 await browser.close();
 if (failures > 0 || pageErrors.length > 0) process.exitCode = 1;
