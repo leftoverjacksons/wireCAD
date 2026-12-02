@@ -145,7 +145,7 @@ await page.getByRole('button', { name: 'Offset Plane', exact: true }).click();
 await dialog.waitFor({ state: 'visible', timeout: 10_000 });
 const front = await page.evaluate((id) => {
   const { viewport } = window.wirecad;
-  const faces = viewport.facesOf(id);
+  const faces = viewport.facesOf(`${id}/solid`);
   const face = faces.find((entry) => entry.planar && entry.normal.y < -0.99);
   return viewport.screenPositionOf(face.origin);
 }, blockId);

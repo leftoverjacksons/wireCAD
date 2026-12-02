@@ -307,6 +307,28 @@ function move(): string {
   );
 }
 
+/**
+ * A block parted along a plane: the lower half stays, the upper half lifts off
+ * it, and the plane they were cut along shows in the gap.
+ */
+function split(): string {
+  const lower = solid(box([-1.1, -0.8, 0], [2.2, 1.6, 0.6]));
+  const upper = solid(box([-1.1, -0.8, 1.0], [2.2, 1.6, 0.6]));
+  const sheet: V[] = [
+    [-1.5, -1.2, 0.8],
+    [1.5, -1.2, 0.8],
+    [1.5, 1.2, 0.8],
+    [-1.5, 1.2, 0.8],
+  ];
+  // At rest the halves are apart; hovering closes them up and opens them again.
+  const closed = iso([0, 0, 0.6])[1] - iso([0, 0, 1.0])[1];
+  return (
+    lower +
+    `<polygon class="ic-sheet" points="${pts(sheet)}">${animate('opacity', '0', '1')}</polygon>` +
+    `<g>${upper}${animateTranslate([0, closed], [0, 0])}</g>`
+  );
+}
+
 function cut(): string {
   const block = solid(box([-1.4, -0.6, 0], [2.4, 1.8, 1.3]));
   const tool = box([-0.2, 0.1, 0.4], [1.2, 1.6, 1.2]);
@@ -521,6 +543,7 @@ const DRAWINGS: Record<string, () => string> = {
   chamfer,
   shell,
   move,
+  split,
   cut,
   union,
   intersect,

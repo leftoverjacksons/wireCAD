@@ -1,3 +1,4 @@
+import { bodyKey, bodyOf, type BodyKey } from '../core/body.js';
 import type { Graph } from '../core/graph.js';
 import type { NodeId, PlaneValue, Value, Vec3 } from '../core/types.js';
 import { pointOnPlane } from '../geometry/plane.js';
@@ -57,7 +58,7 @@ export interface SketchSessionCallbacks {
   showTools(groups: ReadonlyArray<ToolGroup>, finish: HTMLElement): void;
   hideTools(): void;
   /** The solid bodies on screen, which a sketch on no face may measure from. */
-  visibleSolids(): NodeId[];
+  visibleSolids(): BodyKey[];
 }
 
 /**
@@ -634,20 +635,21 @@ export class SketchSession {
    * the one whose face it sits on. Null for a sketch on a datum plane that has
    * not yet reached for anything, which may reach for whatever is on screen.
    */
-  referenceBody(): NodeId | null {
+  referenceBody(): BodyKey | null {
     const nodeId = this.nodeId;
     if (nodeId === null) return null;
 
     const wired = this.graph.incomingEdge(nodeId, 'body');
-    if (wired !== undefined) return wired.from.node;
+    if (wired !== undefined) return bodyKey(wired.from.node, wired.from.port);
 
     const plane = this.graph.incomingEdge(nodeId, 'plane');
     if (plane === undefined || this.graph.getNode(plane.from.node)?.type !== 'face.plane') return null;
-    return this.graph.incomingEdge(plane.from.node, 'solid')?.from.node ?? null;
+    const solid = this.graph.incomingEdge(plane.from.node, 'solid');
+    return solid === undefined ? null : bodyKey(solid.from.node, solid.from.port);
   }
 
   /** The bodies whose edges a click may take. */
-  private candidateBodies(): NodeId[] {
+  private candidateBodies(): BodyKey[] {
     const nodeId = this.nodeId;
     if (nodeId === null) return [];
 
@@ -656,7 +658,7 @@ export class SketchSession {
 
     // Anything built from this sketch cannot also be what it measures from.
     const after = this.graph.downstreamOf(nodeId);
-    return this.callbacks.visibleSolids().filter((body) => !after.has(body));
+    return this.callbacks.visibleSolids().filter((body) => !after.has(bodyOf(body).node));
   }
 
   /**
@@ -695,12 +697,13 @@ export class SketchSession {
   }
 
   /** The edge of the body under a point, among those not already in the sketch. */
-  private bodyEdgeAt(at: Point, slack: number): { body: NodeId; hit: ReferenceHit } | null {
+  private bodyEdgeAt(at: Point, slack: number): { body: BodyKey; hit: ReferenceHit } | null {
     const draft = this.draft;
     const plane = this.plane;
     if (draft === null || plane === null) return null;
 
-    const own = this.graph.incomingEdge(this.nodeId!, 'body')?.from.node ?? null;
+    const wired = this.graph.incomingEdge(this.nodeId!, 'body');
+    const own = wired === undefined ? null : bodyKey(wired.from.node, wired.from.port);
     for (const body of this.candidateBodies()) {
       const edges = this.viewport.edgesOf(body);
       if (edges === undefined) continue;
@@ -740,7 +743,8 @@ export class SketchSession {
 
     this.callbacks.onBeforeChange();
     if (this.graph.incomingEdge(nodeId, 'body') === undefined) {
-      const source = outputPortFor(this.graph, found.body, 'geometry');
+      const { node, port } = bodyOf(found.body);
+      const source = outputPortFor(this.graph, node, 'geometry', port);
       if (source === null) return null;
       this.graph.connect(source, { node: nodeId, port: 'body' });
     }

@@ -1,5 +1,6 @@
 /// <reference lib="webworker" />
 import { LruCache } from '../core/cache.js';
+import { bodyOf, type BodyKey } from '../core/body.js';
 import { planDisplay } from '../core/display.js';
 import { Evaluator } from '../core/evaluator.js';
 import { Graph } from '../core/graph.js';
@@ -17,6 +18,7 @@ import { mathNodes } from '../nodes/math.js';
 import { createConstrainedNodes } from '../nodes/constrained.js';
 import { createEdgeNodes } from '../nodes/edges.js';
 import { createModifyNodes } from '../nodes/modify.js';
+import { createSplitNodes } from '../nodes/split.js';
 import { planeNodes } from '../nodes/plane.js';
 import { createGeometryNodes } from '../nodes/solid.js';
 import type { EvalResult } from '../core/evaluator.js';
@@ -39,7 +41,7 @@ let registry: NodeRegistry;
 let evaluator: Evaluator;
 
 /** Hash of the mesh most recently transferred for a node, to avoid re-sending. */
-const sentHashes = new Map<NodeId, string>();
+const sentHashes = new Map<BodyKey, string>();
 const pending: MainToWorker[] = [];
 let ready = false;
 
@@ -70,9 +72,9 @@ function solve(request: SolveRequest): void {
     }
   }
 
-  const visible: NodeId[] = [];
-  const pinnedShown: NodeId[] = [];
-  const rolledBack: NodeId[] = [];
+  const visible: BodyKey[] = [];
+  const pinnedShown: BodyKey[] = [];
+  const rolledBack: BodyKey[] = [];
   const meshes: MeshPayload[] = [];
   const transfer: Transferable[] = [];
   let triangles = 0;
@@ -85,7 +87,8 @@ function solve(request: SolveRequest): void {
     rolledBackTo: request.rolledBackTo ?? null,
   });
 
-  for (const [nodeId, shown] of plan) {
+  for (const [body, shown] of plan) {
+    const nodeId = shown.nodeId;
     const nodeResult = result.results.get(nodeId);
     if (nodeResult === undefined) continue;
     if (nodeResult.status === 'error' || nodeResult.status === 'skipped') continue;
@@ -93,10 +96,10 @@ function solve(request: SolveRequest): void {
     const value = nodeResult.outputs[shown.portId];
     if (value === undefined || !isGeometry(value)) continue;
 
-    visible.push(nodeId);
-    if (shown.mode === 'asked') pinnedShown.push(nodeId);
-    if (shown.mode === 'outline') rolledBack.push(nodeId);
-    if (sentHashes.get(nodeId) === nodeResult.hash) continue;
+    visible.push(body);
+    if (shown.mode === 'asked') pinnedShown.push(body);
+    if (shown.mode === 'outline') rolledBack.push(body);
+    if (sentHashes.get(body) === nodeResult.hash) continue;
 
     const { mesh: buffers, faceHandles } = tessellate(oc, value.handle as Shape);
     triangles += buffers.indices.length / 3;
@@ -109,7 +112,9 @@ function solve(request: SolveRequest): void {
     }
 
     meshes.push({
+      body,
       nodeId,
+      portId: shown.portId,
       kind: shown.kind,
       ...buffers,
       featureFaces,
@@ -122,14 +127,14 @@ function solve(request: SolveRequest): void {
       buffers.edgePositions.buffer,
       buffers.edgeIds.buffer,
     );
-    sentHashes.set(nodeId, nodeResult.hash);
+    sentHashes.set(body, nodeResult.hash);
   }
 
   // A node that stops being visible must re-send when it returns, because the
   // main thread drops its mesh in the meantime.
   const stillVisible = new Set(visible);
-  for (const nodeId of [...sentHashes.keys()]) {
-    if (!stillVisible.has(nodeId)) sentHashes.delete(nodeId);
+  for (const body of [...sentHashes.keys()]) {
+    if (!stillVisible.has(body)) sentHashes.delete(body);
   }
 
   const contact = request.contact === undefined ? undefined : measureContact(request, graph, result);
@@ -193,20 +198,21 @@ function measureContact(
   // Anything built from this profile already is this extrusion's sibling, not
   // something it could be meant to cut.
   const fromProfile = graph.downstreamOf(asked.profile);
-  const bodies: Array<{ nodeId: NodeId; hash: string; shape: Shape }> = [];
-  for (const [nodeId, shown] of planDisplay(without, { rolledBackTo: request.rolledBackTo ?? null })) {
+  const bodies: Array<{ body: BodyKey; hash: string; shape: Shape }> = [];
+  for (const [body, shown] of planDisplay(without, { rolledBackTo: request.rolledBackTo ?? null })) {
+    const nodeId = shown.nodeId;
     if (shown.mode !== 'model' || shown.kind !== 'solid') continue;
     if (ignore.has(nodeId) || fromProfile.has(nodeId)) continue;
     const nodeResult = result.results.get(nodeId);
     const value = nodeResult?.outputs[shown.portId];
     if (nodeResult === undefined || value === undefined || !isGeometry(value)) continue;
-    bodies.push({ nodeId, hash: nodeResult.hash, shape: value.handle as Shape });
+    bodies.push({ body, hash: nodeResult.hash, shape: value.handle as Shape });
   }
 
   const key = [
     profileResult.hash,
     asked.distance,
-    ...bodies.map((body) => `${body.nodeId}:${body.hash}`),
+    ...bodies.map((body) => `${body.body}:${body.hash}`),
   ].join('|');
   const known = contactAnswers.get(key);
   if (known !== undefined) return known;
@@ -224,8 +230,8 @@ function measureContact(
       for (const body of bodies) {
         const contact = probe.against(body.shape);
         if (contact === null) continue;
-        if (contact.overlap > 0) answer.overlaps.push({ nodeId: body.nodeId, volume: contact.overlap });
-        else if (contact.touches) answer.touches.push(body.nodeId);
+        if (contact.overlap > 0) answer.overlaps.push({ body: body.body, volume: contact.overlap });
+        else if (contact.touches) answer.touches.push(body.body);
       }
     } finally {
       probe.dispose();
@@ -243,16 +249,16 @@ function exportShapes(request: ExportRequest): void {
   const result = evaluator.evaluate(graph);
 
   const shapes: Shape[] = [];
-  for (const nodeId of request.nodeIds) {
-    const nodeResult = result.results.get(nodeId);
+  for (const body of request.bodies) {
+    const { node, port } = bodyOf(body);
+    const nodeResult = result.results.get(node);
     if (nodeResult === undefined) continue;
     if (nodeResult.status === 'error' || nodeResult.status === 'skipped') continue;
+    // Sketches are never exported, only what is solid.
+    if (graph.schemaOf(node).outputs.find((entry) => entry.id === port)?.type !== 'geometry') continue;
 
-    for (const port of graph.schemaOf(nodeId).outputs) {
-      if (port.type !== 'geometry') continue;
-      const value = nodeResult.outputs[port.id];
-      if (value !== undefined && isGeometry(value)) shapes.push(value.handle as Shape);
-    }
+    const value = nodeResult.outputs[port];
+    if (value !== undefined && isGeometry(value)) shapes.push(value.handle as Shape);
   }
 
   if (shapes.length === 0) throw new Error('Nothing solid to export');
@@ -302,6 +308,7 @@ async function start(): Promise<void> {
   registry.registerAll(createGeometryNodes(oc));
   registry.registerAll(createFaceNodes(oc));
   registry.registerAll(createModifyNodes(oc));
+  registry.registerAll(createSplitNodes(oc));
   registry.registerAll(createEdgeNodes(oc));
   registry.registerAll(createConstrainedNodes(oc));
   evaluator = new Evaluator(registry, new LruCache(256, disposeCacheEntry));

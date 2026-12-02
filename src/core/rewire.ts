@@ -78,7 +78,17 @@ export interface SpliceResult {
  * Either the whole splice happens or none of it does. A half-spliced graph is
  * worse than a refused one.
  */
-export function spliceAfter(graph: Graph, existing: NodeId, inserted: NodeId): SpliceResult {
+export function spliceAfter(
+  graph: Graph,
+  existing: NodeId,
+  inserted: NodeId,
+  /**
+   * Which of `existing`'s outputs to splice onto. A node making more than one
+   * body — the two halves of a split — needs telling; otherwise the first
+   * output of the right type is the one meant.
+   */
+  port?: PortId,
+): SpliceResult {
   if (existing === inserted) throw new Error('A node cannot be spliced after itself');
   graph.requireNode(existing);
   graph.requireNode(inserted);
@@ -93,7 +103,12 @@ export function spliceAfter(graph: Graph, existing: NodeId, inserted: NodeId): S
 
   const source = graph
     .schemaOf(existing)
-    .outputs.find((port) => port.type === through.type && port.echoes === undefined);
+    .outputs.find(
+      (candidate) =>
+        candidate.type === through.type &&
+        candidate.echoes === undefined &&
+        (port === undefined || candidate.id === port),
+    );
   if (source === undefined) {
     throw new Error(`There is no ${through.type} here to splice onto`);
   }

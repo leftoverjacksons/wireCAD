@@ -523,9 +523,9 @@ read-only stage is where it can be judged before the work of editing is spent.
 
 | # | Piece | Needs | Status |
 |---|-------|-------|--------|
-| 1 | A node can show, pick and highlight more than one body (per port, not per node) | — | not started |
-| 2 | Bodies have an identity and a name; read-only Structure panel | 1 | not started |
-| 3 | Split Body by a plane: Front and Back, volumes checked | 1 | not started |
+| 1 | A node can show, pick and highlight more than one body (per port, not per node) | — | **done** |
+| 2 | Bodies have an identity and a name; read-only Structure panel | 1 | **done** |
+| 3 | Split Body by a plane: Front and Back, volumes checked | 1 | **done** |
 | 4 | Surface bodies: open sketch curves; sheets drawn two-sided; Extrude (surface), Copy face, Offset surface | 1 | not started |
 | 5 | Split Body by a surface; refusing a surface that does not cross | 3, 4 | not started |
 | 5a | Thicken and Stitch | 4 | not started |
@@ -545,8 +545,46 @@ read-only stage is where it can be judged before the work of editing is spent.
 | 15 | Alternatives: declared interfaces, checked swaps | 9, 12 | not started |
 | 16 | STEP import as a reference component, not editable | 6 | not started |
 
-Pieces 1 to 3 are a first useful change on their own: bodies with names, and
-splitting by a plane. The surface pieces, 4 to 5e, depend only on piece 1. They
+Pieces 1 to 3 went in together, as the first useful change: bodies with names,
+and splitting by a plane.
+
+Piece 1 was the large one, and it was not in the kernel. Every place that meant
+"a body" said it with a node id: meshes, picks, ghosts, chosen edges, the edge
+picking source, the extrude's default target, operands, export. The key became
+`BodyKey`, `node/port`, branded so the compiler found each place rather than a
+test. What stayed per node was decided by asking whether it is about the node
+or about something it made: the eye, rolling back and the pins the worker is
+asked for are about the node; ghosts became per body, because a preview that
+replaces one half of a split must not ghost the other. An operand now
+remembers its port, and the dropdown lists one entry per body.
+
+One thing the reasoning above missed: selecting a node in the graph shows what
+it made as a ghost when something has since replaced it. Clicking *one* body of
+a split, already on screen, ghosted the node, which put up the other half
+where it was before a later move. A single body that is already the model has
+nothing to bring back, so it brings back nothing.
+
+The extrude's default rule turned out not to care what it was choosing
+between. It is generic over the id now, and given body keys.
+
+Piece 2 lists bodies from the graph, not from the screen: a body hidden with
+the eye is still part of the design. Born, carried and consumed are as written
+under *Bodies need an identity*, and one ordering rule was found by a test: two
+bodies born at one node keep the order of its outputs, or the half worked on
+last would move to the bottom of the list.
+
+Piece 3 uses `BRepAlgoAPI_Splitter`, probed first: it is bound, a plane that
+misses or only grazes a face hands back one untouched solid, and a face that
+stops short of the body notches it without dividing it. So the cutting face is
+sized from the body's own extent, and the result is held to what a cut must be:
+something on each side, and pieces that add up to the body. Classifying pieces
+by their centre of mass is exact for a plane, because a half-space is convex;
+it will not be for a surface, and piece 5 needs its own rule.
+
+Suppressing a split hands the whole body on through *Front* and nothing through
+*Back*. That is the honest reading of "this split did not happen", and what was
+built on the back half says it has nothing to work on rather than being given
+a guess. The surface pieces, 4 to 5e, depend only on piece 1. They
 can be done alongside components, or before them if surfaces become pressing.
 
 ## Open questions

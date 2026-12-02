@@ -1,16 +1,19 @@
 import './styles.css';
+import { bodiesOf } from './core/bodies.js';
+import { bodyKey, bodyOf, nodeOfBody, type BodyKey } from './core/body.js';
 import { documentToText, parseDocument } from './core/document.js';
 import { Graph } from './core/graph.js';
 import { spliceAfter } from './core/rewire.js';
 import { History } from './core/history.js';
 import { NodeRegistry } from './core/registry.js';
-import type { GraphNode, NodeId, NodeSchema, PlaneValue, Vec3 } from './core/types.js';
+import type { GraphNode, NodeId, NodeSchema, PlaneValue, PortId, Vec3 } from './core/types.js';
 import { WORLD_XY, makePlane, pointOnPlane } from './geometry/plane.js';
 import { faceSchemas, matchingFaces } from './nodes/face.js';
 import { mathNodes } from './nodes/math.js';
 import { constrainedSchemas } from './nodes/constrained.js';
 import { edgeSchemas, matchEdgeRefs, unpackEdgeRefs } from './nodes/edges.js';
 import { modifySchemas } from './nodes/modify.js';
+import { splitSchemas } from './nodes/split.js';
 import { planeNodes } from './nodes/plane.js';
 import { geometrySchemas } from './nodes/solid.js';
 import { installDriverScrollFilter } from './input/driver-scroll.js';
@@ -20,6 +23,7 @@ import { FeatureDialog } from './ui/feature-dialog.js';
 import type { PickedFace } from './ui/feature-dialog.js';
 import type { FeatureSpec, PlaneChoice } from './ui/features.js';
 import {
+  bodyFor,
   createSketchNode,
   originPlaneNode,
   placeDownstream,
@@ -41,6 +45,7 @@ import { NodeEditor } from './ui/node-editor.js';
 import type { NodeMenuAction } from './ui/node-menu.js';
 import { nodeMenu } from './ui/node-menu.js';
 import { SketchSession } from './ui/sketch-session.js';
+import { StructurePanel } from './ui/structure.js';
 import { LiveLayout } from './ui/live-layout.js';
 import { unitOfGroup } from './ui/rollup.js';
 import { actionGlyph, brandMark } from './ui/icons.js';
@@ -62,6 +67,7 @@ registry.registerAll(planeNodes);
 registry.registerAll(geometrySchemas);
 registry.registerAll(faceSchemas);
 registry.registerAll(modifySchemas);
+registry.registerAll(splitSchemas);
 registry.registerAll(edgeSchemas);
 registry.registerAll(constrainedSchemas);
 
@@ -92,8 +98,22 @@ const statsEl = document.getElementById('stats')!;
 document.getElementById('brand-mark')?.replaceWith(brandMark());
 const statusEl = document.getElementById('kernel-status')!;
 const controls = document.getElementById('controls')!;
+/**
+ * What the design is made of. Clicking a body there means what clicking it in
+ * the view means: it selects that body, or feeds a dialog waiting for one.
+ */
+const structure = new StructurePanel(document.getElementById('structure')!, (body) => {
+  const { node, port } = bodyOf(body);
+  applySelection(node, true, null, port);
+});
 
 let selected: NodeId | null = null;
+/**
+ * Which of the selected node's bodies was clicked, when one was. Selecting a
+ * node in the graph selects everything it made; clicking half of a split in
+ * the view selects that half.
+ */
+let selectedPort: PortId | undefined;
 const history = new History(graph);
 
 /**
@@ -191,22 +211,40 @@ let lastPlanes: Record<NodeId, PlaneValue> = {};
  * being drawn. A profile is hidden the moment something extrudes it, and that
  * is exactly when a handle needs to know where it was.
  */
-const lastCentres = new Map<NodeId, Vec3>();
+const lastCentres = new Map<BodyKey, Vec3>();
 let lastReports: NodeReport[] = [];
 /**
  * The mesh each visible node currently has. The worker only sends a mesh when
  * it changes, so holding them here is what lets anything ask what is on screen
  * rather than what happened to arrive in the last message.
  */
-const lastMeshes = new Map<NodeId, MeshPayload>();
+const lastMeshes = new Map<BodyKey, MeshPayload>();
 let solveCount = 0;
-let lastVisible: NodeId[] = [];
+let lastVisible: BodyKey[] = [];
+/** Of those, the ones on screen only because something asked for them. */
+let lastPinnedShown = new Set<BodyKey>();
+
+/** Nodes with at least one body on screen. */
+function visibleNodes(): NodeId[] {
+  return [...new Set(lastVisible.map(nodeOfBody))];
+}
+
+/**
+ * Where a node's body sits, for an arrow to stand on. The body asked for, or
+ * the node's first: a preview or a profile has only one.
+ */
+function centreOf(nodeId: NodeId, port?: PortId): Vec3 | undefined {
+  if (port !== undefined) return lastCentres.get(bodyKey(nodeId, port));
+  for (const [key, centre] of lastCentres) if (nodeOfBody(key) === nodeId) return centre;
+  return undefined;
+}
 
 /** Resolve a plane choice to the plane the graph will actually produce for it. */
 function planeValueFor(choice: PlaneChoice): PlaneValue | null {
   if (choice.kind === 'node') return lastPlanes[choice.nodeId] ?? null;
 
-  const faces = viewport.facesOf(choice.nodeId);
+  const body = bodyFor(graph, choice.nodeId, choice.port);
+  const faces = body === null ? undefined : viewport.facesOf(body);
   if (faces === undefined) return null;
 
   // Matched the same way face.plane will, so the preview cannot drift from it.
@@ -293,7 +331,7 @@ const sketchSession = new SketchSession(viewportEl, graph, viewport, {
   showTools: (groups, finish) => toolbar.showContext('sketch', 'Sketch', groups, finish),
   hideTools: () => toolbar.hideContext(),
   visibleSolids: () =>
-    [...lastMeshes.values()].filter((mesh) => mesh.kind === 'solid').map((mesh) => mesh.nodeId),
+    [...lastMeshes.values()].filter((mesh) => mesh.kind === 'solid').map((mesh) => mesh.body),
   onExit: () => {
     document.body.classList.remove('sketching');
     // Whatever was held on screen for the sketch to measure from can go.
@@ -416,7 +454,7 @@ function handleAxes(spec: FeatureSpec, previewNodeId: NodeId): HandleAxis[] {
       // The preview *is* the moved body, so where it sat before the move is
       // its centre less however far it has been moved so far. Worked out once,
       // from the first mesh that arrives, and kept.
-      const centre = lastCentres.get(previewNodeId);
+      const centre = centreOf(previewNodeId);
       if (centre === undefined) return [];
       movePivot = {
         x: centre.x - (dialog.numberOf('dx') ?? 0),
@@ -456,7 +494,7 @@ function handleAxis(spec: FeatureSpec, previewNodeId: NodeId): HandleAxis | null
     if (profile === null) return null;
     const plane = planeOfProfile(profile);
     return {
-      origin: lastCentres.get(profile) ?? plane.origin,
+      origin: centreOf(profile) ?? plane.origin,
       direction: plane.normal,
       port: 'distance',
     };
@@ -467,8 +505,8 @@ function handleAxis(spec: FeatureSpec, previewNodeId: NodeId): HandleAxis | null
     const index = picked?.indices[picked.indices.length - 1];
     if (picked === undefined || picked === null || index === undefined) return null;
 
-    const edge = viewport.edgesOf(picked.nodeId)?.[index];
-    const centre = lastCentres.get(picked.nodeId);
+    const edge = viewport.edgesOf(picked.body)?.[index];
+    const centre = lastCentres.get(picked.body);
     if (edge === undefined || centre === undefined) return null;
 
     // Outward from the body, and square to the edge: the way the rounding
@@ -495,7 +533,7 @@ function handleAxis(spec: FeatureSpec, previewNodeId: NodeId): HandleAxis | null
   }
 
   if (spec.nodeType === 'solid.shell') {
-    const body = dialog.operandNode('solid');
+    const body = dialog.operandBody('solid');
     const picked = dialog.operandFace('solid');
     if (body === null || picked === null) return null;
 
@@ -553,7 +591,7 @@ const toolbar = new Toolbar(viewportEl, tabs, (spec) => {
   ghostPin = null;
   edgesPin = null;
   viewport.clearChosenEdges();
-  dialog.open(spec, selected);
+  dialog.open(spec, selected === null ? null : { node: selected, port: selectedPort });
 });
 // The view centres what it frames in the part of the canvas the toolbar
 // leaves uncovered.
@@ -616,10 +654,22 @@ function hasGeometryOutput(nodeId: NodeId): boolean {
 }
 
 function requestExport(format: ExportFormat): void {
-  const nodeIds =
-    selected !== null && hasGeometryOutput(selected) ? [selected] : viewport.solidNodes();
+  // The selected body, or every body of the selected node when the node was
+  // picked in the graph, or failing a selection everything solid on screen.
+  const solid = viewport.solidBodies();
+  const bodies =
+    selected !== null && hasGeometryOutput(selected)
+      ? selectedPort !== undefined
+        ? [bodyKey(selected, selectedPort)]
+        : solid.filter((body) => nodeOfBody(body) === selected).length > 0
+          ? solid.filter((body) => nodeOfBody(body) === selected)
+          : graph
+              .schemaOf(selected)
+              .outputs.filter((port) => port.type === 'geometry')
+              .map((port) => bodyKey(selected!, port.id))
+      : solid;
 
-  if (nodeIds.length === 0) {
+  if (bodies.length === 0) {
     statusEl.textContent = 'nothing solid to export';
     return;
   }
@@ -630,7 +680,7 @@ function requestExport(format: ExportFormat): void {
     requestId: ++requestId,
     format,
     document: graph.toJSON(),
-    nodeIds,
+    bodies,
   };
   worker.postMessage(message);
 }
@@ -943,12 +993,16 @@ function applySelection(
   nodeId: NodeId | null,
   syncEditor: boolean,
   face: PickedFace | null = null,
+  /** The body clicked, when the selection came from the view. */
+  port?: PortId,
 ): void {
-  if (nodeId !== null && dialog.isArmed && dialog.offerPick(nodeId, face)) return;
+  if (nodeId !== null && dialog.isArmed && dialog.offerPick(nodeId, face, port)) return;
   selected = nodeId;
+  selectedPort = nodeId === null ? undefined : port;
   if (syncEditor) editor.setSelection(nodeId);
-  viewport.setHighlight(nodeId);
-  showWhatItMade(nodeId);
+  viewport.setHighlight(nodeId === null ? null : { node: nodeId, port });
+  structure.setSelection(nodeId === null ? null : { node: nodeId, port });
+  showWhatItMade(nodeId, port);
 }
 
 /**
@@ -961,7 +1015,7 @@ function applySelection(
  * own but points at some, like a set of picked edges, lights up what it points
  * at instead.
  */
-function showWhatItMade(nodeId: NodeId | null): void {
+function showWhatItMade(nodeId: NodeId | null, port?: PortId): void {
   // While a dialog is up it owns the view, and selection means picking operands.
   if (dialog.isOpen) return;
 
@@ -981,7 +1035,13 @@ function showWhatItMade(nodeId: NodeId | null): void {
     const makes = graph
       .schemaOf(node.id)
       .outputs.some((port) => port.type === 'geometry' || port.type === 'sketch');
-    if (makes) ghostPin = node.id;
+    // One body picked, already on screen as the model, has nothing to bring
+    // back: ghosting its node would put up the node's other bodies too — the
+    // other half of a split, where it was before something moved it.
+    const picked = port === undefined ? null : bodyKey(node.id, port);
+    const onScreen =
+      picked !== null && lastVisible.includes(picked) && !lastPinnedShown.has(picked);
+    if (makes && !onScreen) ghostPin = node.id;
     else if (node.type === 'edge.selection') edgesPin = bodyBehindSelection(node.id);
   }
 
@@ -991,10 +1051,10 @@ function showWhatItMade(nodeId: NodeId | null): void {
 }
 
 /** The body a set of picked edges was taken from, by way of what consumes it. */
-function bodyBehindSelection(nodeId: NodeId): NodeId | null {
+function bodyBehindSelection(nodeId: NodeId): BodyKey | null {
   for (const edge of graph.outgoingEdges(nodeId)) {
     const source = graph.incomingEdge(edge.to.node, 'solid');
-    if (source !== undefined) return source.from.node;
+    if (source !== undefined) return bodyKey(source.from.node, source.from.port);
   }
   return null;
 }
@@ -1046,7 +1106,7 @@ function refreshEdgeHighlight(): void {
  */
 function describePickedFace(hit: FaceHit): PickedFace | null {
   if (hit.faceIndex === null) return null;
-  const faces = viewport.facesOf(hit.nodeId);
+  const faces = viewport.facesOf(hit.body);
   if (faces === undefined) return null;
 
   const picked = faces[hit.faceIndex];
@@ -1057,26 +1117,31 @@ function describePickedFace(hit: FaceHit): PickedFace | null {
 }
 
 dialog.onEdgesChanged((choice) => {
-  pickedEdges = choice === null ? null : { nodeId: choice.nodeId, indices: [...choice.picks.keys()] };
+  const body = choice === null ? null : bodyFor(graph, choice.nodeId, choice.port);
+  pickedEdges = body === null ? null : { body, indices: [...choice!.picks.keys()] };
   viewport.clearChosenEdges();
-  if (choice !== null) viewport.setChosenEdges(choice.nodeId, [...choice.picks.keys()]);
+  if (pickedEdges !== null) viewport.setChosenEdges(pickedEdges.body, pickedEdges.indices);
 
   // Picking edges off a body while a preview replaces that body would take it
   // out of the view after the first one. It stays, as edges alone, and is the
   // only thing edge picking will hit until the dialog is done with it.
   pickPin = choice?.nodeId ?? null;
-  viewport.setEdgeSource(pickPin);
+  viewport.setEdgeSource(body);
   requestSolve();
 });
 
 viewport.onEdgePick((hit) => {
   if (hit === null) return;
-  const edge = viewport.edgesOf(hit.nodeId)?.[hit.edgeIndex];
+  const edge = viewport.edgesOf(hit.body)?.[hit.edgeIndex];
   if (edge === undefined) return;
-  dialog.offerEdge(hit.nodeId, {
-    index: hit.edgeIndex,
-    ref: { fraction: edge.fraction, direction: edge.direction, length: edge.length },
-  });
+  dialog.offerEdge(
+    hit.nodeId,
+    {
+      index: hit.edgeIndex,
+      ref: { fraction: edge.fraction, direction: edge.direction, length: edge.length },
+    },
+    hit.portId,
+  );
 });
 
 // Hover feedback while picking edges, so it is obvious what a click will take.
@@ -1091,7 +1156,7 @@ viewport.onPick((hit) => {
     applySelection(null, true);
     return;
   }
-  applySelection(hit.nodeId, true, describePickedFace(hit));
+  applySelection(hit.nodeId, true, describePickedFace(hit), hit.portId);
 });
 
 /**
@@ -1110,7 +1175,7 @@ viewport.onContextPick((hit, clientX, clientY) => {
 
   const nodeId = hit.nodeId;
   if (graph.getNode(nodeId) === undefined) return;
-  applySelection(nodeId, true);
+  applySelection(nodeId, true, null, hit.portId);
 
   const face = describePickedFace(hit);
   const items: MenuItem[] = [];
@@ -1137,7 +1202,7 @@ viewport.onContextPick((hit, clientX, clientY) => {
 
   const onNode = nodeMenu(graph, nodeId, {
     editable: SketchSession.editable(graph, nodeId) || specForNode(graph, nodeId) !== null,
-    shown: lastVisible.includes(nodeId),
+    shown: visibleNodes().includes(nodeId),
     rolledBackTo: rolledBackTo,
   });
   // Grouping gathers nodes picked in the graph; a body clicked in the view
@@ -1155,7 +1220,7 @@ viewport.onContextPick((hit, clientX, clientY) => {
     onChoose: (action) => {
       if (action === 'sketch-on-face') {
         if (face === null) return;
-        startSketch({ kind: 'face', nodeId, normal: face.normal, rank: face.rank });
+        startSketch({ kind: 'face', nodeId, port: hit.portId, normal: face.normal, rank: face.rank });
         return;
       }
       if (action === 'delete-face') {
@@ -1175,7 +1240,7 @@ viewport.onContextPick((hit, clientX, clientY) => {
  * the hole still in it. At the end of a chain that is an ordinary append.
  */
 function deleteFace(hit: FaceHit): void {
-  const faces = viewport.facesOf(hit.nodeId);
+  const faces = viewport.facesOf(hit.body);
   const face = hit.faceIndex === null ? undefined : faces?.[hit.faceIndex];
   if (face === undefined) {
     statusEl.textContent = 'That face has not been solved yet — try again in a moment.';
@@ -1193,7 +1258,7 @@ function deleteFace(hit: FaceHit): void {
   });
 
   try {
-    spliceAfter(graph, hit.nodeId, node.id);
+    spliceAfter(graph, hit.nodeId, node.id, hit.portId);
   } catch (thrown) {
     graph.removeNode(node.id);
     history.forget();
@@ -1305,6 +1370,7 @@ function syncSlider(nodeId: NodeId): void {
 }
 
 rebuildControls();
+structure.setBodies(bodiesOf(graph));
 
 // ------------------------------------------------------------------ autosave
 
@@ -1322,6 +1388,8 @@ function scheduleAutosave(): void {
 // panels are views of one document, not separate copies of the number.
 graph.subscribe((change) => {
   refreshHistoryButtons();
+  // Cheap, and any change can make or end a body: worked out again every time.
+  structure.setBodies(bodiesOf(graph));
   scheduleAutosave();
 
   if (rolledBackTo !== null && graph.getNode(rolledBackTo) === undefined) setRolledBack(null);
@@ -1352,9 +1420,9 @@ let pickPin: NodeId | null = null;
 /** A selected node's own result, shown through whatever came after it. */
 let ghostPin: NodeId | null = null;
 /** The body a selected edge selection refers to, so its edges can be shown. */
-let edgesPin: NodeId | null = null;
+let edgesPin: BodyKey | null = null;
 /** The edges the open dialog has been given, for the handle to sit on. */
-let pickedEdges: { nodeId: NodeId; indices: number[] } | null = null;
+let pickedEdges: { body: BodyKey; indices: number[] } | null = null;
 /**
  * What a feature being reopened is built on, kept on screen while it is.
  *
@@ -1367,7 +1435,7 @@ let pickedEdges: { nodeId: NodeId; indices: number[] } | null = null;
 let editPins: NodeId[] = [];
 
 /** The body the open sketch measures from, if a sketch is open and has one. */
-function sketchBody(): NodeId | null {
+function sketchBody(): BodyKey | null {
   return sketchSession.isActive ? sketchSession.referenceBody() : null;
 }
 
@@ -1375,10 +1443,14 @@ function sketchBody(): NodeId | null {
 function pinnedNodes(): NodeId[] {
   // A sketch measures from the body its face is on, and that body has to be
   // there to click even when something built later has replaced it.
-  const pins = [pickPin, ghostPin, edgesPin, sketchBody(), ...editPins].filter(
+  const pins = [pickPin, ghostPin, nodeOrNull(edgesPin), nodeOrNull(sketchBody()), ...editPins].filter(
     (id): id is NodeId => id !== null,
   );
   return [...new Set(pins)];
+}
+
+function nodeOrNull(body: BodyKey | null): NodeId | null {
+  return body === null ? null : nodeOfBody(body);
 }
 
 /** Every node the open dialog's feature reads, by the operands it was given. */
@@ -1403,7 +1475,7 @@ function dialogOperandNodes(): NodeId[] {
  * stands now — the same matching a solve does, so the set shown is the set the
  * feature will actually round.
  */
-function editedEdgeSelection(): { nodeId: NodeId; indices: number[] } | null {
+function editedEdgeSelection(): { body: BodyKey; indices: number[] } | null {
   const spec = dialog.feature;
   const nodeId = dialog.previewNodeId;
   if (!dialog.isEditing || spec === null || nodeId === null) return null;
@@ -1411,7 +1483,7 @@ function editedEdgeSelection(): { nodeId: NodeId; indices: number[] } | null {
   const operand = spec.operands.find((candidate) => candidate.type === 'edges');
   if (operand === undefined) return null;
 
-  const body = dialog.operandNode(operand.id);
+  const body = dialog.operandBody(operand.id);
   const selection = graph.incomingEdge(nodeId, 'edges');
   if (body === null || selection === undefined) return null;
 
@@ -1420,7 +1492,7 @@ function editedEdgeSelection(): { nodeId: NodeId; indices: number[] } | null {
   if (!Array.isArray(stored) || edges === undefined) return null;
 
   const refs = unpackEdgeRefs(stored.filter((value): value is number => typeof value === 'number'));
-  return { nodeId: body, indices: matchEdgeRefs(edges, refs).filter((index) => index >= 0) };
+  return { body, indices: matchEdgeRefs(edges, refs).filter((index) => index >= 0) };
 }
 
 function requestSolve(): void {
@@ -1473,15 +1545,16 @@ worker.onmessage = (event: MessageEvent<WorkerToMain>) => {
   lastReports = message.reports;
   if (message.contact !== undefined && dialog.isOpen) dialog.applyContact(message.contact);
   for (const mesh of message.meshes) {
-    lastMeshes.set(mesh.nodeId, mesh);
+    lastMeshes.set(mesh.body, mesh);
     const centre = centreOfMesh(mesh.positions);
-    if (centre !== null) lastCentres.set(mesh.nodeId, centre);
+    if (centre !== null) lastCentres.set(mesh.body, centre);
   }
-  for (const nodeId of [...lastMeshes.keys()]) {
-    if (!message.visible.includes(nodeId)) lastMeshes.delete(nodeId);
+  for (const body of [...lastMeshes.keys()]) {
+    if (!message.visible.includes(body)) lastMeshes.delete(body);
   }
   solveCount += 1;
   lastVisible = message.visible;
+  lastPinnedShown = new Set(message.pinnedShown);
   for (const mesh of message.meshes) viewport.setMesh(mesh);
   viewport.retain(message.visible);
 
@@ -1489,21 +1562,28 @@ worker.onmessage = (event: MessageEvent<WorkerToMain>) => {
   // alone when something is being picked off it, faint when it is what the
   // selected node made. One that would be on screen anyway is left alone.
   const forced = new Set(message.pinnedShown);
-  const ghosts = new Map<NodeId, GhostMode>();
-  for (const nodeId of [pickPin, edgesPin, sketchBody(), ...editPins]) {
-    if (nodeId !== null && forced.has(nodeId)) ghosts.set(nodeId, 'edges');
+  const ghosts = new Map<BodyKey, GhostMode>();
+  // Pins are asked for by node; what comes back is each body the pin forced
+  // on screen, so the half of a split nothing replaced is left alone.
+  const picking = new Set(
+    [pickPin, nodeOrNull(edgesPin), nodeOrNull(sketchBody()), ...editPins].filter(
+      (id): id is NodeId => id !== null,
+    ),
+  );
+  for (const body of message.pinnedShown) {
+    if (picking.has(nodeOfBody(body))) ghosts.set(body, 'edges');
   }
-  for (const nodeId of message.pinnedShown) {
+  for (const body of message.pinnedShown) {
     // A node that says which faces it made shows those and nothing else: a
     // fillet is responsible for its rounding, not for the body it handed on.
-    if (!ghosts.has(nodeId)) {
-      ghosts.set(nodeId, viewport.hasFeatureFaces(nodeId) ? 'faces' : 'faint');
+    if (!ghosts.has(body)) {
+      ghosts.set(body, viewport.hasFeatureFaces(body) ? 'faces' : 'faint');
     }
   }
   // The model as it stands, over the earlier state being looked at: edges
   // alone, because a faint solid of nearly the same shape is a smear rather
   // than a second reading of it.
-  for (const nodeId of message.rolledBack) ghosts.set(nodeId, 'edges');
+  for (const body of message.rolledBack) ghosts.set(body, 'edges');
   // What is built on the point being looked at is drawn, not offered: a click
   // there means the body being worked on, which it sits on top of.
   viewport.setOutlined(message.rolledBack);
@@ -1511,11 +1591,13 @@ worker.onmessage = (event: MessageEvent<WorkerToMain>) => {
 
   // When such a node's result is still the model, there is nothing to ghost;
   // the faces it made are picked out on the model itself instead.
-  viewport.setLitFaces(
-    ghostPin !== null && !forced.has(ghostPin) && viewport.hasFeatureFaces(ghostPin)
-      ? ghostPin
-      : null,
-  );
+  const pin = ghostPin;
+  const litOnModel =
+    pin !== null &&
+    message.visible.some(
+      (body) => nodeOfBody(body) === pin && !forced.has(body) && viewport.hasFeatureFaces(body),
+    );
+  viewport.setLitFaces(litOnModel ? pin : null);
   refreshEdgeHighlight();
   refreshPlaneHighlight();
   // The body may have moved under an open sketch that measures from it.
@@ -1528,7 +1610,7 @@ worker.onmessage = (event: MessageEvent<WorkerToMain>) => {
   const editedEdges = editedEdgeSelection();
   if (editedEdges !== null) {
     pickedEdges = editedEdges;
-    viewport.setChosenEdges(editedEdges.nodeId, editedEdges.indices);
+    viewport.setChosenEdges(editedEdges.body, editedEdges.indices);
   }
 
   // A handle placed against the model needs the model: the first mesh for a
@@ -1536,7 +1618,7 @@ worker.onmessage = (event: MessageEvent<WorkerToMain>) => {
   if (dialog.isOpen) refreshDragHandle(dialog.previewNodeId);
   viewport.frameOnce();
   editor.setStatuses(message.reports);
-  editor.setShown(message.visible);
+  editor.setShown(visibleNodes());
 
   // Rolled back to a feature that is failing, there is nothing of it to draw —
   // and an empty view with no reason given is the worst way to be told.
@@ -1606,7 +1688,8 @@ if (import.meta.env.DEV) {
     meshes: () => [...lastMeshes.values()],
     solves: () => solveCount,
     solve: () => requestSolve(),
-    visible: () => lastVisible,
+    visible: () => visibleNodes(),
+    bodies: () => lastVisible,
     pending: () => inFlight,
     starter: buildStarterModel,
     rejected: readRejected,

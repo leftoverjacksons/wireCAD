@@ -115,7 +115,7 @@ is ready, typically around two seconds.
   mark the sketch draws for that rule, so the icon also teaches what the bar,
   ∥, ⊥, =, diamond, ring and triangle mean when they turn up on a drawing.
 - **Toolbar** — the **Solid** tab's groups are *Create* (Create Sketch, Edit
-  Sketch, Extrude), *Modify* (Fillet, Chamfer, Shell, Move), *Combine* (Cut,
+  Sketch, Extrude), *Modify* (Fillet, Chamfer, Shell, Move, Split Body), *Combine* (Cut,
   Union, Intersect) and *Construct* (XY/XZ/YZ datum planes, Offset Plane). Each
   button opens a dialog. A sketch comes first because it is what an extrude is
   made from, and drawing a rectangle or a circle is done in one. The older
@@ -318,6 +318,30 @@ is ready, typically around two seconds.
   out as the outer radius minus the wall. The one rule is that every fillet
   radius has to be larger than the wall thickness, since an inner radius of zero
   or less has nowhere to go. Shell says so rather than guessing when it cannot.
+- **Splitting a body** — *Split Body* cuts one body into two along a plane: an
+  origin plane, an offset plane, any plane node. The two halves come out of one
+  node as two bodies, named by side: **Front** is what lies on the side the
+  plane's normal points to, **Back** the rest. A name by side stays right
+  however the body changes, so a fillet on the front half keeps meaning the
+  front half. Each half is a body of its own everywhere else: click it to
+  select it alone, fillet it, move it, export it. A side that comes out in
+  several pieces — a plane through both legs of a U — stays one body. A plane
+  that misses the body, or only touches a face of it, is refused with a reason
+  rather than handing the body on uncut, and the pieces are checked to add up
+  to the body, because the kernel does not say when it has failed.
+  Suppressing a split hands the whole body on through *Front* and nothing
+  through *Back*, so whatever was built on the back half says it has nothing to
+  work on: the split did not happen.
+- **The Structure panel** — the sidebar lists the bodies the design is made of.
+  A body is named where it was born — the extrude that made it, or the side of
+  the split it came from — and keeps that name through every feature done to
+  it since: the block that was filleted, bored and moved is still *Block*. A
+  join keeps the base's name and the tool is used up; a cut keeps the target's.
+  The list comes from the graph, not from what is on screen, so a body hidden
+  with the eye is still listed, in italics. Clicking a row selects that body as
+  clicking it in the view does, and feeds a dialog waiting for one. It does not
+  edit anything yet; components, instances and joints join it as they are built
+  (`docs/product-structure.md`).
 - **Moving a body** — *Move* shifts a body along X, Y and Z, and where the move
   lands in the chain decides what that means. Moving the last body picks the
   whole thing up, bores and fillets and all, as if you had lifted it. Moving a
@@ -980,6 +1004,29 @@ affected anything. Loading is lenient about such a literal for the same reason,
 because a file that will not open is a worse answer than a number quietly
 discarded.
 
+## A body is an output, not a node
+
+For as long as every node made at most one body, a node id named a body well
+enough, and the viewport, picking, selection, the extrude's default target and
+export were all keyed by one. A split makes two bodies from one node, and each
+is a separate thing to click, fillet or hide behind its own consumers. So what
+names a body is the node *and* its output port: `BodyKey` in
+`src/core/body.ts`, a `node/port` string branded so that passing a bare node
+id where a body is meant fails to compile rather than quietly meaning the
+node's first output.
+
+What stays per node is what is about the node: a ghost of what it made when it
+is selected in the graph, rolling back to it, its eye, its menu. Selecting a
+split's node in the graph selects both halves; clicking one half in the view or
+in the Structure panel selects that half. An operand remembers which output it
+was given, and a node with one body is unaffected, because its first output of
+the type wanted is the only one.
+
+Which body a body *is*, through the features that change it, is worked out in
+`src/core/bodies.ts`: born where a solid is made from something that is not
+one, carried through every node by its first solid input, and named where it
+was born.
+
 ## Where this is going
 
 `docs/editing-the-chain.md` holds the plan for right-click menus, moving a body,
@@ -1041,6 +1088,12 @@ other parts go fragile and what is built instead, and the order of the pieces.
   dialog. Chamfers are symmetric; there is no two-distance or distance-and-angle
   form yet.
 - No draft, sweep, loft, or patterns yet.
+- Split Body cuts with a plane. Cutting with a surface waits for surfaces, which
+  wireCAD does not make yet (`docs/product-structure.md`, *Surface modelling*).
+- A split names its halves by side, and so does the Structure panel. Renaming
+  the node renames both; a half has no name of its own to give it.
+- The Structure panel only lists and selects. Gathering bodies into components,
+  and reordering or renaming from the list, are still to come.
 - A drag never moves a number faster than it would if its arrow were square to
   the camera. Foreshortening has already taken the one-to-one mapping away by
   then; without the floor, an arrow pointing near the camera turns a few pixels

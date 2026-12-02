@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { bodyKey } from './body.js';
 import { planDisplay } from './display.js';
 import { Graph } from './graph.js';
 import { NodeRegistry } from './registry.js';
@@ -50,6 +51,18 @@ const nodes: NodeDefinition[] = [
     outputs: [{ id: 'where', label: 'Where', type: 'plane' }],
     evaluate: () => ({ where: null }),
   },
+  {
+    // Shaped like a split: one solid in, two out.
+    type: 'test.split',
+    label: 'Split',
+    category: 'Test',
+    inputs: [{ id: 'solid', label: 'Solid', type: 'geometry' }],
+    outputs: [
+      { id: 'front', label: 'Front', type: 'geometry' },
+      { id: 'back', label: 'Back', type: 'geometry' },
+    ],
+    evaluate: () => ({ front: null, back: null }),
+  },
 ];
 
 function setup(): Graph {
@@ -72,8 +85,11 @@ function chain(graph: Graph) {
 
 const modes = (graph: Graph, options = {}): Record<string, string> => {
   const out: Record<string, string> = {};
-  for (const [nodeId, shown] of planDisplay(graph, options)) {
-    out[graph.requireNode(nodeId).label ?? nodeId] = shown.mode;
+  for (const shown of planDisplay(graph, options).values()) {
+    const label = graph.requireNode(shown.nodeId).label ?? shown.nodeId;
+    // A node with one body is named by itself; one with several, by each port.
+    const several = graph.schemaOf(shown.nodeId).outputs.length > 1;
+    out[several ? `${label}.${shown.portId}` : label] = shown.mode;
   }
   return out;
 };
@@ -201,7 +217,7 @@ describe('a node somebody asked to see', () => {
     const { block } = chain(graph);
 
     const plan = planDisplay(graph, { pinned: new Set<NodeId>([block]) });
-    expect(plan.get(block)?.mode).toBe('asked');
+    expect(plan.get(bodyKey(block, 'solid'))?.mode).toBe('asked');
   });
 
   it('does not override being the model already', () => {
@@ -209,6 +225,76 @@ describe('a node somebody asked to see', () => {
     const { round } = chain(graph);
 
     const plan = planDisplay(graph, { pinned: new Set<NodeId>([round]) });
-    expect(plan.get(round)?.mode).toBe('model');
+    expect(plan.get(bodyKey(round, 'result'))?.mode).toBe('model');
+  });
+});
+
+describe('a node that makes more than one body', () => {
+  /** Block → Split, with each half free to be read or not. */
+  function split(graph: Graph) {
+    const { block } = chain(graph);
+    // The chain's bore and round are not wanted here; start the split off the block.
+    const halves = graph.addNode('test.split', { label: 'Split' });
+    graph.connect({ node: block, port: 'solid' }, { node: halves.id, port: 'solid' });
+    return { block, split: halves.id };
+  }
+
+  it('draws each body it makes', () => {
+    const graph = setup();
+    split(graph);
+
+    expect(modes(graph)).toMatchObject({ 'Split.front': 'model', 'Split.back': 'model' });
+  });
+
+  it('lets one half be replaced while the other stays', () => {
+    const graph = setup();
+    const { split: node } = split(graph);
+    const round = graph.addNode('test.fillet', { label: 'Rounded front' });
+    graph.connect({ node, port: 'front' }, { node: round.id, port: 'solid' });
+
+    const shown = modes(graph);
+    expect(shown['Split.front']).toBeUndefined();
+    expect(shown['Split.back']).toBe('model');
+    expect(shown['Rounded front']).toBe('model');
+  });
+
+  it('is still the model when rolled back past what read one half, if the other is unread', () => {
+    const graph = setup();
+    const { split: node } = split(graph);
+    // A bore cut into the front half, from a profile of its own.
+    const sketch = graph.addNode('test.sketch', { label: 'Bore sketch' });
+    const bore = graph.addNode('test.bore', { label: 'Bore' });
+    graph.connect({ node, port: 'front' }, { node: bore.id, port: 'target' });
+    graph.connect({ node: sketch.id, port: 'profile' }, { node: bore.id, port: 'profile' });
+
+    // Rolled back to the bore's sketch, the bore is absent. The split is not
+    // downstream of the sketch, and its back half was never read, so it is not
+    // something that was only drawn for the bore: both halves are the model.
+    expect(modes(graph, { rolledBackTo: sketch.id })).toMatchObject({
+      'Split.front': 'model',
+      'Split.back': 'model',
+    });
+  });
+
+  it('is left out with the features it was read by, when every half was read', () => {
+    const graph = setup();
+    const { split: node } = split(graph);
+    const sketch = graph.addNode('test.sketch', { label: 'Bore sketch' });
+    const front = graph.addNode('test.bore', { label: 'Front bore' });
+    const back = graph.addNode('test.bore', { label: 'Back bore' });
+    graph.connect({ node, port: 'front' }, { node: front.id, port: 'target' });
+    graph.connect({ node, port: 'back' }, { node: back.id, port: 'target' });
+    graph.connect({ node: sketch.id, port: 'profile' }, { node: front.id, port: 'profile' });
+    graph.connect({ node: sketch.id, port: 'profile' }, { node: back.id, port: 'profile' });
+
+    // Both bores are absent and nothing else reads the split, so it goes with
+    // them; the bores are outlined as what the model becomes, the split is not
+    // outlined as well, since it is not the model either way.
+    expect(modes(graph, { rolledBackTo: sketch.id })).toEqual({
+      Round: 'model',
+      'Bore sketch': 'model',
+      'Front bore': 'outline',
+      'Back bore': 'outline',
+    });
   });
 });
