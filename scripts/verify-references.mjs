@@ -449,6 +449,73 @@ check(
   state?.error ?? state?.status,
 );
 
+console.log('concentric with the body:');
+// A fresh page: the starter block with its bore, and a sketch on the top face
+// holding one circle off to the side. Clicking the circle, then the bore's
+// rim, then Concentric must put the circle's centre on the bore's.
+await page.reload({ waitUntil: 'domcontentloaded' });
+await page.locator('#kernel-status').filter({ hasText: 'kernel ready' }).waitFor({ timeout: 180_000 });
+await page.evaluate(async () => {
+  window.__settle = async () => {
+    const before = window.wirecad.solves();
+    window.wirecad.solve();
+    for (let i = 0; i < 300; i++) {
+      await new Promise((r) => setTimeout(r, 100));
+      if (window.wirecad.solves() <= before) continue;
+      const seen = window.wirecad.solves();
+      await new Promise((r) => setTimeout(r, 300));
+      if (window.wirecad.solves() === seen) return;
+    }
+  };
+  const { graph } = window.wirecad;
+  graph.restore({ version: 1, nodes: [], edges: [] });
+  window.wirecad.starter(graph);
+  await window.__settle();
+  const bore = graph.allNodes().find((node) => node.label === 'Bore');
+  graph.addNode('face.plane', { id: 'top', inputs: { nx: 0, ny: 0, nz: 1, rank: 0 } });
+  graph.connect({ node: bore.id, port: 'solid' }, { node: 'top', port: 'solid' });
+  graph.addNode('sketch.constrained', {
+    id: 'ring',
+    inputs: {
+      // A circle is its centre and a radius; there is no point on its rim.
+      points: [-15, -8],
+      entities: [['circle', 0, 4]],
+      constraints: [],
+      dims: [],
+    },
+  });
+  graph.connect({ node: 'top', port: 'plane' }, { node: 'ring', port: 'plane' });
+  await window.__settle();
+  window.wirecad.select('ring');
+});
+await page.getByRole('button', { name: 'Solid', exact: true }).click();
+await page.getByRole('button', { name: 'Edit Sketch', exact: true }).click();
+await page.locator('.sketch-panel').waitFor({ state: 'visible', timeout: 10_000 });
+await page.waitForTimeout(1200);
+await tool('Select');
+await clickAt(-11, -8, 'the rim of the drawn circle');
+await clickAt(8, 0, 'the rim of the bore');
+await tool('Concentric');
+await page.waitForTimeout(600);
+const ring = await page.evaluate(() => {
+  const node = window.wirecad.graph.getNode('ring');
+  return {
+    constraints: node.inputs.constraints,
+    centre: window.wirecad.sketch.solvedPoints()[0],
+    hint: document.querySelector('.sketch-panel .sketch-hint')?.textContent ?? '',
+  };
+});
+check(
+  'a circle and the rim of a bore can be made concentric',
+  ring.constraints.some((row) => row[0] === 'coincident'),
+  JSON.stringify(ring.constraints) + ' · ' + ring.hint,
+);
+check(
+  'which puts the circle on the bore',
+  ring.centre !== undefined && near(ring.centre.u, 0) && near(ring.centre.v, 0),
+  JSON.stringify(ring.centre),
+);
+
 check('nothing threw on the page', pageErrors.length === 0, pageErrors.join(' | '));
 
 await browser.close();
