@@ -987,6 +987,11 @@ editing a feature after the fact, and looking at the model as it stood at an
 earlier node — why those are one piece of work rather than four, and which parts
 of it are built.
 
+`docs/product-structure.md` holds the plan for splitting bodies, components,
+instances, joints, variants and a library of reusable designs: what separates a
+body from a component from an instance, why assemblies built by reaching into
+other parts go fragile and what is built instead, and the order of the pieces.
+
 ## Known gaps
 
 - A node that makes neither geometry nor a reference to some — a parameter — has
