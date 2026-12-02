@@ -27,6 +27,12 @@ export interface OperandSpec {
   type: OperandKind;
   /** Leaving it empty falls back to the node's declared port default. */
   optional?: boolean;
+  /**
+   * For an operand wanting a surface: a face of a solid clicked here is copied
+   * off as one first, by a Copy Face node put in front of the feature — the
+   * way a face clicked for a plane becomes a Face Plane node.
+   */
+  copiesFace?: boolean;
 }
 
 export interface NumberSpec {
@@ -224,7 +230,7 @@ export const tabs: readonly FeatureTab[] = [
             id: 'offset-surface',
             label: 'Offset Surface',
             nodeType: 'surface.offset',
-            operands: [{ id: 'surface', label: 'Surface', type: 'geometry' }],
+            operands: [{ id: 'surface', label: 'Surface or face', type: 'geometry', copiesFace: true }],
             numbers: [{ id: 'distance', label: 'Distance', value: 5 }],
           },
         ],

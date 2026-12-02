@@ -1,0 +1,104 @@
+# For the owner to test
+
+What has been merged and not yet tried by the owner on the hosted site, and
+the owner's reports with where each stands. When the owner asks "what should I
+test?", this is the answer. Keep it current: add to *To test* when merging
+something that can be seen, take items out when the owner has tried them, and
+move a report to *Done* once it is merged — with what to look at, under *To
+test*.
+
+## To test
+
+### Split Body by a plane (pull request 37)
+
+- [ ] Click each half of a split: only that half highlights, in the view and in
+      the Structure panel. Selecting the split's node in the graph highlights
+      both, and clicking one half then puts up no faint copy of the other.
+- [ ] Fillet one half, Move the other: only that half moves.
+- [ ] A plane that misses the block: the split turns red and says why.
+- [ ] Undo and redo through a split; save, reload, open the file. Not yet tried
+      by hand anywhere.
+
+### The Structure panel (pull request 37)
+
+- [ ] A block filleted and bored is still listed under its first name.
+- [ ] A body hidden with the eye stays listed, in italics.
+- [ ] With Move waiting for a body, clicking a row fills it in.
+
+### Surfaces (pull request 40)
+
+- [ ] A sketch of lines that stops short, ended with Enter or Escape, is not an
+      error, and Extrude offers **New surface (auto)** with a reason.
+- [ ] Orbit round a surface: orange in front, grey-blue behind. The same curve
+      drawn the other way round faces the other way.
+- [ ] A closed rectangle with **New surface** chosen in Extrude's Operation (the
+      last entry) is an open tube. The owner did not see one at first; it works
+      here, so it is worth trying again to see what was different.
+- [ ] A rectangle plus a separate line, extruded as **New body**, is a solid with
+      no sheet off the line.
+- [ ] Fillet or Shell on a surface refuses, saying it is a surface.
+- [ ] Copy face as surface on a **curved** face, the inside of a bore. Only
+      flat faces have been tried.
+- [ ] STL with a surface selected refuses; STEP includes it, and opens in another
+      CAD program.
+- [ ] With path tracing on, a surface's back. Not checkable here; expected to
+      show orange on both sides.
+
+### Split Body by a surface (pull request 41)
+
+- [ ] A block and a sheet reaching past it on every side: Split Body, Surface
+      chosen from the list or by clicking the sheet. The sheet stays on screen.
+- [ ] An L-shaped sheet cutting a corner off: the corner is the back, the
+      L-shaped rest the front.
+- [ ] A sheet that stops inside the block is refused with a reason.
+- [ ] With no plane or surface chosen, the block stays on screen and Create says
+      to choose one.
+
+### Fixes from the owner's reports (this change)
+
+- [ ] **Offset Surface** on a solid: select the block, press Offset Surface, then
+      click a face of it. The face is copied off and offset; the graph shows a
+      Copy Face node feeding the Offset Surface.
+- [ ] **Right-click menus** no longer open the browser's menu over them
+      (Windows).
+- [ ] An **Extrude's Operation** on its node in the graph shows what the dialog
+      chose — New surface, or the Cut or Join it picked by itself — rather than
+      New body.
+
+### Spot checks after pull request 37
+
+That change touched how every body on screen is identified. The suites cover
+these, but a quick pass by hand is cheap:
+
+- [ ] Picking edges for a fillet or chamfer.
+- [ ] Sketch on a face; Delete face.
+- [ ] An extrude's automatic Cut or Join target.
+- [ ] Roll back; reopening a feature with Edit.
+- [ ] The SpaceMouse, which no test here has a real one for.
+
+## Reports, and where they stand
+
+Reported by the owner, in the order they came. "Next" is a proposal, not a
+decision.
+
+| Report | Kind | Where it stands |
+|---|---|---|
+| Offset Surface always errors; expected it to copy a face off a solid and offset that | bug in the design | **Done** (this change): clicking a face of a solid copies it off first |
+| Right-click opens the browser's own menu over ours | bug | **Done** (this change) |
+| (found while looking) An Extrude node's Operation showed New body after the dialog chose otherwise | bug, older than surfaces | **Done** (this change) |
+| A closed rectangle extruded as a surface showed nothing | could not reproduce | Works here; to try again (above) |
+| A Surface tab in the toolbar; a closed rectangle could be a solid or a surface | feature | Open. A *Surface* tab holding Extrude as a surface, Offset Surface, and what comes next (Thicken, Stitch, Trim) |
+| Sketches have no arcs or curves | feature | Open; planned (piece 5c, arcs, then 5d, splines) |
+| Shell should accept several faces to leave open | feature | Open |
+| Concentric: cannot pick existing geometry on the model to constrain a circle to | bug or gap | Open; to investigate. Measuring from a body's edge exists, so this is what concentric is not offered |
+| A plane should be visible inside the model (an offset plane buried in a body) | feature | Open |
+| Suppression: show which nodes it turns off downstream, and which node does it | feature | Open |
+| Export from a right-click menu (Structure row, node), not the buttons at the top | feature | Open |
+| Split Body's dialog should let the pieces be named | feature | Open; needs bodies to have names of their own, which the Structure panel's renaming needs too |
+| A node at the start of a chain in a group: *Remove from group* in its menu | feature | Open |
+
+## Confirmed by the owner
+
+- Copy face as surface works.
+- Suppression works, and suppresses what is downstream.
+- Exporting one body alone works.

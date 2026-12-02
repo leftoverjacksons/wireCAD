@@ -12,6 +12,7 @@ import { faceSchemas, matchingFaces } from './nodes/face.js';
 import { mathNodes } from './nodes/math.js';
 import { constrainedSchemas } from './nodes/constrained.js';
 import { edgeSchemas, matchEdgeRefs, unpackEdgeRefs } from './nodes/edges.js';
+import type { FaceRef } from './nodes/faceref.js';
 import { modifySchemas } from './nodes/modify.js';
 import { splitSchemas } from './nodes/split.js';
 import { surfaceSchemas } from './nodes/surface.js';
@@ -598,7 +599,22 @@ const toolbar = new Toolbar(viewportEl, tabs, (spec) => {
   ghostPin = null;
   edgesPin = null;
   viewport.clearChosenEdges();
-  dialog.open(spec, selected === null ? null : { node: selected, port: selectedPort });
+  // A solid is no answer to an operand that wants a surface and copies faces
+  // off solids: the operand is left waiting for a face to be clicked instead.
+  const first = spec.operands[0];
+  const solidSelected =
+    selected !== null &&
+    lastVisible.some(
+      (body) =>
+        nodeOfBody(body) === selected &&
+        (selectedPort === undefined || body === bodyKey(selected, selectedPort)) &&
+        knownForms.get(body) === 'solid',
+    );
+  const preselect =
+    selected === null || (first?.copiesFace === true && solidSelected)
+      ? null
+      : { node: selected, port: selectedPort };
+  dialog.open(spec, preselect);
 });
 // The view centres what it frames in the part of the canvas the toolbar
 // leaves uncovered.
@@ -1003,8 +1019,10 @@ function applySelection(
   face: PickedFace | null = null,
   /** The body clicked, when the selection came from the view. */
   port?: PortId,
+  /** Where on a solid the click landed, for a dialog that copies faces off. */
+  solidFace?: FaceRef,
 ): void {
-  if (nodeId !== null && dialog.isArmed && dialog.offerPick(nodeId, face, port)) return;
+  if (nodeId !== null && dialog.isArmed && dialog.offerPick(nodeId, face, port, solidFace)) return;
   selected = nodeId;
   selectedPort = nodeId === null ? undefined : port;
   if (syncEditor) editor.setSelection(nodeId);
@@ -1164,7 +1182,7 @@ viewport.onPick((hit) => {
     applySelection(null, true);
     return;
   }
-  applySelection(hit.nodeId, true, describePickedFace(hit), hit.portId);
+  applySelection(hit.nodeId, true, describePickedFace(hit), hit.portId, faceRefOnSolid(hit));
 });
 
 /**
@@ -1288,6 +1306,18 @@ function deleteFace(hit: FaceHit): void {
   applySelection(node.id, true);
   editor.reveal(node.id);
   requestSolve();
+}
+
+/**
+ * The face a click landed on, named by where it sits, when it is a face of a
+ * solid: what a dialog copying faces off needs. A surface's own face is not
+ * offered, because the surface itself is the thing to use.
+ */
+function faceRefOnSolid(hit: FaceHit): FaceRef | undefined {
+  if (hit.faceIndex === null || knownForms.get(hit.body) !== 'solid') return undefined;
+  const face = viewport.facesOf(hit.body)?.[hit.faceIndex];
+  if (face === undefined) return undefined;
+  return { fx: face.fraction.x, fy: face.fraction.y, fz: face.fraction.z, area: face.area };
 }
 
 /**

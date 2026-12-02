@@ -4,10 +4,12 @@ import { removeAndHeal } from '../core/rewire.js';
 import type { NodeId, PortId, PortRef, Vec3 } from '../core/types.js';
 import type { FeatureSpec, OperandSpec, PlaneChoice } from './features.js';
 import type { EdgeRef } from '../nodes/edges.js';
+import type { FaceRef } from '../nodes/faceref.js';
 import { packEdgeRefs } from '../nodes/edges.js';
 import {
   buildFeature,
   candidatesFor,
+  placeDownstream,
   outputPortFor,
   resolveEdgeSource,
   resolvePlaneSource,
@@ -60,7 +62,18 @@ export interface Preselection {
   port?: PortId;
 }
 
-type OperandChoice = PlaneChoice;
+/**
+ * A face of a solid, to be copied off as a surface for an operand that wants
+ * one (`copiesFace`). Named by where it sits, as Copy Face names it.
+ */
+interface CopiedFace {
+  kind: 'copy';
+  nodeId: NodeId;
+  port?: PortId;
+  ref: FaceRef;
+}
+
+type OperandChoice = PlaneChoice | CopiedFace;
 
 export class FeatureDialog {
   private readonly element: HTMLElement;
@@ -377,7 +390,10 @@ export class FeatureDialog {
     for (const operand of spec.operands) {
       const choice = this.chosen.get(operand.id);
       if (choice === undefined) parts.push(`${operand.id}=`);
-      else if (choice.kind === 'face') {
+      else if (choice.kind === 'copy') {
+        const { fx, fy, fz, area } = choice.ref;
+        parts.push(`${operand.id}=copy:${choice.nodeId}/${choice.port ?? ''}:${fx},${fy},${fz},${area}`);
+      } else if (choice.kind === 'face') {
         const { x, y, z } = choice.normal;
         parts.push(
           `${operand.id}=face:${choice.nodeId}/${choice.port ?? ''}:${choice.rank}:${x},${y},${z}`,
@@ -472,7 +488,13 @@ export class FeatureDialog {
    * standing in for a plane becomes a face reference; anything else is taken as
    * the node itself.
    */
-  offerPick(nodeId: NodeId, face: PickedFace | null, port?: PortId): boolean {
+  offerPick(
+    nodeId: NodeId,
+    face: PickedFace | null,
+    port?: PortId,
+    /** Where a face of a solid was clicked, for an operand that copies faces off. */
+    solidFace?: FaceRef,
+  ): boolean {
     const spec = this.spec;
     const armed = this.armedOperand;
     if (spec === null || armed === null) return false;
@@ -503,6 +525,12 @@ export class FeatureDialog {
 
     if (operand.type === 'plane' && face !== null) {
       this.chosen.set(armed, { kind: 'face', nodeId, port, normal: face.normal, rank: face.rank });
+      this.advance();
+      return true;
+    }
+
+    if (operand.copiesFace === true && solidFace !== undefined) {
+      this.chosen.set(armed, { kind: 'copy', nodeId, port, ref: { ...solidFace } });
       this.advance();
       return true;
     }
@@ -711,6 +739,7 @@ export class FeatureDialog {
 
   private describe(choice: OperandChoice): string {
     const label = this.describePort(choice.nodeId, choice.port);
+    if (choice.kind === 'copy') return `Face of ${label}, copied`;
     return choice.kind === 'face' ? `Face of ${label} (rank ${choice.rank})` : label;
   }
 
@@ -792,7 +821,7 @@ export class FeatureDialog {
       return row;
     }
 
-    if (choice?.kind === 'face' || operand.type === 'face') {
+    if (choice?.kind === 'face' || choice?.kind === 'copy' || operand.type === 'face') {
       const chip = document.createElement('span');
       chip.className = 'feature-chip';
       // A face can only come from clicking one, so there is no list to offer.
@@ -982,6 +1011,17 @@ export class FeatureDialog {
       if (port === null) throw new Error(`${operand.label} is not a ${operand.type}`);
       return port;
     }
+    if (choice.kind === 'copy') {
+      // The face comes off as a sheet of its own, in a node of its own, so the
+      // graph says what was done and the copy can be pointed elsewhere later.
+      const source = outputPortFor(this.graph, choice.nodeId, 'geometry', choice.port);
+      if (source === null) throw new Error(`${operand.label} is not on a body`);
+      const copy = this.graph.addNode('surface.copyface', { inputs: { ...choice.ref } });
+      created.push(copy.id);
+      this.graph.connect(source, { node: copy.id, port: 'solid' });
+      placeDownstream(this.graph, copy.id);
+      return { node: copy.id, port: 'surface' };
+    }
     return resolvePlaneSource(this.graph, choice, created);
   }
 
@@ -1080,7 +1120,7 @@ export class FeatureDialog {
     // A sketch feature creates nothing yet: drawing decides what gets built.
     if (spec.kind === 'sketch') {
       const choice = this.chosen.get(spec.operands[0]?.id ?? '');
-      if (choice === undefined) {
+      if (choice === undefined || choice.kind === 'copy') {
         this.setMessage('Pick a plane or a flat face');
         return;
       }

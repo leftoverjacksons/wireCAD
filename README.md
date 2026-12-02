@@ -375,8 +375,10 @@ is ready, typically around two seconds.
   along its own normals: the way it faces is the way a positive distance goes.
   Where it is flat it keeps its size; around a bend it grows on the outside,
   rounding the corner, and shrinks on the inside. The surface it was made from
-  stays where it was. A solid is refused, with the suggestion to copy a face
-  off it first.
+  stays where it was. Clicking a face of a solid for it, rather than a surface,
+  copies that face off first: the dialog puts a Copy Face node in front of the
+  offset, so the graph says what was done. A solid selected beforehand is not
+  taken as the surface; the dialog waits for a face of it to be clicked.
 - **Moving a body** — *Move* shifts a body along X, Y and Z, and where the move
   lands in the chain decides what that means. Moving the last body picks the
   whole thing up, bores and fillets and all, as if you had lifted it. Moving a

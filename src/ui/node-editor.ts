@@ -74,7 +74,8 @@ interface NodeView {
   element: HTMLElement;
   schema: NodeSchema;
   statusEl: HTMLElement;
-  fields: Map<string, HTMLInputElement>;
+  /** Every literal input drawn on the node, so a value set elsewhere is mirrored here. */
+  fields: Map<string, HTMLInputElement | HTMLSelectElement>;
   eye: HTMLElement | null;
   /** The ports this view was drawn for, to notice when a node grows another. */
   ports: string;
@@ -242,7 +243,8 @@ export class NodeEditor {
         // Mirror the new value, but never fight the field the user is typing in.
         const field = view?.fields.get(change.portId);
         if (field !== undefined && document.activeElement !== field) {
-          field.value = String(this.graph.inputValue(change.nodeId, change.portId) ?? 0);
+          const value = this.graph.inputValue(change.nodeId, change.portId);
+          field.value = String(value ?? (field instanceof HTMLSelectElement ? '' : 0));
         }
         break;
       }
@@ -628,7 +630,7 @@ export class NodeEditor {
     if (eye !== null) header.append(eye);
     element.append(header);
 
-    const fields = new Map<string, HTMLInputElement>();
+    const fields = new Map<string, HTMLInputElement | HTMLSelectElement>();
     const layout = portLayout(schema);
     for (let row = 0; row < layout.rows; row++) {
       const rowEl = document.createElement('div');
@@ -669,6 +671,9 @@ export class NodeEditor {
             this.callbacks.onDocumentChanged();
           });
           rowEl.append(choice);
+          // A dialog sets these too — an extrude's operation, chosen for it —
+          // and the graph must not go on showing the value it had before.
+          fields.set(input.id, choice);
         } else if (!wired && input.type === 'number') {
           const field = document.createElement('input');
           field.type = 'number';
