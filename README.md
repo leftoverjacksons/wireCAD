@@ -501,7 +501,9 @@ recomputed, blue for served from cache, red for failed.
 | Command | Purpose |
 | --- | --- |
 | `npm run dev` | Vite dev server |
-| `npm test` | Graph and evaluator unit tests |
+| `npm test` | The unit suite, then the kernel suite: a few seconds in all |
+| `npm run test:unit` | Only the tests that need no kernel |
+| `npm run test:kernel` | Only `*.kernel.test.ts`: node definitions evaluated on the real OpenCASCADE build |
 | `npm run typecheck` | TypeScript, no emit |
 | `npm run build` | Production build |
 | `npm run verify:browser` | Drives a running dev server in Chromium and reports solve statistics |
@@ -1105,5 +1107,9 @@ other parts go fragile and what is built instead, and the order of the pieces.
   see *Hollowing a filleted body* below.
 - The bundled kernel is the full OpenCASCADE build (14 MB gzipped). A trimmed
   custom build would cut first-load cost substantially.
-- Geometry is verified in the browser rather than in the unit suite, because the
-  kernel's Emscripten glue cannot be loaded from an ES module under Node.
+- Only a little geometry is tested under Node. The kernel suite
+  (`*.kernel.test.ts`) evaluates node definitions on the real kernel, but so far
+  holds only Split Body; everything else is still checked by the browser suites,
+  which take minutes. The published glue is an ES module that Node cannot load,
+  so the suite runs a CommonJS copy that `src/testing/kernel-setup.ts` writes
+  under `node_modules/.cache/` at the start of each run.
