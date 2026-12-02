@@ -417,9 +417,9 @@ export class FeatureDialog {
       return;
     }
 
-    const ready = spec.operands.every(
-      (operand) => operand.optional === true || this.chosen.has(operand.id),
-    );
+    const ready =
+      spec.operands.every((operand) => operand.optional === true || this.chosen.has(operand.id)) &&
+      this.hasOneOf(spec);
     if (!ready) {
       this.dropPreview();
       return;
@@ -655,6 +655,11 @@ export class FeatureDialog {
       if (solid !== undefined) bases.push(solid.from.node);
     }
     return bases.some((base) => base === body || this.graph.downstreamOf(base).has(body));
+  }
+
+  /** Whether at least one of the operands the spec needs one of has been given. */
+  private hasOneOf(spec: FeatureSpec): boolean {
+    return spec.oneOf === undefined || spec.oneOf.some((id) => this.chosen.has(id));
   }
 
   private advance(): void {
@@ -1062,6 +1067,13 @@ export class FeatureDialog {
     for (const operand of spec.operands) {
       if (this.chosen.has(operand.id) || operand.optional === true) continue;
       this.setMessage(`${operand.label} is required`);
+      return;
+    }
+    if (!this.hasOneOf(spec)) {
+      const labels = (spec.oneOf ?? []).map(
+        (id) => spec.operands.find((operand) => operand.id === id)?.label ?? id,
+      );
+      this.setMessage(`Choose a ${labels.join(' or a ').toLowerCase()}`);
       return;
     }
 

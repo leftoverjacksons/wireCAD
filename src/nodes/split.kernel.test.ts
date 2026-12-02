@@ -34,3 +34,93 @@ describe('Split Body, on the real kernel', () => {
     expect(model.error('split')).toMatch(/does not cross/);
   });
 });
+
+/**
+ * The same block, split by a surface swept up from a curve drawn 5 below it
+ * and 30 tall, so the sheet reaches past the block above and below. `points`
+ * are U, V pairs in order along the curve.
+ */
+async function splitBySurface(points: number[]) {
+  const model = await kernelModel();
+  const { graph } = model;
+  graph.addNode('plane.xy', { id: 'xy' });
+  graph.addNode('sketch.rectangle', { id: 'rect', inputs: { width: 60, height: 40 } });
+  graph.addNode('solid.extrude', { id: 'block', inputs: { distance: 20 } });
+  graph.connect({ node: 'xy', port: 'plane' }, { node: 'rect', port: 'plane' });
+  graph.connect({ node: 'rect', port: 'profile' }, { node: 'block', port: 'profile' });
+
+  graph.addNode('plane.offset', { id: 'below', inputs: { distance: -5 } });
+  graph.connect({ node: 'xy', port: 'plane' }, { node: 'below', port: 'plane' });
+  const lines: Array<[string, number, number]> = [];
+  for (let i = 0; i + 1 < points.length / 2; i++) lines.push(['line', i, i + 1]);
+  graph.addNode('sketch.constrained', {
+    id: 'curve',
+    inputs: { points, entities: lines, constraints: [], dims: [] },
+  });
+  graph.connect({ node: 'below', port: 'plane' }, { node: 'curve', port: 'plane' });
+  graph.addNode('solid.extrude', { id: 'sheet', inputs: { distance: 30, operation: 'New surface' } });
+  graph.connect({ node: 'curve', port: 'profile' }, { node: 'sheet', port: 'profile' });
+
+  graph.addNode('solid.split', { id: 'split' });
+  graph.connect({ node: 'block', port: 'solid' }, { node: 'split', port: 'solid' });
+  graph.connect({ node: 'sheet', port: 'solid' }, { node: 'split', port: 'surface' });
+  return model;
+}
+
+describe('Split Body by a surface, on the real kernel', () => {
+  it('cuts along a flat sheet, the front being the side the sheet faces', async () => {
+    // A line along +X at Y = 20, swept up: a wall facing +Y.
+    const model = await splitBySurface([-10, 20, 70, 20]);
+    expect(model.volume('split', 'front')).toBeCloseTo(24000, 4);
+    expect(model.volume('split', 'back')).toBeCloseTo(24000, 4);
+    expect(model.extent('split', 'front').min.y).toBeCloseTo(20, 6);
+    expect(model.extent('split', 'back').max.y).toBeCloseTo(20, 6);
+  });
+
+  it('cuts a corner off along a bent sheet, placing the L-shaped rest in front', async () => {
+    // Up X = 40, then along Y = 30: the sheet bends round the corner X 40–60,
+    // Y 0–30, and faces away from it. What is left is an L, whose centre of
+    // mass is no guide to its side.
+    const model = await splitBySurface([40, -10, 40, 30, 70, 30]);
+    expect(model.volume('split', 'back')).toBeCloseTo(20 * 30 * 20, 4);
+    expect(model.volume('split', 'front')).toBeCloseTo(48000 - 12000, 4);
+    const corner = model.extent('split', 'back');
+    expect(corner.min.x).toBeCloseTo(40, 6);
+    expect(corner.max.y).toBeCloseTo(30, 6);
+  });
+
+  it('swaps front and back when the curve is drawn the other way round', async () => {
+    const model = await splitBySurface([70, 20, -10, 20]);
+    expect(model.extent('split', 'front').max.y).toBeCloseTo(20, 6);
+    expect(model.extent('split', 'back').min.y).toBeCloseTo(20, 6);
+  });
+
+  it('leaves the surface it cut with as it was', async () => {
+    const model = await splitBySurface([-10, 20, 70, 20]);
+    expect(model.area('sheet')).toBeCloseTo(80 * 30, 6);
+  });
+
+  it('refuses a surface that stops inside the body, which would only notch it', async () => {
+    const model = await splitBySurface([-10, 20, 30, 20]);
+    expect(model.error('split')).toMatch(/does not cut right through/);
+  });
+
+  it('refuses a plane and a surface at once', async () => {
+    const model = await splitBySurface([-10, 20, 70, 20]);
+    model.graph.addNode('plane.offset', { id: 'cut', inputs: { distance: 8 } });
+    model.graph.connect({ node: 'xy', port: 'plane' }, { node: 'cut', port: 'plane' });
+    model.graph.connect({ node: 'cut', port: 'plane' }, { node: 'split', port: 'plane' });
+    expect(model.error('split')).toMatch(/a plane or a surface, not both/);
+  });
+
+  it('refuses a solid offered as the surface', async () => {
+    const model = await splitBySurface([-10, 20, 70, 20]);
+    const sheet = model.graph.incomingEdge('split', 'surface')!;
+    model.graph.disconnect(sheet.id);
+    model.graph.addNode('sketch.rectangle', { id: 'r2', inputs: { width: 5, height: 5 } });
+    model.graph.addNode('solid.extrude', { id: 'cube', inputs: { distance: 5 } });
+    model.graph.connect({ node: 'r2', port: 'profile' }, { node: 'cube', port: 'profile' });
+    model.graph.connect({ node: 'cube', port: 'solid' }, { node: 'split', port: 'surface' });
+    expect(model.error('split')).toMatch(/cuts with a surface, and this is a solid/);
+  });
+});

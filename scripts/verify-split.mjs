@@ -278,6 +278,85 @@ check(
   String(await page.evaluate(() => window.__error('solid.move'))),
 );
 
+console.log('splitting by a surface:');
+// The block again, and a wall swept up from a line along X at Y = 20, drawn 5
+// below the block and 30 tall so it reaches past it above and below.
+await page.evaluate(async () => {
+  const { graph } = window.wirecad;
+  graph.restore({ version: 1, nodes: [], edges: [] });
+  graph.addNode('plane.xy', { id: 'xy', label: 'XY Plane' });
+  graph.addNode('sketch.rectangle', { id: 'rect', inputs: { width: 60, height: 40 } });
+  graph.addNode('solid.extrude', { id: 'block', label: 'Block', inputs: { distance: 20 } });
+  graph.connect({ node: 'xy', port: 'plane' }, { node: 'rect', port: 'plane' });
+  graph.connect({ node: 'rect', port: 'profile' }, { node: 'block', port: 'profile' });
+  graph.addNode('plane.offset', { id: 'below', inputs: { distance: -5 } });
+  graph.connect({ node: 'xy', port: 'plane' }, { node: 'below', port: 'plane' });
+  graph.addNode('sketch.constrained', {
+    id: 'line',
+    inputs: { points: [-10, 20, 70, 20], entities: [['line', 0, 1]], constraints: [], dims: [] },
+  });
+  graph.connect({ node: 'below', port: 'plane' }, { node: 'line', port: 'plane' });
+  graph.addNode('solid.extrude', { id: 'wall', label: 'Wall', inputs: { distance: 30, operation: 'New surface' } });
+  graph.connect({ node: 'line', port: 'profile' }, { node: 'wall', port: 'profile' });
+  window.wirecad.select('block');
+  await window.__settle();
+});
+
+await page.getByRole('button', { name: 'Split Body', exact: true }).click();
+await dialog.waitFor({ state: 'visible', timeout: 10_000 });
+await page.waitForTimeout(500);
+const waiting = await page.evaluate(() => window.__bodies());
+check(
+  'with nothing to cut with yet, the block stays as it was',
+  JSON.stringify(waiting) === JSON.stringify({ 'block/solid': { volume: 48000, z: 10 } }),
+  JSON.stringify(waiting),
+);
+
+await dialog.locator('.feature-row', { hasText: 'Surface' }).locator('select').selectOption({ label: 'Wall' });
+await page.waitForTimeout(500);
+await dialog.getByRole('button', { name: 'Create', exact: true }).click();
+await page.waitForTimeout(500);
+
+const bySurface = await page.evaluate(async () => {
+  const node = window.wirecad.graph.allNodes().find((n) => n.type === 'solid.split');
+  window.wirecad.select(null);
+  await window.__settle();
+  const kinds = Object.fromEntries(window.wirecad.meshes().map((m) => [m.body, m.kind]));
+  const ys = (body) => {
+    const mesh = window.wirecad.meshes().find((m) => m.body === body);
+    let lo = Infinity;
+    let hi = -Infinity;
+    for (let i = 1; i < (mesh?.positions.length ?? 0); i += 3) {
+      lo = Math.min(lo, mesh.positions[i]);
+      hi = Math.max(hi, mesh.positions[i]);
+    }
+    return [lo, hi];
+  };
+  return {
+    id: node?.id ?? null,
+    from: node === undefined ? null : window.wirecad.graph.incomingEdge(node.id, 'surface')?.from.node ?? null,
+    bodies: await window.__bodies(),
+    kinds,
+    front: ys(`${node?.id}/front`),
+    back: ys(`${node?.id}/back`),
+  };
+});
+check('the split is wired to the wall as its surface', bySurface.from === 'wall', String(bySurface.from));
+check(
+  'it cuts the block in two along the wall, the front on the side it faces',
+  bySurface.bodies[`${bySurface.id}/front`]?.volume === 24000 &&
+    bySurface.bodies[`${bySurface.id}/back`]?.volume === 24000 &&
+    Math.abs(bySurface.front[0] - 20) < 1e-3 &&
+    Math.abs(bySurface.back[1] - 20) < 1e-3,
+  `front Y ${bySurface.front.map((v) => v.toFixed(2)).join('–')} · back Y ${bySurface.back.map((v) => v.toFixed(2)).join('–')}`,
+);
+check(
+  'and the wall it was cut with stays on screen',
+  bySurface.kinds['wall/solid'] === 'sheet',
+  JSON.stringify(bySurface.kinds),
+);
+if (shots !== null) await page.screenshot({ path: `${shots}/split-surface.png` });
+
 console.log(pageErrors.length === 0 ? 'no page errors' : pageErrors.slice(0, 3));
 await browser.close();
 if (failures > 0 || pageErrors.length > 0) process.exitCode = 1;
