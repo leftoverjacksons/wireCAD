@@ -527,7 +527,7 @@ read-only stage is where it can be judged before the work of editing is spent.
 | 2 | Bodies have an identity and a name; read-only Structure panel | 1 | **done** |
 | 3 | Split Body by a plane: Front and Back, volumes checked | 1 | **done** |
 | 4 | Surface bodies: open sketch curves; sheets drawn two-sided; Extrude (surface), Copy face, Offset surface | 1 | **done** |
-| 5 | Split Body by a surface; refusing a surface that does not cross | 3, 4 | not started |
+| 5 | Split Body by a surface; refusing a surface that does not cross | 3, 4 | **done** |
 | 5a | Thicken and Stitch | 4 | not started |
 | 5b | Trim, Extend, Reverse normal, Delete face on sheets | 4, 5 | not started |
 | 5c | Arcs in sketches; Revolve (solid and surface), Ruled, Loft, Patch | 4 | not started |
@@ -613,6 +613,28 @@ with these found on the way:
   by the first kernel test, in seconds rather than a browser run.
 - **The extrude's contact probe ignores curves**: only closed faces can run
   into a body or stand on one, and a sheet is not offered as something to join.
+
+Piece 5 is the same Split Body node with a *Surface* input beside *Plane*,
+exactly one of them wired. What it needed:
+
+- **Sides from shared boundary, not from centres.** Piece 3 classified pieces
+  by their centre of mass, exact for a plane and wrong for a bend: the piece
+  outside an L-shaped cut is an L, and its centre says nothing. Every piece of
+  a cut has part of its boundary on the surface it was cut by, and there its
+  outward normal points against the surface's front if the piece is in front.
+  `src/geometry/sides.ts` does this on meshes, weighted by area, so it is
+  tested without the kernel; a kernel test cuts a corner out of a block with
+  a bent sheet and places the L in front.
+- **The surface is used as it is.** A plane is made into a face large enough
+  to pass through; a surface is not grown, so one that stops inside the body
+  notches it, the splitter hands back one piece, and the split refuses. *Extend*
+  (piece 5b) is what will make a short surface long enough.
+- **The tool stays.** The surface input `keeps`, so the sheet a body was cut
+  with is still on screen and in the structure afterwards.
+- **A dialog with two optional tools must not preview with neither.** Built
+  with only the body chosen, the preview failed and, since a split replaces its
+  body, took the body off screen while it waited. A spec can now say `oneOf`:
+  of these optional operands, at least one before anything is built.
 
 ## Open questions
 

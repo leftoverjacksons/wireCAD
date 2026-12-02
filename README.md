@@ -319,10 +319,17 @@ is ready, typically around two seconds.
   out as the outer radius minus the wall. The one rule is that every fillet
   radius has to be larger than the wall thickness, since an inner radius of zero
   or less has nowhere to go. Shell says so rather than guessing when it cannot.
-- **Splitting a body** — *Split Body* cuts one body into two along a plane: an
-  origin plane, an offset plane, any plane node. The two halves come out of one
-  node as two bodies, named by side: **Front** is what lies on the side the
-  plane's normal points to, **Back** the rest. A name by side stays right
+- **Splitting a body** — *Split Body* cuts one body into two along a plane (an
+  origin plane, an offset plane, any plane node) or along a surface — one or
+  the other, chosen in the dialog, which waits for one before it previews
+  anything. A surface is used as it is, so it has to reach past the body on
+  every side; one that stops inside only notches it, and is refused saying so.
+  The surface stays on screen afterwards, as the tool a cut was made with.
+  The two halves come out of one node as two bodies, named by side: **Front** is what lies on the side the
+  plane's normal, or the surface's front, points to, **Back** the rest. For a
+  bent surface that is decided by the part of each piece's boundary lying on
+  the surface, not by where the piece's middle is, so the L-shaped piece left
+  outside a bend is placed as surely as a block. A name by side stays right
   however the body changes, so a fillet on the front half keeps meaning the
   front half. Each half is a body of its own everywhere else: click it to
   select it alone, fillet it, move it, export it. A side that comes out in
@@ -1119,10 +1126,12 @@ other parts go fragile and what is built instead, and the order of the pieces.
   dialog. Chamfers are symmetric; there is no two-distance or distance-and-angle
   form yet.
 - No draft, sweep, loft, or patterns yet.
-- Split Body cuts with a plane. Cutting with a surface is the next piece of
-  work (`docs/product-structure.md`, *Surface modelling*), and so are Thicken
-  and Stitch, the ways from surfaces back to solids. Until then a surface can be
-  made, offset and exported, but not turned into a solid or used to cut one.
+- A surface cuts only as far as it reaches: there is no *Extend* yet to grow
+  one past the body it is meant to split.
+- Thicken and Stitch, the ways from surfaces back to solids, are the next piece
+  of work (`docs/product-structure.md`, *Surface modelling*). Until then a
+  surface can be made, offset, used to cut and exported, but not turned into a
+  solid.
 - A surface's back is tinted by a change to the rasteriser's shader, which the
   path tracer does not use. A traced surface is likely to show its front colour
   on both sides; this has not been checked.

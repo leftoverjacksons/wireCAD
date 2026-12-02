@@ -67,6 +67,13 @@ export interface FeatureSpec {
    */
   splice?: boolean;
   /**
+   * Optional operands of which at least one must be given: a split cuts with a
+   * plane or with a surface, and with neither has nothing to cut with. Until
+   * one is given there is no preview — building one would only fail, and take
+   * the body it was to be made from off the screen while it did.
+   */
+  oneOf?: readonly string[];
+  /**
    * Whether Operation and Target default from what the extrusion meets: cut
    * what it runs into, join what it stands on. Only what the person has not
    * set by hand is decided this way.
@@ -194,14 +201,18 @@ export const tabs: readonly FeatureTab[] = [
             splice: true,
           },
           {
-            // One body in, two out, named by which side of the plane they lie.
+            // One body in, two out, named by which side of the plane or the
+            // surface they lie. One of the two cuts; the node says so if both
+            // or neither is given.
             id: 'split',
             label: 'Split Body',
             nodeType: 'solid.split',
             operands: [
               { id: 'solid', label: 'Body', type: 'geometry' },
-              { id: 'plane', label: 'Plane', type: 'plane' },
+              { id: 'plane', label: 'Plane', type: 'plane', optional: true },
+              { id: 'surface', label: 'Surface', type: 'geometry', optional: true },
             ],
+            oneOf: ['plane', 'surface'],
             numbers: [],
           },
         ],

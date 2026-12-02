@@ -1,17 +1,22 @@
 import type { NodeDefinition, NodeSchema, PlaneValue, Vec3 } from '../core/types.js';
 import { compoundOf } from '../geometry/build.js';
 import type { OpenCascadeInstance, Shape } from '../geometry/kernel.js';
-import { geometry, kernelCall, shapeOf } from '../geometry/kernel.js';
-import { requireSolid } from '../geometry/forms.js';
+import { geometry, kernelCall, shapeOf, tessellate } from '../geometry/kernel.js';
+import { formOf, requireSolid } from '../geometry/forms.js';
+import { sideOf } from '../geometry/sides.js';
 import { asPlane } from './coerce.js';
 
 /**
- * Cutting one body into two along a plane.
+ * Cutting one body into two along a plane or a surface.
  *
  * The two outputs are named by side, not by size or position: **Front** is
- * what lies on the side the plane's normal points to, **Back** the rest. A
- * name by side stays right however the body changes shape, so a fillet on the
- * front half keeps meaning the front half, and nothing has to rank the pieces.
+ * what lies on the side the plane's normal, or the surface's front, points to;
+ * **Back** the rest. A name by side stays right however the body changes
+ * shape, so a fillet on the front half keeps meaning the front half, and
+ * nothing has to rank the pieces.
+ *
+ * The surface is read, not used up (`keeps`): it stays on screen and in the
+ * structure, as the tool a cut was made with does in any modeller.
  */
 export const splitSchema: NodeSchema = {
   type: 'solid.split',
@@ -20,6 +25,7 @@ export const splitSchema: NodeSchema = {
   inputs: [
     { id: 'solid', label: 'Solid', type: 'geometry' },
     { id: 'plane', label: 'Plane', type: 'plane' },
+    { id: 'surface', label: 'Surface', type: 'geometry', keeps: true },
   ],
   outputs: [
     { id: 'front', label: 'Front', type: 'geometry' },
@@ -59,11 +65,8 @@ export function sortPieces(pieces: readonly Piece[], plane: PlaneValue, whole: n
   if (pieces.length === 0) throw new Error('The split produced nothing');
 
   const { origin, normal } = plane;
-  const front: number[] = [];
-  const back: number[] = [];
   const scale = Math.cbrt(Math.max(whole, 1e-9));
-
-  for (const [index, piece] of pieces.entries()) {
+  const sides = pieces.map((piece) => {
     const offset =
       (piece.centre.x - origin.x) * normal.x +
       (piece.centre.y - origin.y) * normal.y +
@@ -72,11 +75,42 @@ export function sortPieces(pieces: readonly Piece[], plane: PlaneValue, whole: n
     if (Math.abs(offset) < 1e-9 * scale) {
       throw new Error('A piece of the split lies on the plane, so its side cannot be told');
     }
-    (offset > 0 ? front : back).push(index);
+    return offset > 0 ? 1 : -1;
+  });
+
+  return sortBySide(pieces, sides, whole, 'plane');
+}
+
+/**
+ * The pieces sorted by sides already decided, held to what a cut must be.
+ *
+ * A side of 0 is a piece nobody could place, which is refused rather than put
+ * on either side; a cut with nothing on one side did not divide the body — a
+ * tool that misses, grazes, or stops short inside it and only notches it.
+ */
+export function sortBySide(
+  pieces: readonly Piece[],
+  sides: readonly (-1 | 0 | 1)[],
+  whole: number,
+  tool: 'plane' | 'surface',
+): Sides {
+  if (pieces.length === 0) throw new Error('The split produced nothing');
+  const front: number[] = [];
+  const back: number[] = [];
+  for (const [index, side] of sides.entries()) {
+    if (side === 0) {
+      throw new Error(`A piece of the split cannot be placed on either side of the ${tool}`);
+    }
+    (side > 0 ? front : back).push(index);
   }
 
   if (front.length === 0 || back.length === 0) {
-    throw new Error('The plane does not cross this body, so there is nothing to split');
+    throw new Error(
+      tool === 'plane'
+        ? 'The plane does not cross this body, so there is nothing to split'
+        : 'The surface does not cut right through this body, so there is nothing to split — ' +
+            'it has to reach past the body on every side',
+    );
   }
 
   const total = pieces.reduce((sum, piece) => sum + Math.abs(piece.volume), 0);
@@ -164,18 +198,59 @@ export function createSplitNodes(oc: OpenCascadeInstance): NodeDefinition[] {
     return found;
   }
 
+  /**
+   * Each piece's side of the surface, from the part of its boundary lying on
+   * the surface (see `sides.ts`). Both are meshed finely, so a face on the
+   * surface lies within twice the deflection of it, and no further.
+   */
+  function sidesBySurface(pieces: readonly Shape[], surface: Shape): (-1 | 0 | 1)[] {
+    const deflection = 0.05;
+    const tool = tessellate(oc, surface, deflection);
+    release(tool);
+    return pieces.map((piece) => {
+      const mesh = tessellate(oc, piece, deflection);
+      release(mesh);
+      return sideOf(mesh.mesh, tool.mesh, deflection * 2 + 1e-6);
+    });
+  }
+
+  function release(tessellation: { faceHandles: Shape[]; edgeHandles: Shape[] }): void {
+    for (const handle of [...tessellation.faceHandles, ...tessellation.edgeHandles]) handle.delete?.();
+  }
+
   const split: NodeDefinition = {
     ...splitSchema,
     evaluate(inputs) {
       const body = shapeOf(inputs.solid ?? null, 'solid');
       // A surface is trimmed, not split; that comes with surfaces' own editing.
       requireSolid(oc, body, 'Split Body');
-      if (inputs.plane === undefined || inputs.plane === null) {
-        throw new Error('Split Body needs a plane — wire one into Plane');
-      }
-      const plane = asPlane(inputs.plane, 'plane');
 
-      const tool = cuttingFace(plane, body);
+      const hasPlane = inputs.plane !== undefined && inputs.plane !== null;
+      const hasSurface = inputs.surface !== undefined && inputs.surface !== null;
+      if (hasPlane && hasSurface) {
+        throw new Error('Split Body cuts with a plane or a surface, not both — unwire one');
+      }
+      if (!hasPlane && !hasSurface) {
+        throw new Error('Split Body needs something to cut with — wire a plane or a surface');
+      }
+
+      const plane = hasPlane ? asPlane(inputs.plane!, 'plane') : null;
+      let surface: Shape | null = null;
+      if (hasSurface) {
+        surface = shapeOf(inputs.surface!, 'surface');
+        const form = formOf(oc, surface);
+        if (form !== 'sheet') {
+          throw new Error(
+            form === 'solid'
+              ? 'Split Body cuts with a surface, and this is a solid'
+              : 'Split Body needs a surface to cut with',
+          );
+        }
+      }
+
+      // A plane is made into a face large enough to pass through the body; a
+      // surface is used as it is, so it has to be large enough already.
+      const tool = plane !== null ? cuttingFace(plane, body) : surface!;
       const splitter = new oc.BRepAlgoAPI_Splitter_1();
       const argumentsList = new oc.TopTools_ListOfShape_1();
       const toolsList = new oc.TopTools_ListOfShape_1();
@@ -188,7 +263,11 @@ export function createSplitNodes(oc: OpenCascadeInstance): NodeDefinition[] {
         if (!splitter.IsDone()) throw new Error('Split Body failed to build');
 
         const pieces = solidsOf(splitter.Shape());
-        const sides = sortPieces(pieces.map(massOf), plane, massOf(body).volume);
+        const whole = massOf(body).volume;
+        const sides =
+          plane !== null
+            ? sortPieces(pieces.map(massOf), plane, whole)
+            : sortBySide(pieces.map(massOf), sidesBySurface(pieces, surface!), whole, 'surface');
 
         // One body per side. A side in several pieces — a plane through both
         // legs of a U — leaves as one compound, still one body to the model.
@@ -199,7 +278,8 @@ export function createSplitNodes(oc: OpenCascadeInstance): NodeDefinition[] {
         toolsList.delete?.();
         argumentsList.delete?.();
         splitter.delete?.();
-        tool.delete?.();
+        // The surface belongs to the node that made it; only a plane's face is ours.
+        if (plane !== null) tool.delete?.();
       }
     },
   };
