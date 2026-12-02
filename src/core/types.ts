@@ -136,10 +136,13 @@ export interface GraphNode {
 export interface NodeGroup {
   readonly id: GroupId;
   label?: string;
+  /** Nodes directly in this group; nodes in groups inside it are theirs. */
   members: NodeId[];
+  /** The group this one sits inside, if any. */
+  parent?: GroupId;
   /** Drawn as one box standing for all its members. */
   collapsed?: boolean;
-  /** Where the box sits while collapsed. */
+  /** Where the box sits while collapsed, or the frame's corner while open. */
   position: { x: number; y: number };
   /** The box was put where it is by hand. */
   pinned?: boolean;

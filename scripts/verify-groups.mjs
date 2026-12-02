@@ -220,35 +220,54 @@ await clickOn('.node-rollup .group-toggle');
 await rest();
 const opened = await page.evaluate(() => ({
   boxes: document.querySelectorAll('.node-rollup').length,
-  halos: document.querySelectorAll('.group-halo').length,
-  tabs: document.querySelectorAll('.group-tab').length,
+  frames: document.querySelectorAll('.group-frame').length,
   nodes: document.querySelectorAll('.node[data-node-id]').length,
 }));
 check(
-  'the chevron opens it out, marked',
-  opened.boxes === 0 && opened.halos === 1 && opened.tabs === 1 && opened.nodes === 4,
+  'the chevron opens it out, framed',
+  opened.boxes === 0 && opened.frames === 1 && opened.nodes === 4,
   JSON.stringify(opened),
 );
-// The tint covers each member and no other node: a rectangle round the two
-// would also have taken in the corner of Body, which is not in the group.
-const halo = await page.evaluate((members) => {
-  const rects = [...document.querySelectorAll('.group-halo rect')].map((r) => r.getBoundingClientRect());
-  const inside = (r, h) => r.left >= h.left && r.right <= h.right && r.top >= h.top && r.bottom <= h.bottom;
-  const meets = (r, h) => r.left < h.right && r.right > h.left && r.top < h.bottom && r.bottom > h.top;
-  const covered = members.every((id) => {
-    const r = document.querySelector(`.node[data-node-id="${id}"]`).getBoundingClientRect();
-    return rects.some((h) => inside(r, h));
-  });
-  const intruders = [...document.querySelectorAll('.node[data-node-id]')]
-    .filter((el) => !members.includes(el.dataset.nodeId))
-    .filter((el) => rects.some((h) => meets(el.getBoundingClientRect(), h)))
-    .map((el) => el.dataset.nodeId);
-  return { covered, intruders };
-}, [ids.boreProfile, ids.bore]);
+/** The frame's rectangle, what is in it, and what is in it that should not be. */
+const frameCheck = (members, others = []) =>
+  page.evaluate(
+    ([inGroup, boxes]) => {
+      const frame = document.querySelector('.group-frame').getBoundingClientRect();
+      const inside = (r) =>
+        r.left >= frame.left && r.right <= frame.right && r.top >= frame.top && r.bottom <= frame.bottom;
+      const meets = (r) =>
+        r.left < frame.right && r.right > frame.left && r.top < frame.bottom && r.bottom > frame.top;
+      const members = [
+        ...inGroup.map((id) => document.querySelector(`.node[data-node-id="${id}"]`)),
+        ...boxes.map((id) => document.querySelector(`.node-rollup[data-group-id="${id}"]`)),
+      ];
+      const intruders = [...document.querySelectorAll('.node[data-node-id], .node-rollup')]
+        .filter((el) => !members.includes(el))
+        .filter((el) => meets(el.getBoundingClientRect()))
+        .map((el) => el.dataset.nodeId ?? el.dataset.groupId);
+      const title = document.querySelector('.group-frame .group-title');
+      const titleBox = title.getBoundingClientRect();
+      const nodeTitle = document.querySelector('.node .node-title');
+      return {
+        contained: members.every((el) => el !== null && inside(el.getBoundingClientRect())),
+        intruders,
+        titleAt: [Math.round(titleBox.left - frame.left), Math.round(titleBox.top - frame.top)],
+        titleSize: parseFloat(getComputedStyle(title).fontSize),
+        nodeTitleSize: parseFloat(getComputedStyle(nodeTitle).fontSize),
+      };
+    },
+    [members, others],
+  );
+const framed = await frameCheck([ids.boreProfile, ids.bore]);
 check(
-  'the tint covers its nodes and no other',
-  halo.covered && halo.intruders.length === 0,
-  JSON.stringify(halo),
+  'the frame holds its nodes and no other',
+  framed.contained && framed.intruders.length === 0,
+  JSON.stringify(framed),
+);
+check(
+  'its name is top left, larger than a node\'s',
+  framed.titleAt[0] < 60 && framed.titleAt[1] < 30 && framed.titleSize > framed.nodeTitleSize,
+  `at ${framed.titleAt} · ${framed.titleSize}px against ${framed.nodeTitleSize}px`,
 );
 await reframe();
 await page.screenshot({ path: `${shots}/groups-expanded.png` });
@@ -275,30 +294,65 @@ await rest();
 await reframe();
 await clickOn('.node-rollup .group-toggle');
 await reframe();
+const hud = () =>
+  page.evaluate(() => ({
+    hud: document.querySelector('.editor-hud')?.textContent ?? '',
+    groups: window.wirecad.graph.allGroups().length,
+  }));
+// One node from inside the group and one from outside: two levels at once.
 await clickOn(header(ids.bodyProfile));
 await clickOn(header(ids.bore), { shift: true });
 await page.keyboard.press('Control+g');
-const refusal = await page.evaluate(() => ({
-  hud: document.querySelector('.editor-hud')?.textContent ?? '',
-  groups: window.wirecad.graph.allGroups().length,
-}));
+const levels = await hud();
+check(
+  'a node in a group and one outside it are refused',
+  /in Bore group and some are not/.test(levels.hud) && levels.groups === 1,
+  JSON.stringify(levels),
+);
+// The whole group and Body profile, skipping Body, which sits between them.
+await clickOn(header(ids.bodyProfile));
+await clickOn(header(ids.boreProfile), { shift: true });
+await clickOn(header(ids.bore), { shift: true });
+await page.keyboard.press('Control+g');
+const refusal = await hud();
 check(
   'a node in between is named, not grouped over',
   /Body is wired between them/.test(refusal.hud) && refusal.groups === 1,
   JSON.stringify(refusal),
 );
 
-// ------------------------------------------------------------ marquee picking
+// ---------------------------------------------- left selects, middle pans
 
+const transform = () => page.evaluate(() => document.querySelector('.editor-canvas').style.transform);
 const editorBox = await page.locator('#node-editor').boundingBox();
-await page.keyboard.down('Shift');
+const beforeSweep = await transform();
 await page.mouse.move(editorBox.x + 4, editorBox.y + 4);
 await page.mouse.down();
 await page.mouse.move(editorBox.x + editorBox.width - 4, editorBox.y + editorBox.height - 4, { steps: 6 });
 await page.mouse.up();
-await page.keyboard.up('Shift');
 const swept = await page.evaluate(() => document.querySelectorAll('.node-picked').length);
-check('shift-dragging the canvas picks what it covers', swept === 4, `${swept} picked`);
+check(
+  'dragging the canvas picks what it covers, and does not pan',
+  swept === 4 && (await transform()) === beforeSweep,
+  `${swept} picked`,
+);
+
+const beforePan = await transform();
+await page.mouse.move(editorBox.x + 40, editorBox.y + editorBox.height - 30);
+await page.mouse.down({ button: 'middle' });
+await page.mouse.move(editorBox.x + 140, editorBox.y + editorBox.height - 70, { steps: 6 });
+await page.mouse.up({ button: 'middle' });
+const afterPan = await transform();
+const stillPicked = await page.evaluate(() => document.querySelectorAll('.node-picked').length);
+check(
+  'the middle button pans, and leaves the selection alone',
+  afterPan !== beforePan && stillPicked === 4,
+  `${beforePan} → ${afterPan}, ${stillPicked} picked`,
+);
+
+await clickOn('#node-editor', { dx: 6 });
+const cleared = await page.evaluate(() => document.querySelectorAll('.node-picked, .node-selected').length);
+check('a click on the canvas lets go of the selection', cleared === 0, `${cleared} still lit`);
 
 // ---------------------------------------------------------- the menu and Ctrl+Shift+G
 
@@ -320,6 +374,63 @@ await rest();
 const viaMenu = await page.evaluate(() => document.querySelectorAll('.node-rollup').length);
 check('and rolls it up from there       ', viaMenu === 1, `${viaMenu} boxes`);
 
+// ------------------------------------------------------------------ nesting
+
+// The rolled-up bore and the two nodes of the block gather into one group,
+// with the bore's box inside it whole.
+await reframe();
+await clickOn(header(ids.bodyProfile));
+await clickOn(header(ids.body), { shift: true });
+await clickOn('.node-rollup .node-title', { shift: true });
+await page.keyboard.press('Control+g');
+await rest();
+const nested = await page.evaluate(() => {
+  const groups = window.wirecad.graph.allGroups();
+  const outer = groups.find((g) => g.parent === undefined);
+  const inner = groups.find((g) => g.parent !== undefined);
+  return {
+    count: groups.length,
+    outer: outer?.id ?? null,
+    inner: inner?.id ?? null,
+    innerParent: inner?.parent ?? null,
+    outerMembers: outer?.members ?? [],
+    boxes: [...document.querySelectorAll('.node-rollup')].map((el) => el.dataset.groupId),
+  };
+});
+check(
+  'a box and two nodes gather into one group',
+  nested.count === 2 && nested.innerParent === nested.outer && nested.outerMembers.length === 2 &&
+    nested.boxes.join() === nested.outer,
+  JSON.stringify(nested),
+);
+
+await reframe();
+await clickOn(`.node-rollup[data-group-id="${nested.outer}"] .group-toggle`);
+await rest();
+await reframe();
+const openedOuter = await frameCheck([ids.bodyProfile, ids.body], [nested.inner]);
+check(
+  'opened, its frame holds the box inside it',
+  openedOuter.contained && openedOuter.intruders.length === 0,
+  JSON.stringify(openedOuter),
+);
+await page.screenshot({ path: `${shots}/groups-nested.png` });
+
+await clickOn(`.node-rollup[data-group-id="${nested.inner}"] .group-toggle`);
+await rest();
+await reframe();
+const twoFrames = await page.evaluate(([outer, inner]) => {
+  const rect = (id) => document.querySelector(`[data-group-frame="${id}"]`).getBoundingClientRect();
+  const o = rect(outer);
+  const i = rect(inner);
+  return {
+    frames: document.querySelectorAll('.group-frame').length,
+    within: i.left >= o.left && i.right <= o.right && i.top >= o.top && i.bottom <= o.bottom,
+  };
+}, [nested.outer, nested.inner]);
+check('a frame opens inside a frame      ', twoFrames.frames === 2 && twoFrames.within, JSON.stringify(twoFrames));
+await page.screenshot({ path: `${shots}/groups-nested-open.png` });
+
 // ------------------------------------------------------------------- reload
 
 // The autosave waits for the graph to stop moving; wait for it to be written
@@ -327,7 +438,7 @@ check('and rolls it up from there       ', viaMenu === 1, `${viaMenu} boxes`);
 await page.waitForFunction(
   () => {
     const text = window.localStorage.getItem('wirecad.autosave.v1');
-    return text !== null && JSON.parse(text).graph.groups?.[0]?.collapsed === true;
+    return text !== null && (JSON.parse(text).graph.groups ?? []).some((g) => g.parent !== undefined);
   },
   null,
   { timeout: 15_000 },
@@ -335,24 +446,30 @@ await page.waitForFunction(
 await boot();
 await rest();
 const reloaded = await page.evaluate(() => ({
-  groups: window.wirecad.graph.allGroups().map((g) => g.collapsed === true),
-  boxes: document.querySelectorAll('.node-rollup').length,
+  parents: window.wirecad.graph.allGroups().map((g) => g.parent ?? null),
+  frames: document.querySelectorAll('.group-frame').length,
 }));
 check(
-  'a reload keeps the group rolled up',
-  reloaded.groups.join() === 'true' && reloaded.boxes === 1,
+  'a reload keeps the nesting',
+  reloaded.parents.filter((p) => p !== null).length === 1 && reloaded.frames === 2,
   JSON.stringify(reloaded),
 );
 
+// Letting go of the outer group leaves the inner one standing on its own.
 await reframe();
-await clickOn('.node-rollup .node-title');
+await clickOn(`[data-group-frame="${nested.outer}"] .group-title`);
 await page.keyboard.press('Control+Shift+g');
 await rest();
 const released = await page.evaluate(() => ({
-  groups: window.wirecad.graph.allGroups().length,
+  groups: window.wirecad.graph.allGroups().map((g) => ({ id: g.id, parent: g.parent ?? null })),
   nodes: document.querySelectorAll('.node[data-node-id]').length,
 }));
-check('Ctrl+Shift+G lets the nodes go   ', released.groups === 0 && released.nodes === 4, JSON.stringify(released));
+check(
+  'Ctrl+Shift+G lets go of the outer group only',
+  released.groups.length === 1 && released.groups[0].id === nested.inner && released.groups[0].parent === null &&
+    released.nodes === 4,
+  JSON.stringify(released),
+);
 
 check('no page errors                   ', pageErrors.length === 0, pageErrors.join(' | ') || 'none');
 

@@ -94,10 +94,14 @@ architecture is in `README.md`.
   using what a pixel is currently worth. Anything that changes that — a zoom —
   has to redraw them, or they silently become model-sized.
 - **A group is presentation, and must stay convex.** Groups live on the
-  `Graph` beside the nodes and never reach the evaluator's hash. A rolled-up
-  group is one unit to the layout, so no wire may leave it and come back in —
-  that would be a cycle. `canGroup` refuses such a set; a group made
-  non-convex later by rewiring is drawn open and says why.
+  `Graph` beside the nodes, nest by `parent`, and never reach the evaluator's
+  hash. Every group drawn — a box, or an open frame — is one unit to the
+  layout, so no wire may leave it and come back in; that would be a cycle.
+  `planGroup` refuses such a set; `groupDisplay` lets a group made non-convex
+  later go `loose`. The layout and the editor must both take a group's state
+  from `groupDisplay`, or they disagree about where things are.
+- **In the node editor the left button selects and the middle one pans.** A
+  test that drags the background expects a marquee, not a pan.
 - **The camera's matrices are stale until something draws.** Call
   `updateMatrixWorld()` before projecting or raycasting, or you measure against
   the view before last.

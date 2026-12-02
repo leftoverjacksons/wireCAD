@@ -723,10 +723,11 @@ input[type='range'] {
   border-top: 1px solid var(--line);
   outline: none;
   touch-action: none;
-  cursor: grab;
+  cursor: default;
 }
 
-.editor:active {
+/* Panned with the middle button; the left one selects. */
+.editor.editor-panning {
   cursor: grabbing;
 }
 
@@ -1477,49 +1478,61 @@ input[type='range'] {
 }
 
 /*
- * An open group: a tint over its nodes and the wires between them. The group
- * element carries the opacity, so where shapes overlap the tint does not
- * darken — it reads as one region.
+ * An open group: a shaded frame fitting what it holds. Only its title bar
+ * takes the pointer, so nodes inside and the canvas behind still get clicks.
+ * Frames nest, and each inner one shades a little more of the outer.
  */
-.group-halo {
-  opacity: 0.13;
+.group-frame {
+  position: absolute;
+  border: 1px solid #36dff240;
+  border-radius: 10px;
+  background: #36dff20d;
+  box-shadow: inset 0 0 0 1px #0004;
   pointer-events: none;
 }
 
-.group-halo rect {
-  fill: var(--accent);
+.group-frame.group-selected {
+  border-color: var(--highlight);
+  box-shadow: 0 0 0 1px var(--highlight);
 }
 
-.group-halo .group-bridge {
-  fill: none;
-  stroke: var(--accent);
-  stroke-linecap: round;
+.group-frame-loose {
+  border-style: dashed;
+  border-color: #ff6b8a88;
+  background: #ff6b8a0a;
 }
 
-.group-halo-open-only rect {
-  fill: var(--error);
-}
-
-.group-halo-open-only .group-bridge {
-  stroke: var(--error);
-}
-
-.group-tab {
+/* The title bar: the group's name and its roll-up button, top left, larger
+   than anything on a node, since it names several of them. */
+.group-bar {
   position: absolute;
-  z-index: 2;
+  left: 0;
+  right: 0;
+  top: 0;
   display: flex;
   align-items: center;
-  gap: 4px;
-  max-width: 400px;
-  padding: 0 8px 0 2px;
-  border: 1px solid #36dff255;
-  border-radius: 8px 8px 0 0;
-  background: #13203be8;
-  color: var(--muted);
-  font-size: 11px;
+  gap: 6px;
+  padding: 0 10px 0 6px;
+  border-radius: 10px 10px 0 0;
+  color: var(--text);
+  font-size: 16px;
+  font-weight: 600;
   white-space: nowrap;
   pointer-events: auto;
-  cursor: pointer;
+  cursor: move;
+}
+
+.group-bar .group-toggle {
+  width: 24px;
+  height: 24px;
+  font-size: 16px;
+  line-height: 24px;
+}
+
+.group-pinned {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 400;
 }
 
 .group-title {
@@ -1529,12 +1542,13 @@ input[type='range'] {
 
 .group-note {
   color: var(--error);
-  font-size: 10px;
+  font-size: 11px;
+  font-weight: 400;
 }
 
-.group-tab .node-rename {
-  height: 16px;
-  font-size: 11px;
+.group-bar .node-rename {
+  height: 24px;
+  font-size: 15px;
 }
 
 .editor-marquee {

@@ -292,7 +292,7 @@ export class Graph {
     return group;
   }
 
-  /** The group a node is in. A node is in one group at most. */
+  /** The innermost group a node is in. A node is a direct member of one group at most. */
   groupOf(nodeId: NodeId): NodeGroup | undefined {
     for (const group of this.groupMap.values()) {
       if (group.members.includes(nodeId)) return group;
@@ -300,46 +300,109 @@ export class Graph {
     return undefined;
   }
 
+  /** Groups directly inside this one, or at the top level for `undefined`. */
+  childGroups(groupId: GroupId | undefined): NodeGroup[] {
+    return this.allGroups().filter((group) => group.parent === groupId);
+  }
+
+  /** The group and every group it sits inside, innermost first. */
+  groupChain(groupId: GroupId): NodeGroup[] {
+    const chain: NodeGroup[] = [];
+    let current = this.groupMap.get(groupId);
+    while (current !== undefined && !chain.includes(current)) {
+      chain.push(current);
+      current = current.parent === undefined ? undefined : this.groupMap.get(current.parent);
+    }
+    return chain;
+  }
+
+  /** Every node inside the group, however deeply. */
+  nodesIn(groupId: GroupId): NodeId[] {
+    const group = this.requireGroup(groupId);
+    return [...group.members, ...this.childGroups(groupId).flatMap((child) => this.nodesIn(child.id))];
+  }
+
+  /** Whether `inner` is `outer` or sits somewhere inside it. */
+  groupWithin(inner: GroupId, outer: GroupId): boolean {
+    return this.groupChain(inner).some((group) => group.id === outer);
+  }
+
   /**
-   * Gathers nodes into a group.
+   * Gathers nodes, and whole groups, into a new group.
    *
-   * Nodes already in another group leave it: one group per node keeps "which
-   * box is this node in" a question with one answer. Whether the set makes a
-   * sensible group is `canGroup`'s business, not this method's — the graph only
-   * records membership.
+   * Nodes already directly in another group leave it, and adopted groups leave
+   * their parent: one place each keeps "which box is this in" a question with
+   * one answer. Whether the set makes a sensible group is `canGroup`'s
+   * business, not this method's — the graph only records membership.
    */
   addGroup(
     members: readonly NodeId[],
-    options: { id?: GroupId; label?: string; collapsed?: boolean; position?: { x: number; y: number }; pinned?: boolean } = {},
+    options: {
+      id?: GroupId;
+      label?: string;
+      collapsed?: boolean;
+      position?: { x: number; y: number };
+      pinned?: boolean;
+      /** The group this one sits inside. */
+      parent?: GroupId;
+      /** Groups to put inside this one. */
+      adopt?: readonly GroupId[];
+    } = {},
   ): NodeGroup {
     const unique = [...new Set(members)];
-    if (unique.length === 0) throw new Error('A group needs at least one node');
+    const adopt = [...new Set(options.adopt ?? [])];
+    if (unique.length === 0 && adopt.length === 0) throw new Error('A group needs something in it');
     for (const nodeId of unique) this.requireNode(nodeId);
+    for (const groupId of adopt) this.requireGroup(groupId);
+    if (options.parent !== undefined) {
+      this.requireGroup(options.parent);
+      for (const groupId of adopt) {
+        if (this.groupWithin(options.parent, groupId)) {
+          throw new Error('A group cannot be put inside itself');
+        }
+      }
+    }
 
     const id = options.id ?? this.freshId('g');
     if (this.groupMap.has(id)) throw new Error(`Duplicate group id: ${id}`);
+
+    const group: NodeGroup = { id, members: [], position: { x: 0, y: 0 } };
+    if (options.parent !== undefined) group.parent = options.parent;
+    // In the map before anything is taken from its old place, so that a parent
+    // left empty by the move still has this group in it and is not removed.
+    this.groupMap.set(id, group);
 
     for (const nodeId of unique) {
       const previous = this.groupOf(nodeId);
       if (previous !== undefined) this.dropMembers(previous, [nodeId]);
     }
-
-    const group: NodeGroup = {
-      id,
-      members: unique,
-      position: options.position ?? this.cornerOf(unique),
-    };
+    for (const groupId of adopt) {
+      const child = this.requireGroup(groupId);
+      const previous = child.parent;
+      child.parent = id;
+      if (previous !== undefined) this.dropIfEmpty(previous);
+    }
+    group.members = unique;
+    group.position = options.position ?? this.cornerOf(this.nodesIn(id));
     if (options.label !== undefined && options.label.trim() !== '') group.label = options.label.trim();
     if (options.collapsed === true) group.collapsed = true;
     if (options.pinned === true) group.pinned = true;
-    this.groupMap.set(id, group);
     this.emit({ kind: 'group-changed', groupId: id });
     return group;
   }
 
-  /** Lets the nodes go; they stay exactly as they are, only ungathered. */
+  /**
+   * Lets go of what is in the group; it all stays exactly as it is, only
+   * ungathered — into the group around this one, if there is one.
+   */
   removeGroup(groupId: GroupId): void {
-    this.requireGroup(groupId);
+    const group = this.requireGroup(groupId);
+    const parent = group.parent === undefined ? undefined : this.groupMap.get(group.parent);
+    for (const child of this.childGroups(groupId)) {
+      if (parent === undefined) delete child.parent;
+      else child.parent = parent.id;
+    }
+    if (parent !== undefined) parent.members = [...parent.members, ...group.members];
     this.groupMap.delete(groupId);
     this.emit({ kind: 'group-changed', groupId });
   }
@@ -347,14 +410,8 @@ export class Graph {
   setGroupCollapsed(groupId: GroupId, collapsed: boolean): void {
     const group = this.requireGroup(groupId);
     if (collapsed === (group.collapsed === true)) return;
-    if (collapsed) {
-      group.collapsed = true;
-      // The box appears where the nodes it stands for were, not wherever it
-      // was the last time it was shut.
-      if (group.pinned !== true) group.position = this.cornerOf(group.members);
-    } else {
-      delete group.collapsed;
-    }
+    if (collapsed) group.collapsed = true;
+    else delete group.collapsed;
     this.emit({ kind: 'group-changed', groupId });
   }
 
@@ -379,6 +436,18 @@ export class Graph {
     this.emit({ kind: 'group-changed', groupId });
   }
 
+  /** Steps up the parent chain until it ends or repeats. */
+  private groupChainLength(groupId: GroupId): number {
+    const seen = new Set<GroupId>();
+    let current = this.groupMap.get(groupId);
+    while (current !== undefined) {
+      if (seen.has(current.id)) return -1;
+      seen.add(current.id);
+      current = current.parent === undefined ? undefined : this.groupMap.get(current.parent);
+    }
+    return seen.size;
+  }
+
   /** Top-left of the nodes' positions. */
   private cornerOf(members: readonly NodeId[]): { x: number; y: number } {
     let x = Infinity;
@@ -395,8 +464,18 @@ export class Graph {
   /** Takes nodes out of a group, and the group away once nothing is left in it. */
   private dropMembers(group: NodeGroup, nodeIds: readonly NodeId[]): void {
     group.members = group.members.filter((id) => !nodeIds.includes(id));
-    if (group.members.length === 0) this.groupMap.delete(group.id);
     this.emit({ kind: 'group-changed', groupId: group.id });
+    this.dropIfEmpty(group.id);
+  }
+
+  /** An empty group goes, and so may the one it was in. */
+  private dropIfEmpty(groupId: GroupId): void {
+    const group = this.groupMap.get(groupId);
+    if (group === undefined) return;
+    if (group.members.length > 0 || this.childGroups(groupId).length > 0) return;
+    this.groupMap.delete(groupId);
+    this.emit({ kind: 'group-changed', groupId });
+    if (group.parent !== undefined) this.dropIfEmpty(group.parent);
   }
 
   // -------------------------------------------------------------------- wires
@@ -583,18 +662,29 @@ export class Graph {
       for (const edge of data.edges) this.connect(edge.from, edge.to, edge.id);
       // A group naming a node the document no longer has keeps the rest; the
       // worker is handed documents with nodes filtered out, and a group is
-      // only ever presentation.
-      for (const group of data.groups ?? []) {
-        const members = group.members.filter((id) => this.nodes.has(id));
-        if (members.length === 0) continue;
-        this.addGroup(members, {
+      // only ever presentation. Parents are joined up once every group
+      // exists, since a document lists them in no particular order.
+      const groups = data.groups ?? [];
+      for (const group of groups) {
+        const loaded: NodeGroup = {
           id: group.id,
+          members: group.members.filter((id) => this.nodes.has(id)),
           position: { ...group.position },
-          ...(group.label !== undefined ? { label: group.label } : {}),
-          ...(group.collapsed === true ? { collapsed: true } : {}),
-          ...(group.pinned === true ? { pinned: true } : {}),
-        });
+        };
+        if (group.label !== undefined) loaded.label = group.label;
+        if (group.collapsed === true) loaded.collapsed = true;
+        if (group.pinned === true) loaded.pinned = true;
+        this.groupMap.set(group.id, loaded);
       }
+      for (const group of groups) {
+        const parent = group.parent;
+        if (parent === undefined || !this.groupMap.has(parent)) continue;
+        const loaded = this.groupMap.get(group.id)!;
+        loaded.parent = parent;
+        // A parent chain that comes back round is no nesting at all.
+        if (this.groupChain(group.id).length !== this.groupChainLength(group.id)) delete loaded.parent;
+      }
+      for (const group of groups) this.dropIfEmpty(group.id);
     } finally {
       this.quiet = previous;
     }

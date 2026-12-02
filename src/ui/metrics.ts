@@ -8,6 +8,10 @@ export const NODE_PADDING = 10;
 export const COLUMN_GAP = 90;
 export const ROW_GAP = 26;
 
+/** Room an open group's frame leaves round what it holds, and its title bar. */
+export const GROUP_PAD = 14;
+export const GROUP_HEADER = 30;
+
 /** Structural ports are stored and evaluated but take up no room on the node. */
 export function visibleInputs(schema: NodeSchema): readonly PortDef[] {
   return schema.inputs.filter((port) => port.hidden !== true);
