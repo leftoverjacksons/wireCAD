@@ -1,7 +1,17 @@
 import type { Graph } from '../core/graph.js';
-import { isRolledUp } from '../core/groups.js';
-import type { NodeId } from '../core/types.js';
-import { COLUMN_GAP, NODE_WIDTH, ROW_GAP, inputPortY, nodeHeight, outputPortY } from './metrics.js';
+import type { GroupDisplay } from '../core/groups.js';
+import { groupDisplay, unitWithin } from '../core/groups.js';
+import type { GroupId, NodeId } from '../core/types.js';
+import {
+  COLUMN_GAP,
+  GROUP_HEADER,
+  GROUP_PAD,
+  NODE_WIDTH,
+  ROW_GAP,
+  inputPortY,
+  nodeHeight,
+  outputPortY,
+} from './metrics.js';
 import { rollupBox, unitOfGroup } from './rollup.js';
 
 /**
@@ -70,7 +80,7 @@ const ROUNDS = 40;
 export interface LayoutOptions {
   /**
    * Positions to hold as if pinned, such as a node being dragged right now.
-   * A rolled-up group is held by `unitOfGroup(its id)`.
+   * A group is held by `unitOfGroup(its id)`.
    */
   hold?: ReadonlyMap<string, Position>;
   /**
@@ -83,7 +93,7 @@ export interface LayoutOptions {
 }
 
 /**
- * Where every node should be.
+ * Where every node, and every group's box or frame, should be.
  *
  * The aim is the one a person tidying the graph by hand would have: wires short,
  * nothing on top of anything else, and as few crossings as is reasonable — while
@@ -102,23 +112,259 @@ export interface LayoutOptions {
  * - **Nothing overlaps.** A column is laid out top to bottom with a margin
  *   between nodes, moving each as little as it can from where it wants to be.
  * - **Pinned nodes stay put**, and everything else is laid out around them.
- * - **A rolled-up group is one box.** It is placed like a node, keyed by
- *   `unitOfGroup`; its members are left where they are until it opens again.
+ * - **A group is one block.** A rolled-up group is a box, placed like a node.
+ *   An open group is laid out inside first, then placed in whatever holds it
+ *   as one block the size of its frame — which is what keeps everything else
+ *   out of its frame. Groups nest, so this goes as deep as they do. Keyed by
+ *   `unitOfGroup`; a box's insides are left where they are until it opens.
  */
 export function planLayout(graph: Graph, options: LayoutOptions = {}): Map<string, Position> {
-  const model = unitsOf(graph);
-  const { order, units } = model;
-  const fixed = new Map<string, Position>();
-  for (const unit of units.values()) {
-    const held = options.hold?.get(unit.id);
-    if (held !== undefined) fixed.set(unit.id, held);
-    else if (unit.pinned) fixed.set(unit.id, unit.position);
-  }
-  const height = (id: string): number => units.get(id)!.height;
-  const incoming = (id: string): readonly Link[] => model.incoming.get(id) ?? [];
-  const outgoing = (id: string): readonly Link[] => model.outgoing.get(id) ?? [];
+  const display = groupDisplay(graph);
+  const plan = new Map<string, Position>();
+  const root = planLevel(graph, display, undefined, { x: 0, y: 0 }, options);
+  place(root, { x: 0, y: 0 }, plan);
+  return plan;
+}
 
-  // ---- columns: forwards for the earliest each node may be, backwards to pull
+/** How a level came out: its units' places, relative to its frame's corner. */
+interface Level {
+  rel: Map<string, Position>;
+  width: number;
+  height: number;
+  /** Where the frame has to be, because something inside it cannot move. */
+  fixedAt: Position | null;
+  /** Open groups inside, and how they came out. */
+  inner: Map<GroupId, Level>;
+  /** Port heights within the frame, for wires reaching into it from outside. */
+  portY(nodeId: NodeId, port: string, output: boolean): number;
+}
+
+function place(level: Level, at: Position, plan: Map<string, Position>): void {
+  for (const [unit, rel] of level.rel) {
+    const absolute = { x: Math.round(at.x + rel.x), y: Math.round(at.y + rel.y) };
+    plan.set(unit, absolute);
+    const groupId = unit.startsWith('group:') ? unit.slice('group:'.length) : null;
+    const inner = groupId === null ? undefined : level.inner.get(groupId);
+    if (inner !== undefined) place(inner, absolute, plan);
+  }
+}
+
+/**
+ * Lays out what one container holds — the top level, or an open group —
+ * with the open groups inside it done first, so each is a block of known size.
+ * `origin` is where the container's frame is now; positions inside are worked
+ * out relative to it.
+ */
+function planLevel(
+  graph: Graph,
+  display: ReadonlyMap<GroupId, GroupDisplay>,
+  container: GroupId | undefined,
+  origin: Position,
+  options: LayoutOptions,
+): Level {
+  const unitOf = new Map<NodeId, string>();
+  const groupsHere = new Set<GroupId>();
+  for (const node of graph.allNodes()) {
+    const unit = unitWithin(graph, display, container, node.id);
+    if (unit === null) continue;
+    if (unit.kind === 'group') {
+      unitOf.set(node.id, unitOfGroup(unit.id));
+      groupsHere.add(unit.id);
+    } else {
+      unitOf.set(node.id, node.id);
+    }
+  }
+
+  const inner = new Map<GroupId, Level>();
+  const boxes = new Map<GroupId, ReturnType<typeof rollupBox>>();
+  const units = new Map<string, Unit>();
+  const relative = (at: Position): Position => ({ x: at.x - origin.x, y: at.y - origin.y });
+  const heldOrPinned = (unit: string, pinned: boolean, at: Position): Position | null => {
+    const held = options.hold?.get(unit);
+    if (held !== undefined) return relative(held);
+    return pinned ? relative(at) : null;
+  };
+
+  for (const groupId of groupsHere) {
+    const group = graph.requireGroup(groupId);
+    const id = unitOfGroup(groupId);
+    if (display.get(groupId) === 'box') {
+      const box = rollupBox(graph, group);
+      boxes.set(groupId, box);
+      units.set(id, {
+        id,
+        width: NODE_WIDTH,
+        height: box.height,
+        position: relative(group.position),
+        fixedAt: heldOrPinned(id, group.pinned === true, group.position),
+      });
+      continue;
+    }
+    const level = planLevel(graph, display, groupId, group.position, options);
+    inner.set(groupId, level);
+    units.set(id, {
+      id,
+      width: level.width,
+      height: level.height,
+      position: relative(group.position),
+      fixedAt:
+        heldOrPinned(id, group.pinned === true, group.position) ??
+        (level.fixedAt === null ? null : relative(level.fixedAt)),
+    });
+  }
+  for (const [nodeId, unit] of unitOf) {
+    if (unit !== nodeId) continue;
+    const node = graph.requireNode(nodeId);
+    units.set(nodeId, {
+      id: nodeId,
+      width: NODE_WIDTH,
+      height: nodeHeight(graph.schemaOf(nodeId)),
+      position: relative(node.position),
+      fixedAt: heldOrPinned(nodeId, node.pinned === true, node.position),
+    });
+  }
+
+  // Where a port is, from the top of the unit that shows it.
+  const portY = (unit: string, nodeId: NodeId, port: string, output: boolean): number => {
+    if (unit === nodeId) {
+      const schema = graph.schemaOf(nodeId);
+      return output ? outputPortY(schema, port) : inputPortY(schema, port);
+    }
+    const groupId = unit.slice('group:'.length);
+    const box = boxes.get(groupId);
+    if (box !== undefined) return output ? box.outputY(nodeId, port) : box.inputY(nodeId, port);
+    return inner.get(groupId)!.portY(nodeId, port, output);
+  };
+
+  const incoming = new Map<string, Link[]>();
+  const outgoing = new Map<string, Link[]>();
+  for (const edge of graph.allEdges()) {
+    const from = unitOf.get(edge.from.node);
+    const to = unitOf.get(edge.to.node);
+    if (from === undefined || to === undefined || from === to) continue;
+    const link: Link = {
+      from,
+      to,
+      fromY: portY(from, edge.from.node, edge.from.port, true),
+      toY: portY(to, edge.to.node, edge.to.port, false),
+    };
+    (outgoing.get(from) ?? outgoing.set(from, []).get(from)!).push(link);
+    (incoming.get(to) ?? incoming.set(to, []).get(to)!).push(link);
+  }
+
+  const order = orderOf(graph, units, unitOf, outgoing, incoming);
+  const rel = arrange(units, order, incoming, outgoing, options.fresh);
+
+  const finish = (shift: Position, width: number, height: number, fixedAt: Position | null): Level => {
+    const shifted = new Map([...rel].map(([id, at]) => [id, { x: at.x - shift.x, y: at.y - shift.y }]));
+    return {
+      rel: shifted,
+      width,
+      height,
+      fixedAt,
+      inner,
+      portY: (nodeId, port, output) => {
+        const unit = unitOf.get(nodeId)!;
+        return shifted.get(unit)!.y + portY(unit, nodeId, port, output);
+      },
+    };
+  };
+
+  if (container === undefined) return finish({ x: 0, y: 0 }, 0, 0, null);
+
+  // A frame fits what it holds, with room round it and its name on top.
+  let left = Infinity;
+  let top = Infinity;
+  let right = -Infinity;
+  let bottom = -Infinity;
+  for (const [id, at] of rel) {
+    const unit = units.get(id)!;
+    left = Math.min(left, at.x);
+    top = Math.min(top, at.y);
+    right = Math.max(right, at.x + unit.width);
+    bottom = Math.max(bottom, at.y + unit.height);
+  }
+  const corner = { x: left - GROUP_PAD, y: top - GROUP_PAD - GROUP_HEADER };
+  const anyFixed = [...units.values()].some((unit) => unit.fixedAt !== null);
+  return finish(
+    corner,
+    right - left + GROUP_PAD * 2,
+    bottom - top + GROUP_PAD * 2 + GROUP_HEADER,
+    anyFixed ? { x: origin.x + corner.x, y: origin.y + corner.y } : null,
+  );
+}
+
+/** One thing a level places: a node, a rolled-up box, or an open group's frame. */
+interface Unit {
+  id: string;
+  width: number;
+  height: number;
+  /** Where it is now, relative to the level. */
+  position: Position;
+  /** Where it has to stay, relative to the level, if it cannot move. */
+  fixedAt: Position | null;
+}
+
+/** A wire between two units, with where it meets each, from the unit's top. */
+interface Link {
+  from: string;
+  to: string;
+  fromY: number;
+  toY: number;
+}
+
+/**
+ * Upstream before downstream. Groups are convex and loops between them are
+ * let loose by `groupDisplay`, so the units are still a DAG; following the
+ * nodes' own order keeps ties as they always were.
+ */
+function orderOf(
+  graph: Graph,
+  units: ReadonlyMap<string, Unit>,
+  unitOf: ReadonlyMap<NodeId, string>,
+  outgoing: ReadonlyMap<string, Link[]>,
+  incoming: ReadonlyMap<string, Link[]>,
+): string[] {
+  const order: string[] = [];
+  const placed = new Set<string>();
+  const remaining = new Map<string, number>();
+  for (const id of units.keys()) remaining.set(id, (incoming.get(id) ?? []).length);
+  const ready = graph
+    .topologicalOrder()
+    .map((nodeId) => unitOf.get(nodeId))
+    .filter((id): id is string => id !== undefined)
+    .filter((id, index, all) => all.indexOf(id) === index);
+  let progress = true;
+  while (order.length < units.size && progress) {
+    progress = false;
+    for (const id of ready) {
+      if (placed.has(id) || remaining.get(id)! > 0) continue;
+      placed.add(id);
+      order.push(id);
+      progress = true;
+      for (const link of outgoing.get(id) ?? []) remaining.set(link.to, remaining.get(link.to)! - 1);
+    }
+  }
+  if (order.length !== units.size) throw new Error('Groups leave the graph with a loop between them');
+  return order;
+}
+
+/** Places one level's units, relative to the level. */
+function arrange(
+  units: ReadonlyMap<string, Unit>,
+  order: readonly string[],
+  incomingLinks: ReadonlyMap<string, Link[]>,
+  outgoingLinks: ReadonlyMap<string, Link[]>,
+  freshUnits: ReadonlySet<string> | undefined,
+): Map<string, Position> {
+  const fixed = new Map<string, Position>();
+  for (const unit of units.values()) if (unit.fixedAt !== null) fixed.set(unit.id, unit.fixedAt);
+  const width = (id: string): number => units.get(id)!.width;
+  const height = (id: string): number => units.get(id)!.height;
+  const incoming = (id: string): readonly Link[] => incomingLinks.get(id) ?? [];
+  const outgoing = (id: string): readonly Link[] => outgoingLinks.get(id) ?? [];
+
+  // ---- columns: forwards for the earliest each unit may be, backwards to pull
   // whatever starts a branch up against the first thing that reads it.
   const x = new Map<string, number>();
   for (const id of order) {
@@ -129,7 +375,7 @@ export function planLayout(graph: Graph, options: LayoutOptions = {}): Map<strin
     }
     let earliest = 0;
     for (const link of incoming(id)) {
-      earliest = Math.max(earliest, (x.get(link.from) ?? 0) + STEP);
+      earliest = Math.max(earliest, (x.get(link.from) ?? 0) + width(link.from) + COLUMN_GAP);
     }
     // Not snapped to the next whole column: after a node pinned a little off
     // the grid, the next one moves only as far as it has to, rather than a
@@ -140,7 +386,7 @@ export function planLayout(graph: Graph, options: LayoutOptions = {}): Map<strin
     if (fixed.has(id)) continue;
     const readers = outgoing(id).map((link) => x.get(link.to) ?? 0);
     if (readers.length === 0) continue;
-    const latest = Math.floor((Math.min(...readers) - STEP) / STEP + 1e-9) * STEP;
+    const latest = Math.floor((Math.min(...readers) - width(id) - COLUMN_GAP) / STEP + 1e-9) * STEP;
     x.set(id, Math.max(x.get(id)!, latest));
   }
 
@@ -148,7 +394,7 @@ export function planLayout(graph: Graph, options: LayoutOptions = {}): Map<strin
   const y = new Map<string, number>();
   for (const unit of units.values()) y.set(unit.id, fixed.get(unit.id)?.y ?? unit.position.y);
 
-  // Where a node's top wants to be: level with the ports it is wired to.
+  // Where a unit's top wants to be: level with the ports it is wired to.
   const wanted = (id: string): number => {
     const here = y.get(id)!;
     let sum = 0;
@@ -171,10 +417,17 @@ export function planLayout(graph: Graph, options: LayoutOptions = {}): Map<strin
   const columnXs = [...new Set([...x.entries()].filter(([id]) => !fixed.has(id)).map(([, value]) => value))].sort(
     (a, b) => a - b,
   );
-  const columnOf = (column: number): string[] => {
-    // A pinned node is an obstacle in every column it overlaps sideways.
-    return [...units.keys()].filter((id) =>
-      fixed.has(id) ? Math.abs(x.get(id)! - column) < NODE_WIDTH + COLUMN_GAP / 2 : x.get(id) === column,
+  const startingAt = (column: number): string[] =>
+    [...units.keys()].filter((id) => !fixed.has(id) && x.get(id) === column);
+  // Anything else that reaches sideways into a column: a pinned node, or a
+  // group's frame that starts further left and is wide enough to get here.
+  const crossing = (column: number, members: readonly string[]): string[] => {
+    const reach = Math.max(NODE_WIDTH, ...members.map(width));
+    return [...units.keys()].filter(
+      (id) =>
+        !members.includes(id) &&
+        x.get(id)! < column + reach + COLUMN_GAP / 2 &&
+        x.get(id)! + width(id) + COLUMN_GAP / 2 > column,
     );
   };
 
@@ -185,10 +438,10 @@ export function planLayout(graph: Graph, options: LayoutOptions = {}): Map<strin
   // per-node hold strong enough to keep a group in place would stop a chain
   // lining up, and one weak enough to let it line up lets anything else — a
   // node made far away, a pinned neighbour — drag the whole group after it.
-  const groups = groupsOf(model, (id) => !fixed.has(id));
+  const groups = groupsOf(units, incomingLinks, outgoingLinks, (id) => !fixed.has(id));
   const recentre = (): void => {
     for (const members of groups) {
-      const placed = members.filter((id) => options.fresh?.has(id) !== true);
+      const placed = members.filter((id) => freshUnits?.has(id) !== true);
       if (placed.length === 0) continue;
       let shift = 0;
       for (const id of placed) shift += units.get(id)!.position.y - y.get(id)!;
@@ -201,144 +454,73 @@ export function planLayout(graph: Graph, options: LayoutOptions = {}): Map<strin
     recentre();
     const sweep = round % 2 === 0 ? columnXs : [...columnXs].reverse();
     for (const column of sweep) {
-      const members = columnOf(column);
-      const items = members.map((id) => ({
-        id,
-        h: height(id),
-        want: fixed.has(id) ? fixed.get(id)!.y : wanted(id),
-        weight: fixed.has(id) ? FIXED : 1,
-      }));
+      const members = startingAt(column);
+      const others = crossing(column, members);
+      const items = [
+        ...members.map((id) => ({ id, h: height(id), want: wanted(id), weight: 1 })),
+        ...others.map((id) => ({ id, h: height(id), want: y.get(id)!, weight: FIXED })),
+      ];
       // Sorting by where each wants to be is the barycentre ordering.
       items.sort((a, b) => a.want + a.h / 2 - (b.want + b.h / 2) || a.id.localeCompare(b.id));
       for (const [id, top] of separate(items)) {
-        if (!fixed.has(id)) y.set(id, top);
+        if (members.includes(id)) y.set(id, top);
       }
+    }
+  }
+
+  // ---- a last pass that guarantees nothing overlaps. Relaxing balances pulls
+  // and can leave a unit just touching a frame that reaches into its column
+  // from the left; going left to right, each column is fitted round what is
+  // already settled, never the other way about.
+  for (const column of columnXs) {
+    const members = startingAt(column).sort((a, b) => y.get(a)! - y.get(b)!);
+    const walls = crossing(column, members)
+      .filter((id) => fixed.has(id) || x.get(id)! < column)
+      .map((id) => ({ top: y.get(id)!, bottom: y.get(id)! + height(id) }));
+    let cursor = -Infinity;
+    for (const id of members) {
+      const h = height(id);
+      let top = Math.max(y.get(id)!, cursor);
+      for (let guard = 0; guard < walls.length + 1; guard++) {
+        const hit = walls.find((wall) => top < wall.bottom + ROW_GAP && top + h + ROW_GAP > wall.top);
+        if (hit === undefined) break;
+        // Above the wall if it fits there and that is the nearer, else below.
+        const above = hit.top - ROW_GAP - h;
+        const below = hit.bottom + ROW_GAP;
+        top = above >= cursor && Math.abs(above - y.get(id)!) < Math.abs(below - y.get(id)!) ? above : below;
+      }
+      y.set(id, top);
+      cursor = top + h + ROW_GAP;
     }
   }
 
   const plan = new Map<string, Position>();
   for (const id of units.keys()) {
-    const held = fixed.get(id);
-    plan.set(id, held ?? { x: x.get(id)!, y: Math.round(y.get(id)!) });
+    plan.set(id, fixed.get(id) ?? { x: x.get(id)!, y: Math.round(y.get(id)!) });
   }
   return plan;
 }
 
-// ------------------------------------------------------------------ units
-
-/**
- * One thing the layout places: a node, or a rolled-up group standing in for
- * all of its members. A group's members are not placed while it is rolled up;
- * they keep wherever they were, and the box is placed instead.
- */
-interface Unit {
-  id: string;
-  height: number;
-  position: Position;
-  pinned: boolean;
-}
-
-/** A wire between two units, with where it meets each, from the unit's top. */
-interface Link {
-  from: string;
-  to: string;
-  fromY: number;
-  toY: number;
-}
-
-interface Units {
-  /** Upstream before downstream. */
-  order: string[];
-  units: Map<string, Unit>;
-  incoming: Map<string, Link[]>;
-  outgoing: Map<string, Link[]>;
-}
-
-function unitsOf(graph: Graph): Units {
-  const units = new Map<string, Unit>();
-  const unitOf = new Map<NodeId, string>();
-  const boxes = new Map<string, ReturnType<typeof rollupBox>>();
-
-  for (const group of graph.allGroups()) {
-    if (!isRolledUp(graph, group)) continue;
-    const box = rollupBox(graph, group);
-    const id = unitOfGroup(group.id);
-    boxes.set(id, box);
-    units.set(id, { id, height: box.height, position: group.position, pinned: group.pinned === true });
-    for (const member of group.members) unitOf.set(member, id);
-  }
-  for (const node of graph.allNodes()) {
-    if (unitOf.has(node.id)) continue;
-    unitOf.set(node.id, node.id);
-    units.set(node.id, {
-      id: node.id,
-      height: nodeHeight(graph.schemaOf(node.id)),
-      position: node.position,
-      pinned: node.pinned === true,
-    });
-  }
-
-  const incoming = new Map<string, Link[]>();
-  const outgoing = new Map<string, Link[]>();
-  for (const edge of graph.allEdges()) {
-    const from = unitOf.get(edge.from.node)!;
-    const to = unitOf.get(edge.to.node)!;
-    if (from === to) continue;
-    const fromBox = boxes.get(from);
-    const toBox = boxes.get(to);
-    const link: Link = {
-      from,
-      to,
-      fromY:
-        fromBox?.outputY(edge.from.node, edge.from.port) ??
-        outputPortY(graph.schemaOf(edge.from.node), edge.from.port),
-      toY: toBox?.inputY(edge.to.node, edge.to.port) ?? inputPortY(graph.schemaOf(edge.to.node), edge.to.port),
-    };
-    (outgoing.get(from) ?? outgoing.set(from, []).get(from)!).push(link);
-    (incoming.get(to) ?? incoming.set(to, []).get(to)!).push(link);
-  }
-
-  // Rolled-up groups are convex, so the units are still in a DAG; ordering
-  // them follows the nodes' own order, which keeps ties as they always were.
-  const order: string[] = [];
-  const placed = new Set<string>();
-  const remaining = new Map<string, number>();
-  for (const id of units.keys()) remaining.set(id, (incoming.get(id) ?? []).length);
-  const ready = graph
-    .topologicalOrder()
-    .map((nodeId) => unitOf.get(nodeId)!)
-    .filter((id, index, all) => all.indexOf(id) === index);
-  let progress = true;
-  while (order.length < units.size && progress) {
-    progress = false;
-    for (const id of ready) {
-      if (placed.has(id) || remaining.get(id)! > 0) continue;
-      placed.add(id);
-      order.push(id);
-      progress = true;
-      for (const link of outgoing.get(id) ?? []) remaining.set(link.to, remaining.get(link.to)! - 1);
-    }
-  }
-  if (order.length !== units.size) throw new Error('Rolled-up groups leave the graph with a cycle');
-
-  return { order, units, incoming, outgoing };
-}
-
 /** The units `include` admits, in groups connected by wires among themselves. */
-function groupsOf(model: Units, include: (id: string) => boolean): string[][] {
+function groupsOf(
+  units: ReadonlyMap<string, Unit>,
+  incoming: ReadonlyMap<string, Link[]>,
+  outgoing: ReadonlyMap<string, Link[]>,
+  include: (id: string) => boolean,
+): string[][] {
   const seen = new Set<string>();
   const groups: string[][] = [];
-  for (const id of model.units.keys()) {
+  for (const id of units.keys()) {
     if (seen.has(id) || !include(id)) continue;
     const group: string[] = [];
     const stack = [id];
     seen.add(id);
     while (stack.length > 0) {
-      const id = stack.pop()!;
-      group.push(id);
+      const current = stack.pop()!;
+      group.push(current);
       const neighbours = [
-        ...(model.incoming.get(id) ?? []).map((link) => link.from),
-        ...(model.outgoing.get(id) ?? []).map((link) => link.to),
+        ...(incoming.get(current) ?? []).map((link) => link.from),
+        ...(outgoing.get(current) ?? []).map((link) => link.to),
       ];
       for (const next of neighbours) {
         if (seen.has(next) || !include(next)) continue;

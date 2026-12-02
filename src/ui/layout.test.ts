@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { Graph } from '../core/graph.js';
 import { NodeRegistry } from '../core/registry.js';
 import type { NodeSchema } from '../core/types.js';
-import { COLUMN_GAP, NODE_WIDTH, ROW_GAP, nodeHeight } from './metrics.js';
+import { COLUMN_GAP, GROUP_HEADER, GROUP_PAD, NODE_WIDTH, ROW_GAP, nodeHeight } from './metrics.js';
 import { planLayout } from './layout.js';
 import { unitOfGroup } from './rollup.js';
 
@@ -47,7 +47,9 @@ function chain(g: Graph, ids: string[]): void {
 
 /** Whether any two nodes' boxes, with the margin, overlap. */
 function overlapping(g: Graph, plan: Map<string, { x: number; y: number }>): string[] {
-  const boxes = [...plan].map(([id, at]) => ({ id, ...at, h: nodeHeight(g.schemaOf(id)) }));
+  const boxes = [...plan]
+    .filter(([id]) => !id.startsWith('group:'))
+    .map(([id, at]) => ({ id, ...at, h: nodeHeight(g.schemaOf(id)) }));
   const clashes: string[] = [];
   for (const [i, a] of boxes.entries()) {
     for (const b of boxes.slice(i + 1)) {
@@ -231,11 +233,85 @@ describe('laying out a rolled-up group', () => {
     expect(planLayout(g).get(unitOfGroup(group.id))).toEqual({ x: -500, y: 900 });
   });
 
-  it('lays an open group out node by node, as if it were not there', () => {
+  it('keeps every node that is not in an open group out of its frame', () => {
+    // The starter's shape: a bore's profile sits in the block's column, above
+    // it, and a rectangle round the profile and the bore would take in the
+    // block's corner unless the layout keeps it clear.
+    const g = graph();
+    g.addNode('source', { id: 'blockProfile' });
+    g.addNode('step', { id: 'block' });
+    g.addNode('source', { id: 'boreProfile' });
+    g.addNode('join', { id: 'bore' });
+    g.connect({ node: 'blockProfile', port: 'out' }, { node: 'block', port: 'in' });
+    g.connect({ node: 'block', port: 'out' }, { node: 'bore', port: 'a' });
+    g.connect({ node: 'boreProfile', port: 'out' }, { node: 'bore', port: 'b' });
+    for (const [id, at] of planLayout(g)) g.setPosition(id, at);
+    g.addGroup(['boreProfile', 'bore']);
+
+    const plan = planLayout(g);
+    const frame = frameOf(g, plan, ['boreProfile', 'bore']);
+    for (const id of ['blockProfile', 'block']) {
+      expect(meets(box(g, plan, id), frame), id).toBe(false);
+    }
+    expect(overlapping(g, plan)).toEqual([]);
+  });
+
+  it('puts the frame of a group inside the frame of the group it is in', () => {
+    const g = graph();
+    chain(g, ['a', 'b', 'c', 'd', 'e']);
+    const inner = g.addGroup(['b', 'c']);
+    const outer = g.addGroup(['d'], { adopt: [inner.id] });
+    const plan = planLayout(g);
+    const innerFrame = frameOf(g, plan, ['b', 'c']);
+    const outerFrame = frameOf(g, plan, ['b', 'c', 'd'], 2);
+    expect(plan.get(unitOfGroup(inner.id))).toEqual({ x: innerFrame.left, y: innerFrame.top });
+    expect(plan.get(unitOfGroup(outer.id))).toEqual({ x: outerFrame.left, y: outerFrame.top });
+    expect(innerFrame.left).toBeGreaterThanOrEqual(outerFrame.left + GROUP_PAD);
+    expect(innerFrame.top).toBeGreaterThanOrEqual(outerFrame.top + GROUP_HEADER);
+    for (const id of ['a', 'e']) expect(meets(box(g, plan, id), outerFrame), id).toBe(false);
+  });
+
+  it('places a rolled-up group inside an open one as a box', () => {
+    const g = graph();
+    chain(g, ['a', 'b', 'c', 'd']);
+    const inner = g.addGroup(['b', 'c']);
+    g.setGroupCollapsed(inner.id, true);
+    const outer = g.addGroup(['d'], { adopt: [inner.id] });
+    const plan = planLayout(g);
+    expect(plan.has('b')).toBe(false);
+    const boxAt = plan.get(unitOfGroup(inner.id))!;
+    const frameAt = plan.get(unitOfGroup(outer.id))!;
+    expect(boxAt.x).toBe(frameAt.x + GROUP_PAD);
+    expect(plan.get('d')!.x).toBe(boxAt.x + NODE_WIDTH + COLUMN_GAP);
+  });
+
+  it('leaves a node pinned inside an open group where it was put', () => {
     const g = graph();
     chain(g, ['a', 'b', 'c']);
-    const before = planLayout(g);
-    g.addGroup(['a', 'b']);
-    expect(planLayout(g)).toEqual(before);
+    g.setPosition('b', { x: 500, y: 700 });
+    g.setPinned('b', true);
+    g.addGroup(['b', 'c']);
+    expect(planLayout(g).get('b')).toEqual({ x: 500, y: 700 });
   });
 });
+
+/** A node's box, as the plan has it. */
+function box(g: Graph, plan: Map<string, { x: number; y: number }>, id: string) {
+  const at = plan.get(id)!;
+  return { left: at.x, top: at.y, right: at.x + NODE_WIDTH, bottom: at.y + nodeHeight(g.schemaOf(id)) };
+}
+
+/** The frame round these nodes, `depth` frames deep. */
+function frameOf(g: Graph, plan: Map<string, { x: number; y: number }>, ids: string[], depth = 1) {
+  const boxes = ids.map((id) => box(g, plan, id));
+  return {
+    left: Math.min(...boxes.map((b) => b.left)) - GROUP_PAD * depth,
+    top: Math.min(...boxes.map((b) => b.top)) - (GROUP_PAD + GROUP_HEADER) * depth,
+    right: Math.max(...boxes.map((b) => b.right)) + GROUP_PAD * depth,
+    bottom: Math.max(...boxes.map((b) => b.bottom)) + GROUP_PAD * depth,
+  };
+}
+
+function meets(a: ReturnType<typeof box>, b: ReturnType<typeof box>): boolean {
+  return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+}

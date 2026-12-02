@@ -366,24 +366,32 @@ stays cached, so it is cheap to adjust a radius and try again.
   marked with a pin; everything else lays itself out around it, and makes room
   while you drag. The pin, or *Unpin* in the node's menu, hands it back to the
   layout. Pins are saved with the document.
-- **Grouping nodes** — Shift- or Ctrl-click nodes to pick several, or
-  Shift-drag across the background to pick what the box touches, then press
+- **Grouping nodes** — click a node to select it, Shift- or Ctrl-click to pick
+  more, or drag across the background to pick what the box touches; then press
   Ctrl+G (or *Group* in a picked node's menu). The nodes roll up into one box
   named after the node they end in: its ports are the wires that cross it, plus
-  the result of whichever member nothing reads yet, and each of those is the
-  member's own port, so wiring to the box wires the node inside it. ▸ opens the
-  group out where the box was, and the open group is marked by a tint over its
-  nodes and the wires between them — not a rectangle, which in a graph laid out
-  by its wiring would take in nodes that are not members. ▾ on its tab rolls it
-  back up; clicking the tab picks its nodes. A box reports the worst status
-  inside it, so an error in a rolled-up chain is still seen. Grouping is
-  presentation only: it saves, autosaves and undoes with the document and never
-  re-solves the model. A group cannot skip a node — Sketch and Fillet without
-  the Extrude between them would be a box feeding the node that feeds it — so
-  that is refused, naming the node to include; a group later rewired that way
-  stays open and says why. Ctrl+Shift+G, or *Ungroup*, lets the nodes go.
-- **Node editor** — drag the background to pan, wheel to zoom, drag a node by its
-  header. Drag between ports to wire them; drag away from a connected input to
+  the result of whichever node in it nothing reads yet, and each of those is
+  that node's own port, so wiring to the box wires the node inside it. ▸ opens
+  the group where the box was, as a shaded frame fitted round what it holds,
+  with its name and ▾ large in the top-left corner; drag the frame by that bar
+  to move everything in it, and click the bar to pick it all. A box reports the
+  worst status inside it, so an error in a rolled-up chain is still seen.
+- **Groups inside groups** — a group whose nodes are all picked goes into a new
+  group whole, so boxes gather into bigger boxes; picking nodes inside an open
+  group makes a group inside that one. What is gathered has to be at one level
+  — all loose, or all in the same group — and a group cannot skip a node:
+  Sketch and Fillet without the Extrude between them would be a box feeding the
+  node that feeds it. Both are refused, saying why. Ctrl+Shift+G, or *Ungroup*,
+  lets go of one group and hands what was in it to the group around it.
+- **Groups are laid out as blocks** — an open group's frame is laid out inside
+  first and then placed as one block, so nothing that is not in a group ever
+  sits in its frame. A group that rewiring has made impossible to keep together
+  is laid out loose, drawn dashed and red, and says which node is in the way.
+  Grouping is presentation only: it saves, autosaves and undoes with the
+  document and never re-solves the model.
+- **Node editor** — the left button selects: click a node, or drag a box across
+  the background. The middle button pans, wherever it is pressed; the wheel
+  zooms. Drag a node by its header. Drag between ports to wire them; drag away from a connected input to
   detach it; click a wire to cut it. Unwired numeric inputs are editable in
   place. Delete removes the selected node, healing the chain over it.
 - **Right-clicking a body** — the view has the same menu the graph does, because

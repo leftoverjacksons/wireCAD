@@ -221,7 +221,7 @@ function groupingItems(graph: Graph, nodeId: NodeId, picked: readonly NodeId[]):
 
   const group = graph.groupOf(nodeId);
   if (group !== undefined) {
-    const between = betweenNode(graph, new Set(group.members));
+    const between = betweenNode(graph, new Set(graph.nodesIn(group.id)));
     items.push(
       between === null
         ? { action: 'roll-up', label: 'Roll up group', detail: groupName(graph, group) }
@@ -231,7 +231,7 @@ function groupingItems(graph: Graph, nodeId: NodeId, picked: readonly NodeId[]):
             refusal: `${nameOf(graph, between)} is wired between its nodes`,
           },
     );
-    items.push({ action: 'ungroup', label: 'Ungroup', detail: `${nodes(group.members.length)} stay as they are` });
+    items.push({ action: 'ungroup', label: 'Ungroup', detail: `${nodes(graph.nodesIn(group.id).length)} stay as they are` });
   }
   return items;
 }
@@ -246,9 +246,9 @@ export interface GroupMenuItem extends MenuItem {
 export function groupMenu(graph: Graph, groupId: GroupId): GroupMenuItem[] {
   const group = graph.requireGroup(groupId);
   const items: GroupMenuItem[] = [];
-  const between = betweenNode(graph, new Set(group.members));
+  const between = betweenNode(graph, new Set(graph.nodesIn(group.id)));
   if (group.collapsed === true && between === null) {
-    items.push({ action: 'expand', label: 'Expand', detail: `show its ${nodes(group.members.length)}` });
+    items.push({ action: 'expand', label: 'Expand', detail: `show its ${nodes(graph.nodesIn(group.id).length)}` });
   } else if (between !== null) {
     items.push({
       action: 'roll-up',
@@ -265,7 +265,7 @@ export function groupMenu(graph: Graph, groupId: GroupId): GroupMenuItem[] {
   items.push({
     action: 'ungroup',
     label: 'Ungroup',
-    detail: `${nodes(group.members.length)} stay as they are`,
+    detail: `${nodes(graph.nodesIn(group.id).length)} stay as they are`,
     divide: true,
   });
   return items;

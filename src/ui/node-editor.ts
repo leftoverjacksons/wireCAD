@@ -1,6 +1,17 @@
 import type { NodeStatus } from '../core/evaluator.js';
 import type { Graph, GraphChange } from '../core/graph.js';
-import { betweenNode, canGroup, defaultGroupName, expandGroup, groupName, isRolledUp, rolledUpGroupOf } from '../core/groups.js';
+import type { GroupDisplay } from '../core/groups.js';
+import {
+  betweenNode,
+  defaultGroupName,
+  expandGroup,
+  groupDisplay,
+  groupName,
+  makeGroup,
+  planGroup,
+  rolledUpGroupOf,
+  unitWithin,
+} from '../core/groups.js';
 import { branchOf, removeAndHeal } from '../core/rewire.js';
 import type { Edge, EdgeId, GroupId, NodeId, NodeSchema, PortRef, Value } from '../core/types.js';
 import { isPlane } from '../core/types.js';
@@ -12,6 +23,8 @@ import { groupMenu, nodeMenu } from './node-menu.js';
 import type { RollupBox } from './rollup.js';
 import { rollupBox, unitOfGroup } from './rollup.js';
 import {
+  GROUP_HEADER,
+  GROUP_PAD,
   HEADER_HEIGHT,
   NODE_WIDTH,
   ROW_HEIGHT,
@@ -101,18 +114,6 @@ interface BoxView {
   statusEl: HTMLElement;
 }
 
-/** Room a group's halo leaves around its nodes, and the tab its name is on. */
-const HALO_PAD = 10;
-const HALO_BRIDGE = 30;
-const FRAME_TAB = 18;
-
-interface FrameView {
-  /** Drawn in the wire layer, under the wires: the members and what joins them. */
-  halo: SVGGElement;
-  /** The group's name and its roll-up button, above its top member. */
-  tab: HTMLElement;
-}
-
 const MIN_ZOOM = 0.15;
 const MAX_ZOOM = 2.5;
 
@@ -138,8 +139,10 @@ export class NodeEditor {
   private readonly views = new Map<NodeId, NodeView>();
   /** Rolled-up groups, drawn as one box each. */
   private readonly boxes = new Map<GroupId, BoxView>();
-  /** Open groups, drawn as a halo around their nodes. */
-  private readonly frames = new Map<GroupId, FrameView>();
+  /** Open groups, drawn as a shaded frame round what they hold. */
+  private readonly frames = new Map<GroupId, HTMLElement>();
+  /** How each group is drawn, worked out once per rebuild. */
+  private display: ReadonlyMap<GroupId, GroupDisplay> = new Map();
   private readonly wires = new Map<EdgeId, { visible: SVGPathElement; hit: SVGPathElement }>();
 
   private ghost: SVGPathElement | null = null;
@@ -214,14 +217,15 @@ export class NodeEditor {
       case 'node-moved': {
         this.positionNode(change.nodeId);
         this.redrawWiresFor(change.nodeId);
-        const group = this.graph.groupOf(change.nodeId);
-        if (group !== undefined) this.positionFrame(group.id);
+        if (this.graph.groupOf(change.nodeId) !== undefined) this.positionFrames();
         break;
       }
       case 'group-moved': {
         this.positionBox(change.groupId);
-        const group = this.graph.getGroup(change.groupId);
-        for (const member of group?.members ?? []) this.redrawWiresFor(member);
+        if (this.graph.getGroup(change.groupId) !== undefined) {
+          for (const member of this.graph.nodesIn(change.groupId)) this.redrawWiresFor(member);
+        }
+        this.positionFrames();
         break;
       }
       case 'input-changed': {
@@ -401,8 +405,11 @@ export class NodeEditor {
         return;
       case 'rename': {
         // A node inside a rolled-up box has no title on screen to type into.
-        const hiding = rolledUpGroupOf(this.graph, nodeId);
-        if (hiding !== undefined) this.setRolledUp(hiding.id, false);
+        // Every box it is inside opens, outermost first.
+        for (let hiding = this.boxOf(nodeId); hiding !== undefined; hiding = this.boxOf(nodeId)) {
+          this.setRolledUp(hiding, false);
+          this.rebuild();
+        }
         this.reveal(nodeId);
         this.beginRename(nodeId);
         return;
@@ -485,10 +492,7 @@ export class NodeEditor {
     this.views.clear();
     for (const box of this.boxes.values()) box.element.remove();
     this.boxes.clear();
-    for (const frame of this.frames.values()) {
-      frame.halo.remove();
-      frame.tab.remove();
-    }
+    for (const frame of this.frames.values()) frame.remove();
     this.frames.clear();
     for (const wire of this.wires.values()) {
       wire.visible.remove();
@@ -502,12 +506,17 @@ export class NodeEditor {
       this.selectedGroup = null;
     }
 
+    this.display = groupDisplay(this.graph);
     const hidden = new Set<NodeId>();
-    for (const group of this.graph.allGroups()) {
-      if (isRolledUp(this.graph, group)) {
-        for (const member of group.members) hidden.add(member);
+    // Outer frames first, so an inner one is drawn over the one it sits in.
+    const depth = (id: GroupId): number => this.graph.groupChain(id).length;
+    const groups = this.graph.allGroups().sort((a, b) => depth(a.id) - depth(b.id));
+    for (const group of groups) {
+      const kind = this.display.get(group.id);
+      if (kind === 'box') {
+        for (const member of this.graph.nodesIn(group.id)) hidden.add(member);
         this.createBoxView(group.id);
-      } else {
+      } else if (kind === 'open' || kind === 'loose') {
         this.createFrame(group.id);
       }
     }
@@ -515,11 +524,12 @@ export class NodeEditor {
       if (!hidden.has(node.id)) this.createNodeView(node.id);
     }
     for (const edge of this.graph.allEdges()) {
-      // A wire from one member of a rolled-up group to another is inside the box.
-      const inside = rolledUpGroupOf(this.graph, edge.from.node);
-      if (inside !== undefined && inside.members.includes(edge.to.node)) continue;
+      // A wire between two nodes inside the same box is inside the box.
+      const from = this.boxOf(edge.from.node);
+      if (from !== undefined && from === this.boxOf(edge.to.node)) continue;
       this.createWire(edge);
     }
+    this.positionFrames();
 
     this.applySelection();
     this.applyRollback();
@@ -758,7 +768,7 @@ export class NodeEditor {
 
     const count = document.createElement('span');
     count.className = 'node-kind rollup-count';
-    count.textContent = `${group.members.length} nodes`;
+    count.textContent = `${this.graph.nodesIn(groupId).length} nodes`;
     header.append(count);
 
     const statusEl = document.createElement('span');
@@ -826,99 +836,118 @@ export class NodeEditor {
   }
 
   /**
-   * An open group: a tint hugging its nodes and the wires between them, with
-   * its name on a tab above the topmost.
-   *
-   * Not a rectangle round them. The layout places nodes by their wiring, not
-   * by group, so a rectangle round a group's nodes routinely takes in nodes
-   * that are not in it, and reads as though they were.
+   * An open group: a shaded frame fitting everything it holds, with its name
+   * and the button that rolls it up in the top-left corner. The layout keeps
+   * everything not in the group out of the frame, so the frame says truly
+   * what is in it. Only the title bar takes the pointer; the rest lets clicks
+   * through to the nodes and the canvas behind.
    */
   private createFrame(groupId: GroupId): void {
     const group = this.graph.requireGroup(groupId);
-    const between = betweenNode(this.graph, new Set(group.members));
+    const loose = this.display.get(groupId) === 'loose';
 
-    const halo = document.createElementNS('http://www.w3.org/2000/svg', 'g');
-    halo.setAttribute('class', between === null ? 'group-halo' : 'group-halo group-halo-open-only');
-    halo.dataset.groupFrame = groupId;
-    // Under every wire, so the wires stay on top of the tint.
-    this.wireLayer.insertBefore(halo, this.wireLayer.firstChild);
+    const frame = document.createElement('div');
+    frame.className = loose ? 'group-frame group-frame-loose' : 'group-frame';
+    frame.dataset.groupFrame = groupId;
 
-    const tab = document.createElement('div');
-    tab.className = 'group-tab';
-    tab.dataset.groupId = groupId;
-    tab.style.height = `${FRAME_TAB}px`;
+    const bar = document.createElement('div');
+    bar.className = 'group-bar';
+    bar.dataset.groupId = groupId;
+    bar.dataset.dragHandle = 'true';
+    bar.style.height = `${GROUP_HEADER}px`;
 
-    // A group that has stopped being convex cannot be one box; it says why
-    // rather than offering a button that does nothing.
-    if (between === null) tab.append(this.chevron(groupId, false));
+    // A group that cannot be kept together cannot be one box either; it says
+    // why rather than offering a button that does nothing.
+    if (!loose) bar.append(this.chevron(groupId, false));
 
     const title = document.createElement('span');
     title.className = 'group-title';
     title.textContent = groupName(this.graph, group);
-    title.title = 'Click to pick its nodes · double-click to rename';
+    title.title = 'Click to pick what is in it · double-click to rename';
     title.addEventListener('dblclick', (event) => {
       event.stopPropagation();
       this.beginGroupRename(groupId);
     });
-    tab.append(title);
+    bar.append(title);
 
-    if (between !== null) {
-      tab.classList.add('group-tab-open-only');
+    if (group.pinned === true) {
+      const pin = document.createElement('span');
+      pin.className = 'group-pinned';
+      pin.textContent = 'placed by hand';
+      bar.append(pin);
+    }
+
+    if (loose) {
+      const between = betweenNode(this.graph, new Set(this.graph.nodesIn(groupId)));
       const note = document.createElement('span');
       note.className = 'group-note';
-      const name = this.graph.getNode(between)?.label ?? this.graph.schemaOf(between).label;
-      note.textContent = `can't roll up: ${name} is wired between`;
-      tab.append(note);
+      const name =
+        between === null ? 'another group' : (this.graph.getNode(between)?.label ?? this.graph.schemaOf(between).label);
+      note.textContent = `can't keep together: ${name} is wired between`;
+      bar.append(note);
     }
 
-    this.canvas.append(tab);
-    this.frames.set(groupId, { halo, tab });
-    this.positionFrame(groupId);
+    frame.append(bar);
+    // Behind the wires and the nodes, so nothing it holds is covered.
+    this.canvas.insertBefore(frame, this.wireLayer);
+    this.frames.set(groupId, frame);
   }
 
-  private positionFrame(groupId: GroupId): void {
-    const frame = this.frames.get(groupId);
-    const group = this.graph.getGroup(groupId);
-    if (frame === undefined || group === undefined) return;
-    const members = new Set(group.members);
-    const svg = 'http://www.w3.org/2000/svg';
-    const shapes: SVGElement[] = [];
-
-    let top: { x: number; y: number } | null = null;
-    for (const member of group.members) {
-      const node = this.graph.getNode(member);
-      if (node === undefined) continue;
-      const height = nodeHeight(this.graph.schemaOf(member));
-      const rect = document.createElementNS(svg, 'rect');
-      rect.setAttribute('x', String(node.position.x - HALO_PAD));
-      rect.setAttribute('y', String(node.position.y - HALO_PAD));
-      rect.setAttribute('width', String(NODE_WIDTH + HALO_PAD * 2));
-      rect.setAttribute('height', String(height + HALO_PAD * 2));
-      rect.setAttribute('rx', '12');
-      shapes.push(rect);
-      if (top === null || node.position.y < top.y || (node.position.y === top.y && node.position.x < top.x)) {
-        top = node.position;
-      }
-
-      // Each wire from one member to another, broadened, so the tint reads as
-      // one region rather than islands.
-      for (const edge of this.graph.outgoingEdges(member)) {
-        if (!members.has(edge.to.node)) continue;
-        const from = this.outputAnchor(edge.from);
-        const to = this.inputAnchor(edge.to);
-        const bridge = document.createElementNS(svg, 'path');
-        bridge.setAttribute('d', wirePath(from.x, from.y, to.x, to.y));
-        bridge.setAttribute('class', 'group-bridge');
-        bridge.setAttribute('stroke-width', String(HALO_BRIDGE));
-        shapes.push(bridge);
+  /** Where a frame is: round whatever it holds, as it stands now. */
+  private frameRect(groupId: GroupId): { left: number; top: number; right: number; bottom: number } | null {
+    let left = Infinity;
+    let top = Infinity;
+    let right = -Infinity;
+    let bottom = -Infinity;
+    const take = (l: number, t: number, r: number, b: number): void => {
+      left = Math.min(left, l);
+      top = Math.min(top, t);
+      right = Math.max(right, r);
+      bottom = Math.max(bottom, b);
+    };
+    const seen = new Set<string>();
+    for (const nodeId of this.graph.nodesIn(groupId)) {
+      const unit = unitWithin(this.graph, this.display, groupId, nodeId);
+      if (unit === null) continue;
+      const key = `${unit.kind}:${unit.id}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      if (unit.kind === 'node') {
+        const at = this.graph.requireNode(nodeId).position;
+        take(at.x, at.y, at.x + NODE_WIDTH, at.y + nodeHeight(this.graph.schemaOf(nodeId)));
+      } else if (this.display.get(unit.id) === 'box') {
+        const at = this.graph.requireGroup(unit.id).position;
+        const height = this.boxes.get(unit.id)?.box.height ?? 0;
+        take(at.x, at.y, at.x + NODE_WIDTH, at.y + height);
+      } else {
+        const inner = this.frameRect(unit.id);
+        if (inner !== null) take(inner.left, inner.top, inner.right, inner.bottom);
       }
     }
-    frame.halo.replaceChildren(...shapes);
+    if (!Number.isFinite(left)) return null;
+    return {
+      left: left - GROUP_PAD,
+      top: top - GROUP_PAD - GROUP_HEADER,
+      right: right + GROUP_PAD,
+      bottom: bottom + GROUP_PAD,
+    };
+  }
 
-    if (top !== null) {
-      frame.tab.style.left = `${top.x - HALO_PAD}px`;
-      frame.tab.style.top = `${top.y - HALO_PAD - FRAME_TAB + 4}px`;
+  private positionFrames(): void {
+    for (const [groupId, frame] of this.frames) {
+      if (this.graph.getGroup(groupId) === undefined) continue;
+      const rect = this.frameRect(groupId);
+      if (rect === null) continue;
+      frame.style.left = `${rect.left}px`;
+      frame.style.top = `${rect.top}px`;
+      frame.style.width = `${rect.right - rect.left}px`;
+      frame.style.height = `${rect.bottom - rect.top}px`;
     }
+  }
+
+  /** The rolled-up group whose box this node is drawn in, if any. */
+  private boxOf(nodeId: NodeId): GroupId | undefined {
+    return rolledUpGroupOf(this.graph, nodeId, this.display)?.id;
   }
 
   private positionBox(groupId: GroupId): void {
@@ -929,33 +958,43 @@ export class NodeEditor {
     view.element.style.top = `${group.position.y}px`;
   }
 
-  /** Gathers nodes into a group, rolled up: grouping is asked for to tidy. */
+  /**
+   * Gathers what is picked into a group, rolled up: grouping is asked for to
+   * tidy. A group whose nodes are all picked goes in whole, so boxes can be
+   * gathered into a bigger box.
+   */
   groupPicked(nodeIds: readonly NodeId[]): void {
-    const refusal = canGroup(this.graph, nodeIds);
-    if (refusal !== null) {
-      this.flash(refusal);
+    const plan = planGroup(this.graph, nodeIds);
+    if (typeof plan === 'string') {
+      this.flash(plan);
       return;
     }
     this.callbacks.onBeforeChange();
-    const group = this.graph.addGroup(nodeIds);
+    const group = makeGroup(this.graph, plan);
     this.graph.setGroupCollapsed(group.id, true);
     this.picked.clear();
     this.select(null);
     this.selectGroup(group.id);
-    this.notify(`${nodeIds.length} nodes rolled up — ▸ opens them`, false);
+    const count = plan.nodes.length + plan.groups.length;
+    this.notify(`${count} rolled up into ${groupName(this.graph, group)} — ▸ opens it`, false);
   }
 
   private setRolledUp(groupId: GroupId, rolledUp: boolean): void {
     const group = this.graph.getGroup(groupId);
     if (group === undefined) return;
     if (rolledUp) {
-      const between = betweenNode(this.graph, new Set(group.members));
+      const between = betweenNode(this.graph, new Set(this.graph.nodesIn(groupId)));
       if (between !== null) {
         const name = this.graph.getNode(between)?.label ?? this.graph.schemaOf(between).label;
         this.flash(`${name} is wired between its nodes`);
         return;
       }
       this.callbacks.onBeforeChange();
+      // The box goes where the frame's corner was, which is where the eye is.
+      const rect = this.frameRect(groupId);
+      if (rect !== null && group.pinned !== true) {
+        this.graph.setGroupPosition(groupId, { x: rect.left, y: rect.top });
+      }
       this.graph.setGroupCollapsed(groupId, true);
       return;
     }
@@ -966,7 +1005,7 @@ export class NodeEditor {
   private beginGroupRename(groupId: GroupId): void {
     const host =
       this.boxes.get(groupId)?.element.querySelector('.node-title') ??
-      this.frames.get(groupId)?.tab.querySelector('.group-title');
+      this.frames.get(groupId)?.querySelector('.group-title');
     if (!(host instanceof HTMLElement)) return;
     const group = this.graph.requireGroup(groupId);
 
@@ -1002,7 +1041,7 @@ export class NodeEditor {
 
   /** Where a wire meets an output, in graph space: on the node, or its box. */
   private outputAnchor(ref: PortRef): { x: number; y: number } {
-    const group = rolledUpGroupOf(this.graph, ref.node);
+    const group = rolledUpGroupOf(this.graph, ref.node, this.display);
     const box = group === undefined ? undefined : this.boxes.get(group.id);
     if (group !== undefined && box !== undefined) {
       return { x: group.position.x + NODE_WIDTH, y: group.position.y + box.box.outputY(ref.node, ref.port) };
@@ -1015,7 +1054,7 @@ export class NodeEditor {
   }
 
   private inputAnchor(ref: PortRef): { x: number; y: number } {
-    const group = rolledUpGroupOf(this.graph, ref.node);
+    const group = rolledUpGroupOf(this.graph, ref.node, this.display);
     const box = group === undefined ? undefined : this.boxes.get(group.id);
     if (group !== undefined && box !== undefined) {
       return { x: group.position.x, y: group.position.y + box.box.inputY(ref.node, ref.port) };
@@ -1084,8 +1123,26 @@ export class NodeEditor {
     if (target.closest('.menu') !== null) return;
     this.closeMenu();
 
-    // Only the primary button works the canvas. Right-clicking a node's header
-    // would otherwise start dragging it out from under its own menu.
+    // The middle button pans, wherever it is pressed, so the left button is
+    // free to select — on a node, or by dragging a box across the canvas.
+    if (event.button === 1) {
+      // Also keeps the browser's own middle-button autoscroll from starting.
+      event.preventDefault();
+      this.container.focus();
+      this.drag = {
+        kind: 'pan',
+        pointerId: event.pointerId,
+        startX: event.clientX,
+        startY: event.clientY,
+        panX: this.pan.x,
+        panY: this.pan.y,
+      };
+      this.container.classList.add('editor-panning');
+      this.container.setPointerCapture(event.pointerId);
+      return;
+    }
+    // Right-clicking a node's header would otherwise start dragging it out from
+    // under its own menu.
     if (event.button !== 0) return;
     this.container.focus();
 
@@ -1105,15 +1162,15 @@ export class NodeEditor {
       return;
     }
 
-    // A rolled-up box, or an open group's tab: the group as a whole.
+    // A rolled-up box, or an open group's title bar: the group as a whole.
     const groupEl = target.closest<HTMLElement>('[data-group-id]');
     if (groupEl !== null && groupEl.dataset.groupId !== undefined) {
       const groupId = groupEl.dataset.groupId;
       const group = this.graph.getGroup(groupId);
       if (group === undefined) return;
-      if (!groupEl.classList.contains('node-rollup')) {
-        // The tab of an open group picks everything in it, ready to move on.
-        this.pickAll(group.members, event.shiftKey || event.ctrlKey || event.metaKey);
+      if (event.shiftKey || event.ctrlKey || event.metaKey) {
+        event.preventDefault();
+        this.pickAll(this.graph.nodesIn(groupId), true);
         return;
       }
       this.selectGroup(groupId);
@@ -1162,9 +1219,13 @@ export class NodeEditor {
       return;
     }
 
-    if (event.shiftKey) {
-      // Shift-dragging the background picks every node the box touches.
+    {
+      // Dragging across the background picks every node the box touches;
+      // with Shift or Ctrl, on top of what is picked already. A click that
+      // goes nowhere picks nothing, which is how a selection is let go of.
       event.preventDefault();
+      const additive = event.shiftKey || event.ctrlKey || event.metaKey;
+      if (!additive) this.select(null);
       const start = this.toGraphPoint(event);
       const element = document.createElement('div');
       element.className = 'editor-marquee';
@@ -1179,19 +1240,7 @@ export class NodeEditor {
       };
       this.updateMarquee(start);
       this.container.setPointerCapture(event.pointerId);
-      return;
     }
-
-    this.select(null);
-    this.drag = {
-      kind: 'pan',
-      pointerId: event.pointerId,
-      startX: event.clientX,
-      startY: event.clientY,
-      panX: this.pan.x,
-      panY: this.pan.y,
-    };
-    this.container.setPointerCapture(event.pointerId);
   }
 
   private startWireDrag(event: PointerEvent, port: HTMLElement): void {
@@ -1283,6 +1332,20 @@ export class NodeEditor {
         drag.captured = true;
         this.callbacks.onBeforeChange();
       }
+      // An open group carries everything in it along; a box has nothing
+      // drawn inside it to carry.
+      if (this.display.get(drag.groupId) !== 'box') {
+        const dx = next.x - current.x;
+        const dy = next.y - current.y;
+        for (const nodeId of this.graph.nodesIn(drag.groupId)) {
+          const at = this.graph.requireNode(nodeId).position;
+          this.graph.setPosition(nodeId, { x: at.x + dx, y: at.y + dy });
+        }
+        for (const inner of this.graph.allGroups()) {
+          if (inner.id === drag.groupId || !this.graph.groupWithin(inner.id, drag.groupId)) continue;
+          this.graph.setGroupPosition(inner.id, { x: inner.position.x + dx, y: inner.position.y + dy });
+        }
+      }
       this.graph.setGroupPosition(drag.groupId, next);
       this.callbacks.onGroupDragged?.(drag.groupId, next);
       return;
@@ -1338,7 +1401,7 @@ export class NodeEditor {
     for (const [groupId, view] of this.boxes) {
       const group = this.graph.requireGroup(groupId);
       if (touches(group.position.x, group.position.y, NODE_WIDTH, view.box.height)) {
-        for (const member of group.members) picked.add(member);
+        for (const member of this.graph.nodesIn(groupId)) picked.add(member);
       }
     }
     this.picked = picked;
@@ -1382,6 +1445,7 @@ export class NodeEditor {
     this.ghost?.remove();
     this.ghost = null;
     if (this.drag?.kind === 'marquee') this.drag.element.remove();
+    this.container.classList.remove('editor-panning');
     this.drag = null;
   }
 
@@ -1512,7 +1576,7 @@ export class NodeEditor {
       this.callbacks.onSelectionChanged(null);
     }
     this.selectedGroup = groupId;
-    this.picked = new Set(group.members);
+    this.picked = new Set(this.graph.nodesIn(group.id));
     this.applySelection();
   }
 
@@ -1524,9 +1588,12 @@ export class NodeEditor {
     for (const [groupId, view] of this.boxes) {
       // The selection made elsewhere — a body clicked in the view — may be a
       // node inside the box, and the box is all there is to light up.
-      const members = this.graph.getGroup(groupId)?.members ?? [];
+      const members = this.graph.getGroup(groupId) === undefined ? [] : this.graph.nodesIn(groupId);
       const holdsSelected = this.selected !== null && members.includes(this.selected);
       view.element.classList.toggle('node-selected', groupId === this.selectedGroup || holdsSelected);
+    }
+    for (const [groupId, frame] of this.frames) {
+      frame.classList.toggle('group-selected', groupId === this.selectedGroup);
     }
   }
 
@@ -1546,7 +1613,7 @@ export class NodeEditor {
       view.element.classList.toggle('node-beyond', this.beyond.has(nodeId));
     }
     for (const [groupId, view] of this.boxes) {
-      const members = this.graph.getGroup(groupId)?.members ?? [];
+      const members = this.graph.getGroup(groupId) === undefined ? [] : this.graph.nodesIn(groupId);
       view.element.classList.toggle('node-marker', this.marker !== null && members.includes(this.marker));
       view.element.classList.toggle('node-beyond', members.length > 0 && members.every((id) => this.beyond.has(id)));
     }
@@ -1578,7 +1645,7 @@ export class NodeEditor {
     // A box reports the worst of what is inside it: an error hidden in a
     // rolled-up chain must still be seen.
     for (const [groupId, view] of this.boxes) {
-      const members = this.graph.getGroup(groupId)?.members ?? [];
+      const members = this.graph.getGroup(groupId) === undefined ? [] : this.graph.nodesIn(groupId);
       const reports = members.map((id) => byNode.get(id));
       const failed = reports.find((report) => report?.status === 'error');
       const status: NodeStatus | 'stale' =
@@ -1611,7 +1678,7 @@ export class NodeEditor {
     // gliding to its place, and revealing the start of the glide would leave
     // it off the edge by the time it arrives. A node inside a rolled-up box is
     // wherever the box is.
-    const group = rolledUpGroupOf(this.graph, nodeId);
+    const group = rolledUpGroupOf(this.graph, nodeId, this.display);
     const box = group === undefined ? undefined : this.boxes.get(group.id);
     const position =
       group !== undefined
@@ -1643,7 +1710,7 @@ export class NodeEditor {
     let maxY = -Infinity;
 
     for (const node of nodes) {
-      if (rolledUpGroupOf(this.graph, node.id) !== undefined) continue;
+      if (this.boxOf(node.id) !== undefined) continue;
       const schema = this.graph.schemaOf(node.id);
       minX = Math.min(minX, node.position.x);
       minY = Math.min(minY, node.position.y);
@@ -1651,11 +1718,20 @@ export class NodeEditor {
       maxY = Math.max(maxY, node.position.y + nodeHeight(schema));
     }
     for (const group of this.graph.allGroups()) {
-      if (!isRolledUp(this.graph, group)) continue;
-      minX = Math.min(minX, group.position.x);
-      minY = Math.min(minY, group.position.y);
-      maxX = Math.max(maxX, group.position.x + NODE_WIDTH);
-      maxY = Math.max(maxY, group.position.y + rollupBox(this.graph, group).height);
+      const kind = this.display.get(group.id);
+      if (kind === 'box') {
+        minX = Math.min(minX, group.position.x);
+        minY = Math.min(minY, group.position.y);
+        maxX = Math.max(maxX, group.position.x + NODE_WIDTH);
+        maxY = Math.max(maxY, group.position.y + rollupBox(this.graph, group).height);
+      } else if (kind === 'open' || kind === 'loose') {
+        const rect = this.frameRect(group.id);
+        if (rect === null) continue;
+        minX = Math.min(minX, rect.left);
+        minY = Math.min(minY, rect.top);
+        maxX = Math.max(maxX, rect.right);
+        maxY = Math.max(maxY, rect.bottom);
+      }
     }
 
     const width = this.container.clientWidth;
