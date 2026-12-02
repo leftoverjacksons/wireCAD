@@ -323,21 +323,70 @@ Two meanings, distinguished from the start even though only one is built first:
   accepted. Content addressing suits this: a version *is* a hash, and two designs
   using the same version share the result.
 
-**Storage.** Today a design is a `.json` file, plus an autosave in the browser's
-local storage. The hosted copy is a static GitHub Pages site with no server, and
-the library has to work across machines, so it needs storage outside the browser.
-The candidates:
+**Storage: a private GitHub repository, decided.** Today a design is a `.json`
+file, plus an autosave in the browser's local storage. The hosted copy is a
+static GitHub Pages site with no server, and the library has to work across
+machines, so it needs storage outside the browser. Three were weighed:
 
-| | Across machines | Needs | Against |
-|---|---|---|---|
-| A folder on disk, through the browser's file-system access | Only if the folder is synced (Dropbox, OneDrive, iCloud) | Chromium | Sync conflicts are the sync client's to resolve, silently |
-| A GitHub repository, through its API | Yes | A token pasted once; GitHub's API accepts calls from a page, its sign-in flow does not | History and conflicts come with it, but only for someone with GitHub |
-| A hosted store (S3-like, or a small database service) | Yes | An account and a key, or a small server | Something to run and pay for |
+| | Across machines | Two machines saving one design | History | Needs |
+|---|---|---|---|---|
+| A synced folder, through the browser's file-system access | Only with the sync client; Chromium only; no phone | Both kept as a "conflicted copy", silently | None | Nothing |
+| **A GitHub repository, through its API** | Any browser, phone included | **A stale save is refused** | **Every save is a commit** | A token pasted once |
+| A hosted database service | Yes | As built | To be built | An account, a schema, perhaps cost |
 
-This is undecided. Whatever is chosen, the library's format is plain files, one
-per design, with component versions named by hash, so that the store can be
-changed without changing the format. A designer's library should outlive any one
-place it is kept.
+GitHub wins on the three that matter most here:
+
+- **Stale writes are refused.** GitHub's contents API replaces a file only when
+  told which version is being replaced. A laptop saving over a change made on the
+  desktop is refused, and wireCAD can say so. A synced folder does the opposite:
+  it keeps both and tells no one.
+- **Versions already exist.** Library links (piece 14) need "this design uses
+  version X of the button". A commit is that, so links point at commits rather
+  than at a versioning scheme of our own.
+- **No server.** `api.github.com` accepts requests from a page, so the Pages
+  site can talk to it directly.
+
+What it costs, and the answers:
+
+- **Sign-in.** GitHub's OAuth token exchange does not accept requests from a
+  page, so a "Sign in with GitHub" button needs a server. Until there is one, the
+  owner makes a **fine-grained personal access token**, limited to the library
+  repository, with *Contents: read and write* and nothing else, and pastes it in
+  once. A small Cloudflare Worker could add a real sign-in later without changing
+  anything else.
+- **The token lives in the browser's storage**, where anything that ever ran
+  script on the hosted page could read it. Limiting it to one private repository
+  limits what that could reach.
+- **Large files.** The API takes files up to about 100 MB. Designs are small; STEP
+  imports (piece 16) may not be, and Git LFS is the answer if they come to need it.
+- **No live co-editing.** Several people editing one design at the same moment
+  would need a hosted database. Nothing planned needs that.
+
+How it works:
+
+- **Saving to the library is a deliberate act**, one commit per save. Autosave
+  stays local: a commit per autosave would bury the history in noise.
+- **One save, one commit, however many files.** A design and the component
+  versions it adds are written through the Git Data API (blobs, a tree, a commit,
+  then the branch moved), so a save is never half written.
+- **A local cache** in IndexedDB holds what has been opened, so the library is
+  fast and readable offline.
+- **Files are written to be diffed**: keys in a fixed order and indented, so a
+  commit's diff reads as what changed in the design.
+- **The store is behind a small interface** (list, read, write with the version
+  being replaced), so a synced folder can be added later as a second store
+  without touching anything else.
+
+The library repository is laid out as:
+
+```
+designs/<name>.json       one design
+components/<hash>.json    a component's subgraph, named by its content hash
+index.json                names, descriptions and thumbnails, for browsing
+```
+
+The format is plain files whatever the store, so that a designer's library can
+outlive any one place it is kept.
 
 ## The structure tree
 
@@ -389,7 +438,7 @@ read-only stage is where it can be judged before the work of editing is spent.
 | 10 | Joint solver: rigid, slider, revolute, cylindrical, planar, ball, with limits; pose saved | 8 | not started |
 | 11 | Insertion joint | 10 | not started |
 | 12 | Configurations | 8 | not started |
-| 13 | Library: store chosen; save designs; take a component with its dependencies, by copy | 6 | not started |
+| 13 | Library in a GitHub repository: save designs; take a component with its dependencies, by copy | 6 | not started |
 | 14 | Library links: versions by hash, offered updates | 13 | not started |
 | 15 | Alternatives: declared interfaces, checked swaps | 9, 12 | not started |
 | 16 | STEP import as a reference component, not editable | 6 | not started |
@@ -400,7 +449,6 @@ whenever surfaces become pressing.
 
 ## Open questions
 
-- **The store for the library** (piece 13). See *Storage*.
 - **How an instance with its own parameters is evaluated**: a substitution into
   the definition's subgraph, or a copy of it (piece 8).
 - **Whether the tree as an editor is right** (piece 7). Judged once the read-only
