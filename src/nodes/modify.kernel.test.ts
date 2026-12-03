@@ -40,6 +40,31 @@ describe('Shell, on the real kernel', () => {
     return model;
   }
 
+  it('leaves every face it is given open: the base and the front', async () => {
+    const model = await shelled(null, 2);
+    // The front faces -Y; it is the only face that does, so rank 0.
+    model.graph.setInput('shell', 'faces', [0, -1, 0, 0]);
+    // Two off each end, two off the back only, two off the top only.
+    expect(model.volume('shell')).toBeCloseTo(60 * 40 * 20 - 56 * 38 * 18, 6);
+    expect(model.extent('shell')).toEqual(model.extent('body'));
+  });
+
+  it('opens several faces on a filleted body too, where the shell is built by hand', async () => {
+    const one = await shelled(4, 2);
+    const two = await shelled(4, 2);
+    two.graph.setInput('shell', 'faces', [0, 0, 1, 0]);
+    expect(two.error('shell')).toBeNull();
+    // Open top and bottom it is a tube: less wall than the cup, the same outside.
+    expect(two.volume('shell')).toBeLessThan(one.volume('shell') - 1000);
+    expect(two.extent('shell')).toEqual(one.extent('shell'));
+  });
+
+  it('refuses a list of open faces that is not four numbers each', async () => {
+    const model = await shelled(null, 2);
+    model.graph.setInput('shell', 'faces', [0, -1, 0]);
+    expect(model.error('shell')).toMatch(/four numbers each/);
+  });
+
   it('leaves walls of the given thickness round a box opened at the bottom', async () => {
     const model = await shelled(null, 2);
     // Two off each side, two off the top, nothing off the open base.

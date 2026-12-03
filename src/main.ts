@@ -1566,9 +1566,14 @@ function sketchBody(): BodyKey | null {
 function pinnedNodes(): NodeId[] {
   // A sketch measures from the body its face is on, and that body has to be
   // there to click even when something built later has replaced it.
-  const pins = [pickPin, ghostPin, nodeOrNull(edgesPin), nodeOrNull(sketchBody()), ...editPins].filter(
-    (id): id is NodeId => id !== null,
-  );
+  const pins = [
+    pickPin,
+    ghostPin,
+    nodeOrNull(edgesPin),
+    nodeOrNull(sketchBody()),
+    dialog.facePickSource?.node ?? null,
+    ...editPins,
+  ].filter((id): id is NodeId => id !== null);
   return [...new Set(pins)];
 }
 
@@ -1693,10 +1698,16 @@ worker.onmessage = (event: MessageEvent<WorkerToMain>) => {
   const ghosts = new Map<BodyKey, GhostMode>();
   // Pins are asked for by node; what comes back is each body the pin forced
   // on screen, so the half of a split nothing replaced is left alone.
+  const facing = dialog.facePickSource;
   const picking = new Set(
-    [pickPin, nodeOrNull(edgesPin), nodeOrNull(sketchBody()), ...editPins].filter(
+    [pickPin, nodeOrNull(edgesPin), nodeOrNull(sketchBody()), facing?.node ?? null, ...editPins].filter(
       (id): id is NodeId => id !== null,
     ),
+  );
+  // Faces being picked off a body its preview now stands over come off that
+  // body, drawn as outline, and not off the preview.
+  viewport.setFaceSource(
+    facing === null ? null : bodyFor(graph, facing.node, facing.port),
   );
   for (const body of message.pinnedShown) {
     if (picking.has(nodeOfBody(body))) ghosts.set(body, 'edges');

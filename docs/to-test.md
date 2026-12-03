@@ -85,6 +85,15 @@ test*.
 - [ ] **Remove from group** in a node's menu: offered for the first or last node
       of a group's chain, refused with a reason for one in the middle.
 
+### Suppression and Shell (this change)
+
+- [ ] Suppress a feature that something is built on (the starter's Body): the
+      nodes it turns off are dimmed with an **off** chip, the wires to them are
+      dashed, and the suppressed node says "turns off N". Click **off** to go to
+      the node that did it.
+- [ ] **Shell** with several open faces: click the top, then a side, then
+      Create — a box open at both. Clicking a picked face again takes it out.
+
 ### Spot checks after pull request 37
 
 That change touched how every body on screen is identified. The suites cover
@@ -109,10 +118,10 @@ decision.
 | A closed rectangle extruded as a surface showed nothing | could not reproduce | Works here; to try again (above) |
 | A Surface tab in the toolbar; a closed rectangle could be a solid or a surface | feature | **Done** (this change): a Surface tab with Extrude Surface and Offset Surface; Thicken, Stitch and Trim will join it |
 | Sketches have no arcs or curves | feature | Open; planned (piece 5c, arcs, then 5d, splines) |
-| Shell should accept several faces to leave open | feature | Open |
+| Shell should accept several faces to leave open | feature | **Done** (this change) |
 | Concentric: cannot pick existing geometry on the model to constrain a circle to | bug | **Done** (this change): a round edge comes in as its centre point, and Concentric only took two circles; it now takes a circle and a point |
 | A plane should be visible inside the model (an offset plane buried in a body) | feature | **Done** (this change): drawn across the bodies, and faintly through them where hidden |
-| Suppression: show which nodes it turns off downstream, and which node does it | feature | Open |
+| Suppression: show which nodes it turns off downstream, and which node does it | feature | **Done** (this change): an *off* chip naming the cause, dashed wires, a count on the cause |
 | Export from a right-click menu (Structure row, node), not the buttons at the top | feature | **Done** (this change) |
 | Split Body's dialog should let the pieces be named | feature | Open; needs bodies to have names of their own, which the Structure panel's renaming needs too |
 | A node at the start of a chain in a group: *Remove from group* in its menu | feature | **Done** (this change): the end of the chain can go too, never the middle |
