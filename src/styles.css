@@ -860,6 +860,33 @@ input[type='range'] {
   font-size: 10px;
 }
 
+.node[data-suppressed] .node-status {
+  color: var(--suppressed);
+  font-style: italic;
+}
+
+/* Turned off by a suppressed node upstream: dimmed, with the cause named. */
+.node[data-held-back] {
+  opacity: 0.55;
+}
+
+.node[data-held-back] .node-header {
+  border-left: 3px dashed var(--suppressed);
+}
+
+.node[data-held-back] .node-status {
+  padding: 0 6px;
+  border: 1px solid var(--suppressed);
+  border-radius: 999px;
+  color: #b6bce8;
+  cursor: pointer;
+}
+
+.wire.wire-held {
+  stroke: var(--suppressed);
+  stroke-dasharray: 5 4;
+}
+
 .node-eye {
   z-index: 3;
   flex: 0 0 auto;

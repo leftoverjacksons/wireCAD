@@ -334,6 +334,11 @@ export class Viewport {
   /** While set, only this body's edges can be picked. */
   private edgeSource: BodyKey | null = null;
   /**
+   * While set, only this body's faces can be picked — though it may be drawn
+   * as outline only, under the preview of what is being made from it.
+   */
+  private faceSource: BodyKey | null = null;
+  /**
    * Bodies drawn only as an outline because the view is rolled back past them.
    * They are a picture of what is built on the point being looked at, not
    * something to work on, and they sit almost exactly where the body being
@@ -879,7 +884,12 @@ export class Viewport {
     );
     this.raycaster.setFromCamera(ndc, this.camera);
 
-    const hit = this.raycaster.intersectObjects(this.pickableMeshes(), false)[0];
+    const source = this.faceSource === null ? undefined : this.meshes.get(this.faceSource);
+    // A mesh drawn as outline is still there to ray-cast against: three does
+    // not skip what is hidden, which is what lets a face be picked off a body
+    // its preview stands over.
+    const targets = source !== undefined ? [source] : this.pickableMeshes();
+    const hit = this.raycaster.intersectObjects(targets, false)[0];
     if (hit === undefined) return null;
 
     const body = hit.object.userData.body as BodyKey | undefined;
@@ -1254,6 +1264,11 @@ export class Viewport {
       this.applyMaterials(key);
       this.applyEdgeMaterials(key);
     }
+  }
+
+  /** Restrict face picking to one body, so a preview cannot swallow the clicks. */
+  setFaceSource(body: BodyKey | null): void {
+    this.faceSource = body;
   }
 
   /** Restrict edge picking to one body, so a preview cannot swallow the clicks. */

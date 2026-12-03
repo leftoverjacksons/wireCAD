@@ -191,6 +191,54 @@ check(
   `${restored.toFixed(0)} mm3`,
 );
 
+// ----------------------------------------- what a suppression turns off
+
+// The block's extrude hands nothing on when held back, so the bore built on it
+// has nothing to cut: it is off, and the graph says so and says why.
+await openMenu('Body');
+await choose('suppress');
+await page.evaluate(() => window.__settle());
+await page.waitForTimeout(400);
+const off = await page.evaluate(() => {
+  const view = (label) => document.querySelector(`.node[data-node-id="${window.__idOf(label)}"]`);
+  const bore = view('Bore');
+  const body = view('Body');
+  return {
+    heldBack: bore?.dataset.heldBack === 'true',
+    status: bore?.querySelector('.node-status')?.textContent ?? '',
+    why: bore?.querySelector('.node-status')?.title ?? '',
+    count: body?.querySelector('.node-status')?.textContent ?? '',
+    dashed: document.querySelectorAll('path.wire.wire-held').length,
+  };
+});
+check(
+  'what it turns off says so ',
+  off.heldBack && off.status === 'off' && /Body is suppressed/.test(off.why),
+  JSON.stringify(off),
+);
+check('and the cause counts it   ', off.count === 'turns off 1', off.count);
+check('the wire to it is dashed  ', off.dashed === 1, `${off.dashed} dashed`);
+if (process.env.SHOTS_DIR) {
+  await page.locator('#node-editor').screenshot({ path: `${process.env.SHOTS_DIR}/suppression-graph.png` });
+}
+
+// Clicking "off" goes to the node that did it.
+await page.evaluate(() => window.wirecad.editor.reveal(window.__idOf('Bore')));
+await page.waitForTimeout(500);
+await page.locator(`.node[data-node-id="${await page.evaluate(() => window.__idOf('Bore'))}"] .node-status`).click();
+await page.waitForTimeout(300);
+const went = await page.evaluate(() => document.querySelector('.node.node-selected')?.dataset.nodeId ?? null);
+check(
+  'clicking it selects the cause',
+  went === (await page.evaluate(() => window.__idOf('Body'))),
+  String(went),
+);
+await openMenu('Body');
+await choose('unsuppress');
+await page.evaluate(() => window.__settle());
+const clear = await page.evaluate(() => document.querySelectorAll('.node[data-held-back], path.wire.wire-held').length);
+check('letting go clears it all  ', clear === 0, `${clear} still marked`);
+
 // ------------------------------------------------------ deleting from the middle
 
 // A fillet on the end of the chain, so the bore has something reading it.

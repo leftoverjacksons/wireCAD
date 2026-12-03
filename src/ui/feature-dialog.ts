@@ -1,7 +1,7 @@
 import { bodyKey, bodyOf, type BodyKey } from '../core/body.js';
 import type { Graph } from '../core/graph.js';
 import { removeAndHeal } from '../core/rewire.js';
-import type { NodeId, PortId, PortRef, Vec3 } from '../core/types.js';
+import type { NodeId, PortId, PortRef, Value, Vec3 } from '../core/types.js';
 import type { FeatureSpec, OperandSpec, PlaneChoice } from './features.js';
 import type { EdgeRef } from '../nodes/edges.js';
 import type { FaceRef } from '../nodes/faceref.js';
@@ -79,6 +79,11 @@ export class FeatureDialog {
   private readonly element: HTMLElement;
   private spec: FeatureSpec | null = null;
   private readonly chosen = new Map<string, OperandChoice>();
+  /**
+   * The faces after the first, for a face operand that takes several (Shell's
+   * open faces). The first is the operand's own choice, as it always was.
+   */
+  private moreFaces: PickedFace[] = [];
   private readonly numbers = new Map<string, number>();
   private readonly choices = new Map<string, string>();
   private armedOperand: string | null = null;
@@ -134,6 +139,19 @@ export class FeatureDialog {
     return this.armedOperand !== null;
   }
 
+  /**
+   * The body several faces are being picked off, while they are: the preview
+   * stands over it, so it is kept on screen and is what clicks pick from.
+   */
+  get facePickSource(): { node: NodeId; port?: PortId } | null {
+    const spec = this.spec;
+    if (spec === null || this.armedOperand === null) return null;
+    const operand = spec.operands.find((o) => o.id === this.armedOperand);
+    if (operand?.type !== 'face' || operand.many !== true) return null;
+    const choice = this.chosen.get(operand.id);
+    return choice?.kind === 'face' ? { node: choice.nodeId, port: choice.port } : null;
+  }
+
   /** True while the armed slot wants edges rather than a body or a face. */
   get isPickingEdges(): boolean {
     const spec = this.spec;
@@ -163,6 +181,7 @@ export class FeatureDialog {
     this.spec = spec;
     this.editing = null;
     this.chosen.clear();
+    this.moreFaces = [];
     this.numbers.clear();
     this.choices.clear();
     this.armedOperand = null;
@@ -208,6 +227,7 @@ export class FeatureDialog {
 
     this.spec = spec;
     this.chosen.clear();
+    this.moreFaces = [];
     this.numbers.clear();
     this.choices.clear();
     this.armedOperand = null;
@@ -256,6 +276,17 @@ export class FeatureDialog {
           },
           rank: Number(this.graph.inputValue(nodeId, 'rank') ?? 0),
         });
+        if (operand.many === true) {
+          const stored = this.graph.inputValue(nodeId, 'faces');
+          const list = Array.isArray(stored) ? stored.map((value) => Number(value)) : [];
+          this.moreFaces = [];
+          for (let i = 0; i + 3 < list.length; i += 4) {
+            this.moreFaces.push({
+              normal: { x: list[i]!, y: list[i + 1]!, z: list[i + 2]! },
+              rank: list[i + 3]!,
+            });
+          }
+        }
         continue;
       }
 
@@ -399,6 +430,11 @@ export class FeatureDialog {
           `${operand.id}=face:${choice.nodeId}/${choice.port ?? ''}:${choice.rank}:${x},${y},${z}`,
         );
       } else parts.push(`${operand.id}=node:${choice.nodeId}/${choice.port ?? ''}`);
+      if (operand.many === true) {
+        parts.push(
+          `+${this.moreFaces.map((face) => `${face.normal.x},${face.normal.y},${face.normal.z}:${face.rank}`).join(';')}`,
+        );
+      }
     }
     if (this.edges !== null) {
       parts.push(`edges=${this.edges.nodeId}:${[...this.edges.picks.keys()].sort().join('.')}`);
@@ -518,7 +554,38 @@ export class FeatureDialog {
         this.setMessage('That face is not on a solid');
         return false;
       }
+      const current = this.chosen.get(armed);
+      if (operand.many === true && current?.kind === 'face') {
+        if (current.nodeId !== nodeId || current.port !== port) {
+          this.setMessage('All the faces have to be on one body');
+          return false;
+        }
+        const same = (a: PickedFace): boolean =>
+          a.rank === face.rank &&
+          Math.abs(a.normal.x - face.normal.x) < 1e-6 &&
+          Math.abs(a.normal.y - face.normal.y) < 1e-6 &&
+          Math.abs(a.normal.z - face.normal.z) < 1e-6;
+        // A set, as picked edges are: clicking one already in it takes it out.
+        if (same(current)) {
+          const next = this.moreFaces.shift();
+          if (next === undefined) this.chosen.delete(armed);
+          else this.chosen.set(armed, { ...current, normal: next.normal, rank: next.rank });
+        } else {
+          const at = this.moreFaces.findIndex(same);
+          if (at >= 0) this.moreFaces.splice(at, 1);
+          else this.moreFaces.push({ normal: face.normal, rank: face.rank });
+        }
+        this.render();
+        this.refreshPreview();
+        return true;
+      }
       this.chosen.set(armed, { kind: 'face', nodeId, port, normal: face.normal, rank: face.rank });
+      if (operand.many === true) {
+        // Stay armed: there may be more faces to come.
+        this.render();
+        this.refreshPreview();
+        return true;
+      }
       this.advance();
       return true;
     }
@@ -740,6 +807,9 @@ export class FeatureDialog {
   private describe(choice: OperandChoice): string {
     const label = this.describePort(choice.nodeId, choice.port);
     if (choice.kind === 'copy') return `Face of ${label}, copied`;
+    if (choice.kind === 'face' && this.moreFaces.length > 0) {
+      return `${this.moreFaces.length + 1} faces of ${label}`;
+    }
     return choice.kind === 'face' ? `Face of ${label} (rank ${choice.rank})` : label;
   }
 
@@ -1037,7 +1107,7 @@ export class FeatureDialog {
     const created: NodeId[] = [];
 
     try {
-      const numbers: Record<string, number | string> = Object.fromEntries(this.inputValues());
+      const numbers: Record<string, Value> = Object.fromEntries(this.inputValues());
 
       const operands: Record<string, PortRef> = {};
       for (const operand of spec.operands) {
@@ -1073,6 +1143,14 @@ export class FeatureDialog {
           numbers.ny = choice.normal.y;
           numbers.nz = choice.normal.z;
           numbers.rank = choice.rank;
+          if (operand.many === true) {
+            numbers.faces = this.moreFaces.flatMap((face) => [
+              face.normal.x,
+              face.normal.y,
+              face.normal.z,
+              face.rank,
+            ]);
+          }
           continue;
         }
 

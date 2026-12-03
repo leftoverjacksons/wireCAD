@@ -321,9 +321,13 @@ is ready, typically around two seconds.
   be rewired into the other. Picking nothing and wiring a solid straight into
   the node still takes every edge, which is what these nodes did before
   selections existed. **Shell** hollows it to
-  a wall thickness, leaving open whichever face you click — the opening is
-  stored as the same normal-and-rank reference a face plane uses, so it survives
-  the model changing underneath it.
+  a wall thickness, leaving open whichever faces you click — as many as you
+  like, a box open at the top and at one end, say. Clicking a face already
+  picked takes it out again. The preview of the shell stands over the body as
+  you go, and the body stays on screen in outline underneath it, which is what
+  the next click picks from. Each opening is stored as the same
+  normal-and-rank reference a face plane uses, so it survives the model
+  changing underneath it.
 - **Filleting before shelling** is the usual order for a moulded part, and it
   works: the wall stays uniform through the corners and each inner radius comes
   out as the outer radius minus the wall. The one rule is that every fillet
@@ -544,6 +548,14 @@ stays cached, so it is cheap to adjust a radius and try again.
   has nothing to hand on but the solid it was asked not to make, and the menu
   says so. The setting is part of the document, so it saves and undoes with
   everything else.
+- **What a suppression turns off** — a held-back feature that hands nothing on,
+  or hands nothing through one of its outputs, leaves what was built on it with
+  nothing to work on. The graph says so: each node turned off is dimmed with an
+  *off* chip naming the suppressed node that did it, and clicking the chip goes
+  there; the wires that now carry nothing are dashed; and the suppressed node
+  says how many it turned off. A node that still evaluates, built on what was
+  handed through, is not marked: it was not turned off, only given the model
+  as it was without the feature.
 - **Sidebar sliders** — drive the same ports the node editor exposes, so moving
   one updates the other.
 

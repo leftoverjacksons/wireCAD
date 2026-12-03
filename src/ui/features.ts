@@ -1,7 +1,7 @@
 import { bodyKey, type BodyKey } from '../core/body.js';
 import type { Graph } from '../core/graph.js';
 import { spliceAfter } from '../core/rewire.js';
-import type { DataType, NodeId, PortId, PortRef, Vec3 } from '../core/types.js';
+import type { DataType, NodeId, PortId, PortRef, Value, Vec3 } from '../core/types.js';
 import { EDGE_STRIDE } from '../nodes/edges.js';
 import { EXTRUDE_OPERATIONS } from '../nodes/solid.js';
 import { COLUMN_GAP, NODE_WIDTH, ROW_GAP, nodeHeight } from './metrics.js';
@@ -33,6 +33,12 @@ export interface OperandSpec {
    * way a face clicked for a plane becomes a Face Plane node.
    */
   copiesFace?: boolean;
+  /**
+   * For a face operand: several faces of the one body, not one. Clicking
+   * another adds it, clicking one already picked takes it out, and the
+   * operand stays waiting for more until the dialog is done.
+   */
+  many?: boolean;
 }
 
 export interface NumberSpec {
@@ -191,7 +197,7 @@ export const tabs: readonly FeatureTab[] = [
             id: 'shell',
             label: 'Shell',
             nodeType: 'solid.shell',
-            operands: [{ id: 'solid', label: 'Open face', type: 'face' }],
+            operands: [{ id: 'solid', label: 'Open faces', type: 'face', many: true }],
             numbers: [{ id: 'thickness', label: 'Thickness', value: 2 }],
           },
           {
@@ -545,7 +551,7 @@ export function buildFeature(
   graph: Graph,
   spec: FeatureSpec,
   operands: Record<string, PortRef>,
-  numbers: Record<string, number | string>,
+  numbers: Record<string, Value>,
   /**
    * The point in the history being worked at, if the view is rolled back to
    * one. A feature built on that node goes in *there* rather than on the end,

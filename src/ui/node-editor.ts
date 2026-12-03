@@ -1,3 +1,4 @@
+import { heldBack } from '../core/suppression.js';
 import type { NodeStatus } from '../core/evaluator.js';
 import type { Graph, GraphChange } from '../core/graph.js';
 import type { GroupDisplay } from '../core/groups.js';
@@ -586,6 +587,18 @@ export class NodeEditor {
 
     const statusEl = document.createElement('span');
     statusEl.className = 'node-status';
+    // On a node a suppression turned off, the status names the suppressed
+    // node, and clicking it goes there: who did this is one click away.
+    statusEl.addEventListener('pointerdown', (event) => {
+      if (statusEl.dataset.suppressor !== undefined) event.stopPropagation();
+    });
+    statusEl.addEventListener('click', (event) => {
+      const suppressor = statusEl.dataset.suppressor;
+      if (suppressor === undefined || this.graph.getNode(suppressor) === undefined) return;
+      event.stopPropagation();
+      this.select(suppressor);
+      this.reveal(suppressor);
+    });
 
     // Only a node that can put something on screen gets the control.
     const drawable = schema.outputs.some(
@@ -1650,12 +1663,43 @@ export class NodeEditor {
     const byNode = new Map<NodeId, NodeReport>();
     for (const report of reports) byNode.set(report.nodeId, report);
 
+    // What each suppressed node turned off, so the graph can say so: the
+    // nodes, the empty wires to them, and on each the node that did it.
+    const off = heldBack(this.graph, (id) => byNode.get(id)?.status);
+    const turnedOff = new Map<NodeId, number>();
+    for (const suppressor of off.nodes.values()) {
+      turnedOff.set(suppressor, (turnedOff.get(suppressor) ?? 0) + 1);
+    }
+    const nameOf = (id: NodeId): string => {
+      const node = this.graph.getNode(id);
+      return node === undefined ? id : (node.label ?? this.graph.schemaOf(id).label);
+    };
+
     for (const [nodeId, view] of this.views) {
       const report = byNode.get(nodeId);
       const status: NodeStatus | 'stale' = report?.status ?? 'stale';
       view.element.dataset.status = status;
-      view.statusEl.textContent = status === 'error' ? 'error' : '';
       view.element.title = report?.error ?? '';
+      const suppressor = off.nodes.get(nodeId);
+      const count = turnedOff.get(nodeId) ?? 0;
+      delete view.statusEl.dataset.suppressor;
+      view.statusEl.title = '';
+      delete view.element.dataset.heldBack;
+      if (suppressor !== undefined) {
+        view.element.dataset.heldBack = 'true';
+        view.statusEl.dataset.suppressor = suppressor;
+        view.statusEl.textContent = 'off';
+        view.statusEl.title = `Turned off: ${nameOf(suppressor)} is suppressed. Click to go to it.`;
+        view.element.title = view.statusEl.title;
+      } else if (count > 0) {
+        view.statusEl.textContent = `turns off ${count}`;
+        view.statusEl.title = `Suppressed, so ${count === 1 ? 'one node' : `${count} nodes`} after it ${count === 1 ? 'has' : 'have'} nothing to work on`;
+      } else {
+        view.statusEl.textContent = status === 'error' ? 'error' : '';
+      }
+    }
+    for (const [edgeId, wire] of this.wires) {
+      wire.visible.classList.toggle('wire-held', off.edges.has(edgeId));
     }
 
     // A box reports the worst of what is inside it: an error hidden in a

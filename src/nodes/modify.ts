@@ -44,6 +44,10 @@ export const shellSchema: NodeSchema = echoDimensions({
     { id: 'ny', label: 'Open Y', type: 'number', default: 0 },
     { id: 'nz', label: 'Open Z', type: 'number', default: -1 },
     { id: 'rank', label: 'Rank', type: 'number', default: 0 },
+    // Further faces left open, four numbers each: the direction a face opens
+    // and its rank among those that open that way. The first is the four
+    // ports above, which every shell made before this had.
+    { id: 'faces', label: 'More open faces', type: 'list', default: [], hidden: true },
   ],
   outputs: [{ id: 'result', label: 'Result', type: 'geometry' }],
 });
@@ -346,12 +350,26 @@ export function createModifyNodes(oc: OpenCascadeInstance): NodeDefinition[] {
         z: requested.z / magnitude,
       };
 
+      // Every face left open: the first, and any more after it.
+      const openings: Array<{ normal: Vec3; rank: number }> = [{ normal, rank }];
+      const more = inputs.faces ?? [];
+      if (!Array.isArray(more) || more.length % 4 !== 0) {
+        throw new Error('More open faces must be four numbers each: a direction and a rank');
+      }
+      for (let i = 0; i < more.length; i += 4) {
+        const [x, y, z, r] = more.slice(i, i + 4).map((value) => Number(value));
+        const size = Math.hypot(x!, y!, z!);
+        if (!(size > 0) || !Number.isInteger(r) || r! < 0) {
+          throw new Error(`Open face ${i / 4 + 2} is not a direction and a rank`);
+        }
+        openings.push({ normal: { x: x! / size, y: y! / size, z: z! / size }, rank: r! });
+      }
+
       // The kernel's own one-shot hollow. Cleaner topology when it works, but on
       // a filleted body it reaches code this WASM build cannot run, so failure
       // here is expected rather than exceptional — fall through and model it.
-      const opening = openingFace(shape, normal, rank);
       const removed = new oc.TopTools_ListOfShape_1();
-      removed.Append_1(opening);
+      for (const open of openings) removed.Append_1(openingFace(shape, open.normal, open.rank));
       const maker = new oc.BRepOffsetAPI_MakeThickSolid_1();
       try {
         const cause = `a ${thickness} mm wall does not fit in this shape`;
@@ -382,20 +400,23 @@ export function createModifyNodes(oc: OpenCascadeInstance): NodeDefinition[] {
       // cavity's own opening face back out. Uniform wall thickness by definition,
       // and every step of it works on filleted input.
       const inner = closeOffset(offsetInward(shape, thickness), thickness);
-      const cavity = cut(shape, inner, 'hollow this shape');
-      const push = new oc.gp_Vec_4(
-        normal.x * thickness,
-        normal.y * thickness,
-        normal.z * thickness,
-      );
-      const plug = new oc.BRepPrimAPI_MakePrism_1(
-        openingFace(inner, normal, rank),
-        push,
-        false,
-        true,
-      ).Shape();
-      push.delete?.();
-      return { result: geometry(cut(cavity, plug, 'open the shell')) };
+      let hollowed = cut(shape, inner, 'hollow this shape');
+      for (const open of openings) {
+        const push = new oc.gp_Vec_4(
+          open.normal.x * thickness,
+          open.normal.y * thickness,
+          open.normal.z * thickness,
+        );
+        const plug = new oc.BRepPrimAPI_MakePrism_1(
+          openingFace(inner, open.normal, open.rank),
+          push,
+          false,
+          true,
+        ).Shape();
+        push.delete?.();
+        hollowed = cut(hollowed, plug, 'open the shell');
+      }
+      return { result: geometry(hollowed) };
     },
   };
 

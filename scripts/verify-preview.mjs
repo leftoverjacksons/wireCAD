@@ -245,6 +245,74 @@ const afterFillet = await page.evaluate(async () => {
 });
 check('and Cancel undoes it    ', !afterFillet.present, afterFillet.present ? 'still there' : 'gone');
 
+console.log('shell with more than one open face:');
+// A plain 60 x 40 x 20 block. Shell, then the top, then a side: both open,
+// the second picked off the block while the preview of the first stands over it.
+await page.evaluate(async () => {
+  const { graph } = window.wirecad;
+  graph.restore({ version: 1, nodes: [], edges: [] });
+  graph.addNode('plane.xy', { id: 'xy' });
+  graph.addNode('sketch.rectangle', { id: 'rect', inputs: { width: 60, height: 40 } });
+  graph.addNode('solid.extrude', { id: 'block', label: 'Block', inputs: { distance: 20 } });
+  graph.connect({ node: 'xy', port: 'plane' }, { node: 'rect', port: 'plane' });
+  graph.connect({ node: 'rect', port: 'profile' }, { node: 'block', port: 'profile' });
+  window.wirecad.select('block');
+  await window.__settle();
+});
+await page.getByRole('button', { name: 'Shell', exact: true }).click();
+await page.locator('.feature-dialog').waitFor({ state: 'visible', timeout: 10_000 });
+
+/** Clicks a model point, after the view says a click there lands on the block. */
+const clickFace = async (point, what) => {
+  const at = await page.evaluate((p) => {
+    const s = window.wirecad.viewport.screenPositionOf(p);
+    return {
+      ...s,
+      on: document.elementFromPoint(s.x, s.y)?.tagName ?? null,
+      hit: window.wirecad.viewport.faceAt(s.x, s.y)?.body ?? null,
+    };
+  }, point);
+  if (at.on !== 'CANVAS' || at.hit !== 'block/solid') {
+    throw new Error(`${what} is under ${at.on}, hitting ${at.hit}`);
+  }
+  await page.mouse.click(at.x, at.y);
+  await page.waitForTimeout(400);
+  await page.evaluate(() => window.__settle());
+};
+await clickFace({ x: 30, y: 20, z: 20 }, 'the top');
+// Whichever side faces this camera: +X, or -Y.
+const side = await page.evaluate(() => {
+  for (const [name, p] of [['+X', { x: 60, y: 20, z: 10 }], ['-Y', { x: 30, y: 0, z: 10 }]]) {
+    const s = window.wirecad.viewport.screenPositionOf(p);
+    const hit = window.wirecad.viewport.faceAt(s.x, s.y);
+    if (hit?.body === 'block/solid' && document.elementFromPoint(s.x, s.y)?.tagName === 'CANVAS') {
+      return { name, point: p };
+    }
+  }
+  return null;
+});
+if (side === null) throw new Error('neither side of the block is there to click');
+await clickFace(side.point, `the ${side.name} side`);
+const chip = await page.locator('.feature-dialog .feature-chip').first().textContent();
+await page.locator('.feature-dialog').getByRole('button', { name: 'Create', exact: true }).click();
+await page.waitForTimeout(500);
+const shelled = await page.evaluate(async () => {
+  window.wirecad.select(null);
+  return { ...(await window.__body('solid.shell')), faces: (() => {
+    const node = window.wirecad.graph.allNodes().find((n) => n.type === 'solid.shell');
+    return node === undefined ? null : window.wirecad.graph.inputValue(node.id, 'faces');
+  })() };
+});
+// Two off the walls that stay, nothing off the two opened.
+const expected = side.name === '+X' ? 48000 - 58 * 36 * 18 : 48000 - 56 * 38 * 18;
+check(
+  'two faces picked open both  ',
+  shelled.error === null && Array.isArray(shelled.faces) && shelled.faces.length === 4 &&
+    Math.abs(shelled.volume - expected) < 1,
+  `${chip} · ${shelled.volume?.toFixed(0)} mm3, wanted ${expected} · ${shelled.error ?? 'no error'}`,
+);
+if (process.env.SHOTS_DIR) await page.screenshot({ path: `${process.env.SHOTS_DIR}/shell-two-faces.png` });
+
 console.log(pageErrors.length === 0 ? 'no page errors' : pageErrors.slice(0, 3));
 await browser.close();
 if (failures > 0 || pageErrors.length > 0) process.exitCode = 1;
