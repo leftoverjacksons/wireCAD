@@ -128,3 +128,56 @@ describe('removeParts', () => {
     expect(d.dimensions.get('originU')).toBe(10);
   });
 });
+
+describe('a spline end held tangent, when things are deleted', () => {
+  const held = (): Draft => ({
+    sketch: {
+      points: [
+        { u: 0, v: 0 },
+        { u: 30, v: 0 },
+        { u: 20, v: 12 },
+        { u: 40, v: 5 },
+      ],
+      entities: [
+        { kind: 'line', a: 0, b: 1 },
+        { kind: 'spline', a: 1, b: 0, through: [2] },
+        { kind: 'line', a: 1, b: 3 },
+      ],
+      constraints: [{ kind: 'splineTangent', a: 1, b: 0, point: 1, dimension: 'weight1' }],
+    },
+    dimensions: new Map([['weight1', 2]]),
+  });
+
+  it('goes with the line it held to, taking its weight with it', () => {
+    const d = held();
+    removeParts(d, [0], []);
+    expect(d.sketch.constraints.some((rule) => rule.kind === 'splineTangent')).toBe(false);
+    expect(dimensionsOf(d.sketch)).not.toContain('weight1');
+    expect(d.dimensions.has('weight1')).toBe(false);
+  });
+
+  it('follows its spline and its end when something drawn before them goes', () => {
+    const d: Draft = {
+      sketch: {
+        points: [
+          { u: 50, v: 50 },
+          { u: 60, v: 50 },
+          { u: 0, v: 0 },
+          { u: 30, v: 0 },
+          { u: 20, v: 12 },
+        ],
+        entities: [
+          { kind: 'line', a: 0, b: 1 },
+          { kind: 'line', a: 2, b: 3 },
+          { kind: 'spline', a: 3, b: 2, through: [4] },
+        ],
+        constraints: [{ kind: 'splineTangent', a: 2, b: 1, point: 3, dimension: 'weight1' }],
+      },
+      dimensions: new Map([['weight1', 2]]),
+    };
+    removeParts(d, [0], [0, 1]);
+    const rule = d.sketch.constraints.find((entry) => entry.kind === 'splineTangent');
+    expect(rule).toEqual({ kind: 'splineTangent', a: 1, b: 0, point: 1, dimension: 'weight1' });
+    expect(d.dimensions.get('weight1')).toBe(2);
+  });
+});

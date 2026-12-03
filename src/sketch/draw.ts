@@ -275,6 +275,15 @@ function remap(
     case 'lockV':
       if (droppedPoints.has(constraint.point)) return null;
       return { ...constraint, point: pointMap[constraint.point]! };
+    case 'splineTangent':
+      if (droppedEntities.has(constraint.a) || droppedEntities.has(constraint.b)) return null;
+      if (droppedPoints.has(constraint.point)) return null;
+      return {
+        ...constraint,
+        a: entityMap[constraint.a]!,
+        b: entityMap[constraint.b]!,
+        point: pointMap[constraint.point]!,
+      };
     case 'parallel':
     case 'perpendicular':
     case 'equal':
@@ -304,6 +313,8 @@ export function usesOf(constraint: Constraint): { points: number[]; entities: nu
     case 'lockU':
     case 'lockV':
       return { points: [constraint.point], entities: [] };
+    case 'splineTangent':
+      return { points: [constraint.point], entities: [constraint.a, constraint.b] };
     case 'parallel':
     case 'perpendicular':
     case 'equal':

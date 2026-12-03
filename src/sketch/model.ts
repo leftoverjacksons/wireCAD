@@ -115,6 +115,15 @@ export type Constraint =
    * the two share an end, it is there that they touch.
    */
   | { kind: 'tangent'; a: number; b: number }
+  /**
+   * A spline's end held to the direction of a line or arc it shares that end
+   * with: `a` the spline, `b` the other, `point` the end. The end is named
+   * because a spline closed by one line shares both its ends with it. Not
+   * solved for: it decides the spline's poles (`spline.ts`), so it moves no
+   * point. The dimension is the weight, how far the spline holds that
+   * direction before turning.
+   */
+  | { kind: 'splineTangent'; a: number; b: number; point: number; dimension: string }
   | { kind: 'midpoint'; point: number; line: number }
   | { kind: 'lockU'; point: number; dimension: string }
   | { kind: 'lockV'; point: number; dimension: string }
@@ -230,6 +239,16 @@ export function sharedEnd(sketch: Sketch, a: number, b: number): number | null {
   return ends(a).find((point) => other.includes(point)) ?? null;
 }
 
+/** Every point two entities both end on: two, for a spline closed by one line. */
+export function sharedEnds(sketch: Sketch, a: number, b: number): number[] {
+  const ends = (index: number): number[] => {
+    const entity = sketch.entities[index];
+    return entity === undefined || entity.kind === 'circle' ? [] : [entity.a, entity.b];
+  };
+  const other = ends(b);
+  return [...new Set(ends(a).filter((point) => other.includes(point)))];
+}
+
 export function pointIndex(sketch: Sketch, index: number, role: string): number {
   if (!Number.isInteger(index) || index < 0 || index >= sketch.points.length) {
     throw new Error(`${role} refers to point ${index}, which is not there`);
@@ -315,6 +334,8 @@ export function encodeSketch(sketch: Sketch): {
           return [constraint.kind, constraint.circle, constraint.dimension];
         case 'lineDistance':
           return [constraint.kind, constraint.point, constraint.line, constraint.dimension];
+        case 'splineTangent':
+          return [constraint.kind, constraint.a, constraint.b, constraint.point, constraint.dimension];
         default:
           return [constraint.kind, constraint.a, constraint.b, constraint.dimension];
       }
@@ -417,6 +438,14 @@ export function decodeSketch(points: Raw, entities: Raw, constraints: Raw, refs:
           a: asIndex(row[1], what),
           b: asIndex(row[2], what),
           dimension: asName(row[3], what),
+        };
+      case 'splineTangent':
+        return {
+          kind,
+          a: asIndex(row[1], what),
+          b: asIndex(row[2], what),
+          point: asIndex(row[3], what),
+          dimension: asName(row[4], what),
         };
       default:
         throw new Error(`${what} is a ${String(kind)}, which is not a kind of constraint`);

@@ -210,7 +210,16 @@ is ready, typically around two seconds.
   clicked point by point and passes through every one; Enter or Escape ends
   it, and clicking its first point again closes it into an outline of its own.
   Its ends join lines and arcs as theirs do, and dragging one of its points
-  reshapes it. The curve is a centripetal Catmull–Rom spline, which does not
+  reshapes it. Picked with a line or an arc it shares an end with, **Tangent**
+  holds that end: the spline leaves it along the line, or on round the arc,
+  so the two run into each other without a corner. Each held end has a
+  weight, 1 to start with, typed in the rule's row or wired into the node's
+  port of the same name; larger holds the direction longer before the curve
+  turns for its next point. A spline closed by one line shares both its ends
+  with it, and Tangent picked again holds the second. The hold is built into
+  the spline's poles (`endHolds` in `src/sketch/spline.ts`) rather than given
+  to the solver, so it is exact, moves no point, and cannot fight another
+  rule. The curve is a centripetal Catmull–Rom spline, which does not
   loop or overshoot where points crowd together, worked out in the sketch as
   cubic Béziers; the kernel is handed exactly those, as one smooth B-spline
   edge, so what is drawn is what is built. Points snap to a 1 mm grid, and a click
@@ -1196,8 +1205,10 @@ other parts go fragile and what is built instead, and the order of the pieces.
 - An extrude's default only tests contact at the two ends of the prism. One
   that lies along a body's side without entering it is not counted as touching,
   so it defaults to a new body rather than a join.
-- Sketch entities are lines, circles, arcs and splines; no trimming yet. A
-  spline takes no relations or dimensions of its own — its points take them —
+- Sketch entities are lines, circles, arcs and splines; no trimming yet. Apart
+  from Tangent at an end, with its weight, a spline takes no relations or
+  dimensions of its own — its points take them; two splines cannot be held to
+  each other, nor a spline to a circle —
   and a closed one is smooth everywhere except where it starts, which the
   kernel keeps as a vertex. A
   tangent between things that share no end does not say which side of a circle

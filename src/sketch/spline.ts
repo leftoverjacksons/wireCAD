@@ -1,4 +1,5 @@
-import type { Point } from './model.js';
+import type { Entity, Point, Sketch } from './model.js';
+import { sharedEnds } from './model.js';
 
 /**
  * A spline's shape from the points it passes through.
@@ -54,7 +55,22 @@ function innerPoles(p0: Point, p1: Point, p2: Point, p3: Point): [Point, Point] 
  * Closed, the curve runs on from the last point back to the first, and the
  * last pole is the first point again.
  */
-export function polesOf(through: readonly Point[], closed: boolean): Point[] {
+/**
+ * An end held to a direction: the spline leaves the end along `away`, a unit
+ * vector, and `weight` scales how far its handle reaches that way.
+ */
+export interface EndHold {
+  away: Point;
+  weight: number;
+}
+
+/** What each end of an open spline is held to, if anything. */
+export interface SplineEnds {
+  start?: EndHold;
+  end?: EndHold;
+}
+
+export function polesOf(through: readonly Point[], closed: boolean, ends: SplineEnds = {}): Point[] {
   const n = through.length;
   if (n < 2) return [...through];
   const at = (i: number): Point => {
@@ -75,7 +91,78 @@ export function polesOf(through: readonly Point[], closed: boolean): Point[] {
     const [b1, b2] = innerPoles(at(i - 1), at(i), at(i + 1), at(i + 2));
     out.push(b1, b2, at(i + 1));
   }
+  // A held end's handle is turned to the direction it is held to, and
+  // lengthened by its weight: at 1 it reaches a third of the way to the next
+  // point, as far as a curve through evenly spaced points would. Only the pole
+  // beside the end moves, so the curve stays smooth through every point it
+  // passes and bends only near the end that was held.
+  if (!closed) {
+    const hold = (end: number, beside: number, next: number, given: EndHold | undefined) => {
+      if (given === undefined || !(given.weight > 0)) return;
+      const from = out[end]!;
+      const reach = (Math.hypot(out[next]!.u - from.u, out[next]!.v - from.v) / 3) * given.weight;
+      out[beside] = { u: from.u + given.away.u * reach, v: from.v + given.away.v * reach };
+    };
+    const last = out.length - 1;
+    hold(0, 1, 3, ends.start);
+    hold(last, last - 1, last - 3, ends.end);
+  }
   return out;
+}
+
+/**
+ * Which way the curve goes on from `shared`, past the end of a line or an arc
+ * that stops there: straight on for a line, on round for an arc. A spline held
+ * tangent to it leaves along this, so the two run into each other smoothly
+ * rather than meeting at a corner or doubling back.
+ */
+function onwardFrom(entity: Entity | undefined, shared: number, points: readonly Point[]): Point | null {
+  let u = 0;
+  let v = 0;
+  if (entity?.kind === 'line') {
+    const other = entity.a === shared ? entity.b : entity.a;
+    u = points[shared]!.u - points[other]!.u;
+    v = points[shared]!.v - points[other]!.v;
+  } else if (entity?.kind === 'arc') {
+    // An arc runs anticlockwise from a to b: on past b it keeps turning that
+    // way, and back past a it turns the other.
+    const centre = points[entity.centre]!;
+    const sign = shared === entity.b ? 1 : -1;
+    u = -(points[shared]!.v - centre.v) * sign;
+    v = (points[shared]!.u - centre.u) * sign;
+  } else {
+    return null;
+  }
+  const length = Math.hypot(u, v);
+  return length < TINY ? null : { u: u / length, v: v / length };
+}
+
+/**
+ * What the sketch's rules hold the ends of the spline at `index` to: each
+ * `splineTangent` naming it, with the weight its dimension has now. A rule
+ * whose two no longer share an end holds nothing; the node says so when it is
+ * built (`src/nodes/constrained.ts`).
+ */
+export function endHolds(
+  sketch: Sketch,
+  index: number,
+  points: readonly Point[],
+  dimensions: ReadonlyMap<string, number>,
+): SplineEnds {
+  const spline = sketch.entities[index];
+  if (spline?.kind !== 'spline' || spline.a === spline.b) return {};
+  const ends: SplineEnds = {};
+  for (const rule of sketch.constraints) {
+    if (rule.kind !== 'splineTangent' || rule.a !== index) continue;
+    const shared = rule.point;
+    if (!sharedEnds(sketch, rule.a, rule.b).includes(shared)) continue;
+    const away = onwardFrom(sketch.entities[rule.b], shared, points);
+    if (away === null) continue;
+    const hold = { away, weight: dimensions.get(rule.dimension) ?? 1 };
+    if (shared === spline.a) ends.start = hold;
+    else if (shared === spline.b) ends.end = hold;
+  }
+  return ends;
 }
 
 /** A point on one cubic Bézier, by de Casteljau. */
@@ -90,8 +177,13 @@ function onBezier(p0: Point, p1: Point, p2: Point, p3: Point, t: number): Point 
  * Points along the curve, both ends included and exact: for drawing it,
  * hitting it, and the outlines that decide which loop holds which.
  */
-export function splineSamples(through: readonly Point[], closed: boolean, perGap = 16): Point[] {
-  const poles = polesOf(through, closed);
+export function splineSamples(
+  through: readonly Point[],
+  closed: boolean,
+  ends: SplineEnds = {},
+  perGap = 16,
+): Point[] {
+  const poles = polesOf(through, closed, ends);
   if (poles.length < 4) return poles.map((p) => ({ ...p }));
   const out: Point[] = [{ ...poles[0]! }];
   for (let k = 0; k + 3 < poles.length; k += 3) {

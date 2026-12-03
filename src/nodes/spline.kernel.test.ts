@@ -1,17 +1,24 @@
 import { describe, expect, it } from 'vitest';
 import { formOf } from '../geometry/forms.js';
 import { signedArea } from '../sketch/regions.js';
-import { splineSamples } from '../sketch/spline.js';
+import { decodeSketch } from '../sketch/model.js';
+import { endHolds, splineSamples } from '../sketch/spline.js';
 import { kernelModel } from '../testing/model.js';
 
 type Row = Array<string | number>;
 type P = { u: number; v: number };
 
-async function extruded(points: number[], entities: Row[], operation = 'New body') {
+async function extruded(
+  points: number[],
+  entities: Row[],
+  operation = 'New body',
+  constraints: Row[] = [],
+  dims: Row = [],
+) {
   const model = await kernelModel();
   model.graph.addNode('sketch.constrained', {
     id: 'sk',
-    inputs: { points, entities, constraints: [], dims: [] },
+    inputs: { points, entities, constraints, dims },
   });
   model.graph.addNode('solid.extrude', { id: 'ex', inputs: { distance: 10, operation } });
   model.graph.connect({ node: 'sk', port: 'profile' }, { node: 'ex', port: 'profile' });
@@ -32,7 +39,7 @@ describe('splines in a sketch, on the real kernel', () => {
     const flat = [10, 0, 0, 10, -10, 0, 0, -10];
     const model = await extruded(flat, [['spline', 0, 0, 1, 2, 3]]);
     expect(model.error('sk')).toBeNull();
-    const area = areaOf(splineSamples(pairs(flat), true, 2000));
+    const area = areaOf(splineSamples(pairs(flat), true, {}, 2000));
     near(model.meshVolume('ex'), area * 10);
     // It passes through its points: out to 10 at the first and no further.
     expect(model.extent('ex').max.x).toBeCloseTo(10, 6);
@@ -46,7 +53,7 @@ describe('splines in a sketch, on the real kernel', () => {
       ['spline', 1, 0, 2, 3],
     ]);
     expect(model.error('sk')).toBeNull();
-    const curve = splineSamples(pairs([30, 0, 20, 12, 8, 9, 0, 0]), false, 2000);
+    const curve = splineSamples(pairs([30, 0, 20, 12, 8, 9, 0, 0]), false, {}, 2000);
     near(model.meshVolume('ex'), areaOf(curve) * 10);
   });
 
@@ -59,7 +66,7 @@ describe('splines in a sketch, on the real kernel', () => {
       ['line', 3, 0],
       ['spline', 4, 4, 5, 6, 7],
     ]);
-    const hole = areaOf(splineSamples(pairs(flat.slice(8)), true, 2000));
+    const hole = areaOf(splineSamples(pairs(flat.slice(8)), true, {}, 2000));
     near(model.meshVolume('ex'), (40 * 40 - hole) * 10);
   });
 
@@ -67,7 +74,7 @@ describe('splines in a sketch, on the real kernel', () => {
     const flat = [0, 0, 10, 8, 20, 0, 30, 6];
     const model = await extruded(flat, [['spline', 0, 3, 1, 2]], 'New surface');
     expect(formOf(model.oc, model.shape('ex'))).toBe('sheet');
-    const curve = splineSamples(pairs(flat), false, 2000);
+    const curve = splineSamples(pairs(flat), false, {}, 2000);
     let length = 0;
     for (let i = 1; i < curve.length; i++) {
       length += Math.hypot(curve[i]!.u - curve[i - 1]!.u, curve[i]!.v - curve[i - 1]!.v);
@@ -91,5 +98,47 @@ describe('splines in a sketch, on the real kernel', () => {
     const shell = model.meshVolume('shell');
     expect(shell).toBeGreaterThan(59.45 * 1 * 9 * 0.9);
     expect(shell).toBeLessThan(2733 * 0.5);
+  });
+
+  it('builds a spline held tangent at both ends exactly as the sketch draws it', async () => {
+    // The line along the bottom, and the spline back over the top, each end
+    // held to the line: it leaves (30,0) heading on to the right and comes
+    // back into (0,0) from the left, so it swells out past both ends.
+    const flat = [0, 0, 30, 0, 20, 12, 8, 9];
+    const entities: Row[] = [
+      ['line', 0, 1],
+      ['spline', 1, 0, 2, 3],
+    ];
+    const constraints: Row[] = [
+      ['splineTangent', 1, 0, 1, 'weight1'],
+      ['splineTangent', 1, 0, 0, 'weight2'],
+    ];
+    const model = await extruded(flat, entities, 'New body', constraints, ['weight1', 2, 'weight2', 1]);
+    expect(model.error('sk')).toBeNull();
+
+    // Held the way the sketch holds it, the area matches; free, it would not.
+    const sketch = decodeSketch(flat, entities, constraints);
+    const ends = endHolds(sketch, 1, pairs(flat), new Map([['weight1', 2], ['weight2', 1]]));
+    const knots = pairs([30, 0, 20, 12, 8, 9, 0, 0]);
+    const held = areaOf(splineSamples(knots, false, ends, 2000));
+    const free = areaOf(splineSamples(knots, false, {}, 2000));
+    near(model.meshVolume('ex'), held * 10);
+    expect(ends.start?.weight).toBe(2);
+    expect(ends.end?.away).toEqual({ u: -1, v: 0 });
+    expect(Math.abs(held - free) / free).toBeGreaterThan(0.01);
+  });
+
+  it('refuses a weight of zero, saying what the weight is for', async () => {
+    const model = await extruded(
+      [0, 0, 30, 0, 20, 12, 8, 9],
+      [
+        ['line', 0, 1],
+        ['spline', 1, 0, 2, 3],
+      ],
+      'New body',
+      [['splineTangent', 1, 0, 1, 'weight1']],
+      ['weight1', 0],
+    );
+    expect(model.error('sk')).toMatch(/Weight "weight1" must be more than 0/);
   });
 });
