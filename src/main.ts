@@ -105,10 +105,40 @@ const controls = document.getElementById('controls')!;
  * What the design is made of. Clicking a body there means what clicking it in
  * the view means: it selects that body, or feeds a dialog waiting for one.
  */
-const structure = new StructurePanel(document.getElementById('structure')!, (body) => {
-  const { node, port } = bodyOf(body);
-  applySelection(node, true, null, port);
-});
+const structure = new StructurePanel(
+  document.getElementById('structure')!,
+  (body) => {
+    const { node, port } = bodyOf(body);
+    applySelection(node, true, null, port);
+  },
+  (body, clientX, clientY) => openStructureMenu(body, clientX, clientY),
+);
+
+/** What a right-click in the Structure panel offers: a body, or the whole design. */
+let closeStructureMenu: () => void = () => undefined;
+function openStructureMenu(body: BodyKey | null, clientX: number, clientY: number): void {
+  closeStructureMenu();
+  const all = structure.bodies();
+  const name = (key: BodyKey): string =>
+    document.querySelector(`#structure .structure-row[data-body="${key}"] .structure-name`)?.textContent ?? 'Body';
+  const targets = body === null ? all : [body];
+  const what = body === null ? `all ${all.length} bod${all.length === 1 ? 'y' : 'ies'}` : 'this body';
+  const empty = targets.length === 0 ? 'Nothing in the design to export yet' : undefined;
+  closeStructureMenu = showMenu(document.body, {
+    title: body === null ? 'The design' : name(body),
+    items: [
+      empty === undefined
+        ? { action: 'export-stl', label: 'Export STL', detail: `${what}, for printing` }
+        : { action: 'export-stl', label: 'Export STL', refusal: empty },
+      empty === undefined
+        ? { action: 'export-step', label: 'Export STEP', detail: `${what}, for other CAD` }
+        : { action: 'export-step', label: 'Export STEP', refusal: empty },
+    ],
+    clientX,
+    clientY,
+    onChoose: (action) => exportBodies(targets, action === 'export-stl' ? 'stl' : 'step'),
+  });
+}
 
 let selected: NodeId | null = null;
 /**
@@ -202,6 +232,7 @@ const editor = new NodeEditor(document.getElementById('node-editor')!, graph, {
     requestSolve();
   },
   onRollBack: (nodeId) => setRolledBack(nodeId),
+  onExport: (nodeId, format) => exportBodies(bodiesOfNode(nodeId), format),
 });
 // Whatever document the page opened with — the starter model, or the last
 // session — is laid out before it is first framed.
@@ -670,31 +701,17 @@ async function openDocument(): Promise<void> {
   }
 }
 
-function hasGeometryOutput(nodeId: NodeId): boolean {
-  const node = graph.getNode(nodeId);
-  if (node === undefined) return false;
-  return registry.require(node.type).outputs.some((port) => port.type === 'geometry');
-}
-
-function requestExport(format: ExportFormat): void {
-  // The selected body, or every body of the selected node when the node was
-  // picked in the graph, or failing a selection every body on screen. Whether
-  // a surface can go in is the format's question, answered by the worker.
-  const solid = viewport.modelBodies();
-  const bodies =
-    selected !== null && hasGeometryOutput(selected)
-      ? selectedPort !== undefined
-        ? [bodyKey(selected, selectedPort)]
-        : solid.filter((body) => nodeOfBody(body) === selected).length > 0
-          ? solid.filter((body) => nodeOfBody(body) === selected)
-          : graph
-              .schemaOf(selected)
-              .outputs.filter((port) => port.type === 'geometry')
-              .map((port) => bodyKey(selected!, port.id))
-      : solid;
-
+/**
+ * Writes the bodies out, in the format named.
+ *
+ * Asked for from a menu — on a node, on a body in the view, or in the
+ * Structure panel — so what goes in is always what was right-clicked, not
+ * whatever happened to be selected. Whether a surface can go in is the
+ * format's question, answered by the worker.
+ */
+function exportBodies(bodies: readonly BodyKey[], format: ExportFormat): void {
   if (bodies.length === 0) {
-    statusEl.textContent = 'nothing solid to export';
+    statusEl.textContent = 'nothing to export';
     return;
   }
 
@@ -704,16 +721,23 @@ function requestExport(format: ExportFormat): void {
     requestId: ++requestId,
     format,
     document: graph.toJSON(),
-    bodies,
+    bodies: [...bodies],
   };
   worker.postMessage(message);
+}
+
+/** Every body a node makes, whichever of them is on screen. */
+function bodiesOfNode(nodeId: NodeId): BodyKey[] {
+  if (graph.getNode(nodeId) === undefined) return [];
+  return graph
+    .schemaOf(nodeId)
+    .outputs.filter((port) => port.type === 'geometry' && port.echoes === undefined)
+    .map((port) => bodyKey(nodeId, port.id));
 }
 
 toolbar.appendAction(actionButton('New', 'Empty document', newDocument, 'new'));
 toolbar.appendAction(actionButton('Open', 'Open a saved document', () => void openDocument(), 'open'));
 toolbar.appendAction(actionButton('Save', 'Download this document', saveDocument, 'save'));
-toolbar.appendAction(actionButton('STL', 'Export mesh for printing', () => requestExport('stl'), 'export'));
-toolbar.appendAction(actionButton('STEP', 'Export solid for CAD', () => requestExport('step'), 'export'));
 
 const undoButton = actionButton('Undo', 'Ctrl+Z', () => applyHistory('undo'), 'undo');
 const redoButton = actionButton('Redo', 'Ctrl+Shift+Z', () => applyHistory('redo'), 'redo');
@@ -1101,7 +1125,16 @@ function refreshPlaneHighlight(): void {
   // with nothing on screen.
   if (dialog.isOpen) {
     const preview = dialog.previewNodeId;
-    if (makesPlane(preview)) viewport.setSelectedPlane(lastPlanes[preview] ?? null);
+    if (makesPlane(preview)) {
+      viewport.setSelectedPlane(lastPlanes[preview] ?? null);
+      return;
+    }
+    // A dialog given a plane to work with — Split Body's — shows where it is,
+    // because that is where the cut goes, and it is usually inside the body.
+    const spec = dialog.feature;
+    const operand = spec?.operands.find((entry) => entry.type === 'plane');
+    const source = operand === undefined ? null : dialog.operandNode(operand.id);
+    viewport.setSelectedPlane(makesPlane(source) ? (lastPlanes[source] ?? null) : null);
     return;
   }
 
@@ -1238,7 +1271,17 @@ viewport.onContextPick((hit, clientX, clientY) => {
   });
   // Grouping gathers nodes picked in the graph; a body clicked in the view
   // is one thing, so only what concerns its own group is offered here.
-  const relevant = onNode.filter((item) => item.action !== 'group');
+  const relevant = onNode
+    .filter((item) => item.action !== 'group')
+    // The body clicked, not every body its node makes: one half of a split
+    // exports alone from here.
+    .map((item) =>
+      item.action === 'export-stl'
+        ? { ...item, detail: 'this body, for printing' }
+        : item.action === 'export-step'
+          ? { ...item, detail: 'this body, for other CAD' }
+          : item,
+    );
   for (const [index, item] of relevant.entries()) {
     items.push(index === 0 && items.length > 0 ? { ...item, divide: true } : item);
   }
@@ -1260,6 +1303,10 @@ viewport.onContextPick((hit, clientX, clientY) => {
       }
       if (action === 'copy-face') {
         copyFace(hit);
+        return;
+      }
+      if (action === 'export-stl' || action === 'export-step') {
+        exportBodies([hit.body], action === 'export-stl' ? 'stl' : 'step');
         return;
       }
       editor.runMenuAction(nodeId, action as NodeMenuAction);

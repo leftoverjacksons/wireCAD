@@ -293,6 +293,28 @@ export class Viewport {
     transparent: true,
     opacity: 0.9,
   });
+  /**
+   * The selected plane again, drawn through whatever is in front of it: faint,
+   * with a dashed edge, as a drawing shows a hidden line. A plane made to cut a
+   * body usually runs through it, and depth-tested alone all of it inside the
+   * body would be hidden.
+   */
+  private readonly planeXrayMaterial = new THREE.MeshBasicMaterial({
+    color: 0xff61c6,
+    transparent: true,
+    opacity: 0.14,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+    depthTest: false,
+  });
+  private readonly planeXrayEdgeMaterial = new THREE.LineDashedMaterial({
+    color: 0xff61c6,
+    transparent: true,
+    opacity: 0.85,
+    dashSize: 0.035,
+    gapSize: 0.025,
+    depthTest: false,
+  });
   private edgePickListener: ((hit: EdgeHit | null) => void) | null = null;
   private highlighted: Highlight | null = null;
   private highlightedFace: FaceHit | null = null;
@@ -1048,29 +1070,46 @@ export class Viewport {
       this.applyDatumMaterials();
     }
 
-    if (plane === null || axis !== null) {
+    if (plane === null) {
       if (this.planeGhost !== null) this.planeGhost.visible = false;
       return;
     }
 
     if (this.planeGhost === null) {
       const holder = new THREE.Group();
+      const corners = [
+        new THREE.Vector3(-0.5, -0.5, 0),
+        new THREE.Vector3(0.5, -0.5, 0),
+        new THREE.Vector3(0.5, 0.5, 0),
+        new THREE.Vector3(-0.5, 0.5, 0),
+        new THREE.Vector3(-0.5, -0.5, 0),
+      ];
       const face = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), this.datumHoverMaterial);
       face.renderOrder = 1;
       const border = new THREE.Line(
-        new THREE.BufferGeometry().setFromPoints([
-          new THREE.Vector3(-0.5, -0.5, 0),
-          new THREE.Vector3(0.5, -0.5, 0),
-          new THREE.Vector3(0.5, 0.5, 0),
-          new THREE.Vector3(-0.5, 0.5, 0),
-          new THREE.Vector3(-0.5, -0.5, 0),
-        ]),
+        new THREE.BufferGeometry().setFromPoints(corners),
         this.datumEdgeHoverMaterial,
       );
       border.renderOrder = 2;
-      holder.add(face, border);
+      const xray = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), this.planeXrayMaterial);
+      xray.renderOrder = 1;
+      const hidden = new THREE.Line(
+        new THREE.BufferGeometry().setFromPoints(corners),
+        this.planeXrayEdgeMaterial,
+      );
+      hidden.computeLineDistances();
+      hidden.renderOrder = 2;
+      xray.userData.xray = true;
+      hidden.userData.xray = true;
+      holder.add(face, border, xray, hidden);
       this.planeGhost = holder;
       this.scene.add(holder);
+    }
+
+    // One of the three at the origin already has its square drawn, lit as
+    // picked; all it needs from here is the part of it a body hides.
+    for (const part of this.planeGhost.children) {
+      part.visible = axis === null || part.userData.xray === true;
     }
 
     const xAxis = new THREE.Vector3(plane.xAxis.x, plane.xAxis.y, plane.xAxis.z).normalize();
@@ -1078,7 +1117,22 @@ export class Viewport {
     const yAxis = planeYAxis(plane);
 
     this.planeGhost.visible = true;
-    this.planeGhost.position.set(plane.origin.x, plane.origin.y, plane.origin.z);
+    // An origin plane's square is the one already drawn, at the origin. Any
+    // other plane is shown across what the scene holds: centred on the middle
+    // of the bodies, moved onto the plane, and as wide as they are, so where it
+    // would cut them can be read off the screen. A square of a fixed size at
+    // the plane's own origin covered a corner and said little.
+    const box = new THREE.Box3();
+    for (const mesh of this.meshes.values()) box.expandByObject(mesh);
+    let at = new THREE.Vector3(plane.origin.x, plane.origin.y, plane.origin.z);
+    let size = this.datums.scale.x;
+    if (axis === null && !box.isEmpty()) {
+      const centre = box.getCenter(new THREE.Vector3());
+      const off = centre.clone().sub(at).dot(normal);
+      at = centre.sub(normal.clone().multiplyScalar(off));
+      size = Math.max(box.getSize(new THREE.Vector3()).length() * 1.1, size);
+    }
+    this.planeGhost.position.copy(at);
     this.planeGhost.setRotationFromMatrix(
       new THREE.Matrix4().makeBasis(
         xAxis,
@@ -1086,7 +1140,7 @@ export class Viewport {
         normal,
       ),
     );
-    this.planeGhost.scale.setScalar(this.datums.scale.x);
+    this.planeGhost.scale.setScalar(size);
   }
 
   onEdgePick(listener: (hit: EdgeHit | null) => void): void {

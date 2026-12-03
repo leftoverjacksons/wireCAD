@@ -21,7 +21,25 @@ export class StructurePanel {
   constructor(
     private readonly element: HTMLElement,
     private readonly onPick: (body: BodyKey) => void,
-  ) {}
+    /**
+     * A right-click: on a body's row, or on the panel around the rows, which
+     * means the whole design.
+     */
+    private readonly onMenu: (body: BodyKey | null, clientX: number, clientY: number) => void,
+  ) {
+    const card = element.closest('.side-card') ?? element;
+    card.addEventListener('contextmenu', (event) => {
+      const mouse = event as MouseEvent;
+      mouse.preventDefault();
+      const row = (mouse.target as Element | null)?.closest<HTMLElement>('.structure-row');
+      this.onMenu((row?.dataset.body as BodyKey | undefined) ?? null, mouse.clientX, mouse.clientY);
+    });
+  }
+
+  /** Every body listed, as the panel knows them. */
+  bodies(): BodyKey[] {
+    return this.entries.map((entry) => entry.body);
+  }
 
   setBodies(entries: readonly BodyEntry[]): void {
     const same =

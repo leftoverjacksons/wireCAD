@@ -100,7 +100,11 @@ is ready, typically around two seconds.
 - **Selecting a plane shows it.** A plane node makes no geometry — its whole
   content is a place in space — so selecting one draws that place: one of the
   three lights up the square already there, and any other plane, an offset or a
-  face's, gets a square of its own drawn where it actually is.
+  face's, gets a square of its own drawn where it actually is, spread across
+  the bodies so it can be seen where it would cut them. Where a body hides it,
+  it is still drawn, faintly and with a dashed edge, as a drawing shows a
+  hidden line: a plane made to split a body usually runs through it. A dialog
+  given a plane — Split Body's — shows it the same way while it is open.
 - **Icons that show what they do** — every toolbar feature is drawn as what it
   makes, and hovering one plays a few seconds of it happening: a profile
   rising into a block, a sharp edge rounding over, a box hollowing out, a tool
@@ -116,7 +120,10 @@ is ready, typically around two seconds.
   ∥, ⊥, =, diamond, ring and triangle mean when they turn up on a drawing.
 - **Toolbar** — the **Solid** tab's groups are *Create* (Create Sketch, Edit
   Sketch, Extrude), *Modify* (Fillet, Chamfer, Shell, Move, Split Body),
-  *Surface* (Offset Surface), *Combine* (Cut, Union, Intersect) and *Construct* (XY/XZ/YZ datum planes, Offset Plane). Each
+  *Combine* (Cut, Union, Intersect) and *Construct* (XY/XZ/YZ datum planes,
+  Offset Plane). The **Surface** tab holds *Extrude Surface* — the same Extrude,
+  starting from a surface instead of deciding, so a closed outline becomes an
+  open tube — and *Offset Surface*. Each
   button opens a dialog. A sketch comes first because it is what an extrude is
   made from, and drawing a rectangle or a circle is done in one. The older
   ready-made Rectangle and Circle profile nodes — the starter model is built
@@ -400,8 +407,11 @@ is ready, typically around two seconds.
   moving a body changes neither. Rotation changes both, and wants its own
   thinking before it is offered.
 - **Export** — *STL* writes a binary mesh for printing, *STEP* writes the actual
-  B-rep for other CAD tools, both in millimetres. Exports cover the selected
-  body, or every visible body when nothing is selected; sketches are excluded.
+  B-rep for other CAD tools, both in millimetres. Both are in the right-click
+  menus, on what was right-clicked: a node in the graph exports every body it
+  makes, a body in the view exports that body alone, a row in the Structure
+  panel its body, and a right-click on the panel around its rows exports the
+  whole design. Sketches are never exported.
 
 When the kernel refuses an operation the node says so and the rest of the model
 stays cached, so it is cheap to adjust a radius and try again.
@@ -447,6 +457,10 @@ stays cached, so it is cheap to adjust a radius and try again.
   Sketch and Fillet without the Extrude between them would be a box feeding the
   node that feeds it. Both are refused, saying why. Ctrl+Shift+G, or *Ungroup*,
   lets go of one group and hands what was in it to the group around it.
+  *Remove from group*, in a node's menu, takes that one node out, into the
+  group around: a node at either end of the group's chain can go, and one in
+  the middle is refused, since the wire through it would leave the group and
+  come back.
 - **Groups are laid out as blocks** — an open group's frame is laid out inside
   first and then placed as one block, so nothing that is not in a group ever
   sits in its frame. A group that rewiring has made impossible to keep together

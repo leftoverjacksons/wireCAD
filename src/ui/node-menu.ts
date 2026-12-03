@@ -1,5 +1,5 @@
 import type { Graph } from '../core/graph.js';
-import { betweenNode, canGroup, groupName } from '../core/groups.js';
+import { betweenNode, canGroup, canLeaveGroup, groupName } from '../core/groups.js';
 import { branchOf, passThroughOf } from '../core/rewire.js';
 import type { DataType, GroupId, NodeId } from '../core/types.js';
 import { typeLabel } from './kind.js';
@@ -31,6 +31,9 @@ export type NodeMenuAction =
   | 'group'
   | 'roll-up'
   | 'ungroup'
+  | 'leave-group'
+  | 'export-stl'
+  | 'export-step'
   | 'delete'
   | 'delete-branch';
 
@@ -180,6 +183,15 @@ export function nodeMenu(graph: Graph, nodeId: NodeId, state: NodeMenuState): No
     items.push({ action: 'unpin', label: 'Unpin', detail: 'let the layout place it' });
   }
 
+  // Export is about what a node made, so it is offered where the node is —
+  // here, on the body in the view, and in the Structure panel.
+  const bodies = schema.outputs.filter((port) => port.type === 'geometry' && port.echoes === undefined);
+  if (bodies.length > 0) {
+    const what = bodies.length === 1 ? 'this body' : `its ${bodies.length} bodies`;
+    items.push({ action: 'export-stl', label: 'Export STL', detail: `${what}, for printing`, divide: true });
+    items.push({ action: 'export-step', label: 'Export STEP', detail: `${what}, for other CAD` });
+  }
+
   items.push(...groupingItems(graph, nodeId, state.picked ?? []));
 
   const damage = describeDelete(deleteOutcome(graph, nodeId));
@@ -232,6 +244,12 @@ function groupingItems(graph: Graph, nodeId: NodeId, picked: readonly NodeId[]):
           },
     );
     items.push({ action: 'ungroup', label: 'Ungroup', detail: `${nodes(graph.nodesIn(group.id).length)} stay as they are` });
+    const leaving = canLeaveGroup(graph, nodeId);
+    items.push(
+      leaving === null
+        ? { action: 'leave-group', label: 'Remove from group', detail: `out of ${groupName(graph, group)}` }
+        : { action: 'leave-group', label: 'Remove from group', refusal: leaving },
+    );
   }
   return items;
 }
