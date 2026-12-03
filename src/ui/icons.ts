@@ -748,6 +748,11 @@ const SKETCH_DRAWINGS: Record<string, () => string> = {
     `<g><circle class="ic-stroke" cx="20" cy="16" r="5"/>${animateTranslate([7, -4], [0, 0])}</g>` +
     mark(`<circle class="ic-glyph" cx="33" cy="6" r="2.6"/>`),
 
+  tangent: () =>
+    `<circle class="ic-stroke" cx="20" cy="13" r="9"/>` + dot(20, 13) +
+    `<g>${seg(4, 22, 36, 22)}${animateTranslate([0, 6], [0, 0])}</g>` +
+    mark(`<circle class="ic-glyph" cx="33" cy="5" r="2.4"/><path class="ic-glyph" d="M29 7.4 h8"/>`),
+
   pointOnLine: () =>
     seg(5, 24, 35, 12) +
     `<g>${dot(20, 18, 'ic-handle', 2.4)}${animateTranslate([-3, -9], [0, 0])}</g>`,

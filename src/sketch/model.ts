@@ -62,6 +62,11 @@ export type Constraint =
   | { kind: 'equal'; a: number; b: number }
   | { kind: 'pointOnLine'; point: number; line: number }
   | { kind: 'concentric'; a: number; b: number }
+  /**
+   * A line and a circle or arc, or two rounds, touching without crossing. Where
+   * the two share an end, it is there that they touch.
+   */
+  | { kind: 'tangent'; a: number; b: number }
   | { kind: 'midpoint'; point: number; line: number }
   | { kind: 'lockU'; point: number; dimension: string }
   | { kind: 'lockV'; point: number; dimension: string }
@@ -162,6 +167,19 @@ export function arcOf(sketch: Sketch, index: number, role: string): Arc {
   return entity;
 }
 
+/**
+ * The point two entities both end on, if there is one: where a line meets the
+ * arc drawn on from it. A circle has no ends.
+ */
+export function sharedEnd(sketch: Sketch, a: number, b: number): number | null {
+  const ends = (index: number): number[] => {
+    const entity = sketch.entities[index];
+    return entity === undefined || entity.kind === 'circle' ? [] : [entity.a, entity.b];
+  };
+  const other = ends(b);
+  return ends(a).find((point) => other.includes(point)) ?? null;
+}
+
 export function pointIndex(sketch: Sketch, index: number, role: string): number {
   if (!Number.isInteger(index) || index < 0 || index >= sketch.points.length) {
     throw new Error(`${role} refers to point ${index}, which is not there`);
@@ -230,6 +248,7 @@ export function encodeSketch(sketch: Sketch): {
         case 'perpendicular':
         case 'equal':
         case 'concentric':
+        case 'tangent':
           return [constraint.kind, constraint.a, constraint.b];
         case 'horizontal':
         case 'vertical':
@@ -305,6 +324,7 @@ export function decodeSketch(points: Raw, entities: Raw, constraints: Raw, refs:
       case 'perpendicular':
       case 'equal':
       case 'concentric':
+      case 'tangent':
         return { kind, a: asIndex(row[1], what), b: asIndex(row[2], what) };
       case 'horizontal':
       case 'vertical':

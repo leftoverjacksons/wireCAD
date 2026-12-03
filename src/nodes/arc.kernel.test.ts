@@ -110,4 +110,36 @@ describe('arcs in a sketch, on the real kernel', () => {
     expect(formOf(model.oc, model.shape('ex'))).toBe('sheet');
     expect(model.area('ex')).toBeCloseTo(((2 * Math.PI * 10) / 4) * 10, 4);
   });
+
+  it('builds a slot drawn crooked exactly, once its joins are tangent', async () => {
+    // Centres at (0, 0) and (20, 0), radius 5; the four ends drawn off by up
+    // to a millimetre, as a hand would. The locks and radii fix the arcs, the
+    // tangents swing the straight sides onto them.
+    const model = await extruded(
+      [0, 0, 0.4, 5.6, -0.3, -5.2, 20, 0, 19.2, -4.6, 20.5, 5.9],
+      [
+        ['arc', 0, 1, 2],
+        ['line', 2, 4],
+        ['arc', 3, 4, 5],
+        ['line', 5, 1],
+      ],
+      {
+        constraints: [
+          ['lockU', 0, 'au'],
+          ['lockV', 0, 'av'],
+          ['lockU', 3, 'bu'],
+          ['lockV', 3, 'bv'],
+          ['radius', 0, 'ra'],
+          ['radius', 2, 'rb'],
+          ['tangent', 0, 1],
+          ['tangent', 1, 2],
+          ['tangent', 2, 3],
+          ['tangent', 3, 0],
+        ],
+        dims: ['au', 0, 'av', 0, 'bu', 20, 'bv', 0, 'ra', 5, 'rb', 5],
+      },
+    );
+    expect(model.error('sk')).toBeNull();
+    expect(model.volume('ex')).toBeCloseTo((2 * 5 * 20 + Math.PI * 25) * 10, 3);
+  });
 });

@@ -643,6 +643,78 @@ check(
 );
 if (shots) await page.screenshot({ path: `${shots}/arc-extruded.png` });
 
+// ---------------------------------------------------------- a tangent
+
+// A line, and an arc drawn on from its end bending a little the wrong way:
+// picked together, Tangent turns the join smooth.
+console.log('making a join tangent:');
+await page.evaluate(async () => {
+  window.wirecad.graph.restore({ version: 1, nodes: [], edges: [] });
+  window.wirecad.graph.addNode('plane.xy', { id: 'xy', label: 'XY Plane' });
+  await window.__settle();
+});
+await page.getByRole('button', { name: 'Solid', exact: true }).click();
+await page.getByRole('button', { name: 'Create Sketch', exact: true }).click();
+await page.locator('.feature-dialog select').first().selectOption({ label: 'XY Plane' });
+await page.getByRole('button', { name: 'Create', exact: true }).click();
+await arcPanel.waitFor({ state: 'visible', timeout: 10_000 });
+await page.waitForTimeout(800);
+const sketchTool = (name) => page.locator('.toolbar').getByRole('button', { name, exact: true }).click();
+await sketchTool('Line');
+await clickUV(-20, -10, 'the line start');
+await clickUV(0, -10, 'the line end');
+await page.keyboard.press('Escape');
+await sketchTool('Arc');
+await clickUV(0, -10, 'the arc start, on the end of the line');
+await clickUV(0, 10, 'the arc end');
+await clickUV(12, 0, 'the bend');
+await sketchTool('Select');
+await clickUV(-10, -10, 'the line');
+await clickUV(12, 0, 'the arc');
+await sketchTool('Tangent');
+await page.waitForTimeout(600);
+const joined = await page.evaluate(() => {
+  const { graph, sketch } = window.wirecad;
+  const node = graph.allNodes().find((n) => n.type === 'sketch.constrained');
+  const entities = graph.inputValue(node.id, 'entities');
+  const line = entities.find((row) => row[0] === 'line');
+  const arc = entities.find((row) => row[0] === 'arc');
+  const p = sketch.solvedPoints();
+  const shared = [line[1], line[2]].find((i) => i === arc[2] || i === arc[3]);
+  const far = shared === line[1] ? line[2] : line[1];
+  const along = { u: p[shared].u - p[far].u, v: p[shared].v - p[far].v };
+  const radial = { u: p[shared].u - p[arc[1]].u, v: p[shared].v - p[arc[1]].v };
+  return {
+    constraints: graph.inputValue(node.id, 'constraints'),
+    shared: shared !== undefined,
+    cos:
+      (along.u * radial.u + along.v * radial.v) /
+      (Math.hypot(along.u, along.v) * Math.hypot(radial.u, radial.v)),
+    glyphs: window.wirecad.sketch.drawnRules().map((g) => g.kind),
+  };
+});
+check(
+  'Tangent on a line and the arc drawn on from it adds the relation',
+  joined.shared && joined.constraints.some((row) => row[0] === 'tangent'),
+  JSON.stringify(joined.constraints),
+);
+check(
+  'and the line meets the arc square to its radius',
+  Math.abs(joined.cos) < 1e-4,
+  `cosine ${joined.cos.toExponential(2)} · glyphs ${JSON.stringify(joined.glyphs)}`,
+);
+if (shots) {
+  const middle = await page.evaluate(() => window.wirecad.screenOfSketch(-4, 0));
+  await page.mouse.move(middle.x, middle.y);
+  for (let i = 0; i < 6; i++) {
+    await page.mouse.wheel(0, -240);
+    await page.waitForTimeout(80);
+  }
+  await page.mouse.move(middle.x + 300, middle.y + 120);
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: `${shots}/tangent.png` });
+}
+
 console.log(pageErrors.length === 0 ? 'no page errors' : pageErrors.slice(0, 3));
 await browser.close();
 if (failures > 0 || pageErrors.length > 0) process.exitCode = 1;

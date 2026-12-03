@@ -269,6 +269,7 @@ function remap(
     case 'perpendicular':
     case 'equal':
     case 'concentric':
+    case 'tangent':
     case 'angle':
       if (droppedEntities.has(constraint.a) || droppedEntities.has(constraint.b)) return null;
       return { ...constraint, a: entityMap[constraint.a]!, b: entityMap[constraint.b]! };
@@ -297,6 +298,7 @@ export function usesOf(constraint: Constraint): { points: number[]; entities: nu
     case 'perpendicular':
     case 'equal':
     case 'concentric':
+    case 'tangent':
     case 'angle':
       return { points: [], entities: [constraint.a, constraint.b] };
     default:

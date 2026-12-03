@@ -1,5 +1,5 @@
 import type { Constraint, Point, Sketch } from './model.js';
-import { circleOf, fixedPoints, lineOf, pointIndex, roundOf } from './model.js';
+import { circleOf, fixedPoints, lineOf, pointIndex, roundOf, sharedEnd } from './model.js';
 
 /**
  * Solves a sketch by least squares.
@@ -160,6 +160,9 @@ function residualsOf(
       out.push(a.u - b.u, a.v - b.v);
       return;
     }
+    case 'tangent':
+      tangentResidual(constraint.a, constraint.b, sketch, layout, x, out);
+      return;
     case 'horizontal':
       out.push(direction(x, layout, sketch, constraint.line).v);
       return;
@@ -260,6 +263,71 @@ function residualsOf(
       return;
     }
   }
+}
+
+/** A round's radius as the solver currently has it: an arc's is its start's distance out. */
+function radiusAt(x: readonly number[], layout: Layout, sketch: Sketch, index: number): number {
+  const round = roundOf(sketch, index, 'Tangent');
+  if (round.kind === 'arc') return norm(sub(at(x, layout, round.a), at(x, layout, round.centre)));
+  return x[layout.radiusAt.get(index)!]!;
+}
+
+/**
+ * One residual, in two forms.
+ *
+ * Where the two share an end, the end is where they touch, and what is held is
+ * the direction there: a line square to the radius, or two centres in line
+ * with the end. That reads only the points, never a radius, so it stays well
+ * conditioned however small an arc gets.
+ *
+ * Elsewhere they touch somewhere unnamed, so what is held is distance: the
+ * line a radius from the centre, or the centres the sum or difference of the
+ * radii apart — whichever is nearer now, so circles touching from outside stay
+ * outside and one inside another stays inside.
+ */
+function tangentResidual(
+  a: number,
+  b: number,
+  sketch: Sketch,
+  layout: Layout,
+  x: readonly number[],
+  out: number[],
+): void {
+  const aIsLine = sketch.entities[a]?.kind === 'line';
+  const bIsLine = sketch.entities[b]?.kind === 'line';
+  if (aIsLine && bIsLine) throw new Error('Tangent needs a circle or an arc, not two lines');
+  const [line, round] = bIsLine ? [b, a] : [a, b];
+  const shared = sharedEnd(sketch, a, b);
+
+  if (aIsLine || bIsLine) {
+    const { a: from, b: to } = lineOf(sketch, line, 'Tangent');
+    const p = at(x, layout, from);
+    const d = sub(at(x, layout, to), p);
+    const centre = at(x, layout, roundOf(sketch, round, 'Tangent').centre);
+    if (shared !== null) {
+      const radial = sub(at(x, layout, shared), centre);
+      out.push((d.u * radial.u + d.v * radial.v) / Math.max(norm(d) * norm(radial), EPSILON));
+      return;
+    }
+    const off = Math.abs(d.u * (centre.v - p.v) - d.v * (centre.u - p.u)) / Math.max(norm(d), EPSILON);
+    out.push(off - radiusAt(x, layout, sketch, round));
+    return;
+  }
+
+  const c1 = at(x, layout, roundOf(sketch, a, 'Tangent').centre);
+  const c2 = at(x, layout, roundOf(sketch, b, 'Tangent').centre);
+  if (shared !== null) {
+    const r1 = sub(at(x, layout, shared), c1);
+    const r2 = sub(at(x, layout, shared), c2);
+    out.push((r1.u * r2.v - r1.v * r2.u) / Math.max(norm(r1) * norm(r2), EPSILON));
+    return;
+  }
+  const apart = norm(sub(c2, c1));
+  const ra = radiusAt(x, layout, sketch, a);
+  const rb = radiusAt(x, layout, sketch, b);
+  const outside = apart - (ra + rb);
+  const inside = apart - Math.abs(ra - rb);
+  out.push(Math.abs(outside) <= Math.abs(inside) ? outside : inside);
 }
 
 function evaluate(
