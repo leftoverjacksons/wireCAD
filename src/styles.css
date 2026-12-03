@@ -601,6 +601,21 @@ body.sketching #viewport canvas {
   min-height: 2.8em;
 }
 
+/* A refusal is said where the hints are, and has to be seen there. */
+.sketch-hint.sketch-hint-refused {
+  color: #ffb38a;
+  animation: sketch-hint-flash 0.9s ease-out;
+}
+
+@keyframes sketch-hint-flash {
+  from {
+    background: rgba(255, 140, 90, 0.28);
+  }
+  to {
+    background: transparent;
+  }
+}
+
 .sketch-panel .feature-actions {
   flex: none;
   position: sticky;

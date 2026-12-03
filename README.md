@@ -97,11 +97,21 @@ is ready, typically around two seconds.
   offset from, along that plane's normal: drag it and the distance follows, and
   the drawn plane with it. Pick a face of a body instead of a plane node and
   the offset stands out from that face.
+- **Every plane is drawn.** A plane the design makes — an offset plane, or one
+  offset from that — is drawn for good, as the origin three are, spread across
+  the bodies so it can be seen where it would cut them, and is clicked like
+  them wherever a plane is asked for. Over a body it takes the click only
+  while a dialog is waiting for a plane; otherwise the body does, and the plane
+  is clicked where it reaches past the bodies. A face's plane is not drawn:
+  the face stands for it, and clicking the face gives the same plane.
+- **A profile is clicked.** While a dialog waits for a profile — Extrude,
+  Extrude Surface — every sketch it could take is on screen, one already
+  extruded drawn faintly where it was, and sketches come before anything in
+  front of them: a click on a region or near a line takes that sketch. A curve
+  that closes nothing has no region, and is clicked by its lines.
 - **Selecting a plane shows it.** A plane node makes no geometry — its whole
-  content is a place in space — so selecting one draws that place: one of the
-  three lights up the square already there, and any other plane, an offset or a
-  face's, gets a square of its own drawn where it actually is, spread across
-  the bodies so it can be seen where it would cut them. Where a body hides it,
+  content is a place in space — so selecting one lights the square drawn for
+  it; a plane with no square of its own, a face's, gets one where it is. Where a body hides it,
   it is still drawn, faintly and with a dashed edge, as a drawing shows a
   hidden line: a plane made to split a body usually runs through it. A dialog
   given a plane — Split Body's — shows it the same way while it is open.
@@ -380,7 +390,8 @@ is ready, typically around two seconds.
   join keeps the base's name and the tool is used up; a cut keeps the target's.
   The list comes from the graph, not from what is on screen, so a body hidden
   with the eye is still listed, in italics. Clicking a row selects that body as
-  clicking it in the view does, and feeds a dialog waiting for one.
+  clicking it in the view does, and feeds a dialog waiting for one. Its
+  right-click menu hides and shows it, as the eye on its node does.
   Double-clicking a row renames the body where it was born: a half of a split
   has a name of its own, which Split Body's dialog can set as the halves are
   made; any other body is named by the node that made it, so renaming it
@@ -615,6 +626,7 @@ recomputed, blue for served from cache, red for failed.
 | `npm run verify:trace` | Turns path tracing on and checks a still view gathers samples, the traced image replaces the bodies' pixels and nothing else, moving drops it at once, and turning it off restores the rasterised bodies exactly. Slow: the tracer's shader takes a minute or more to compile in SwiftShader |
 | `npm run verify:spacemouse` | Feeds a SpaceMouse's reports to the app and checks the view pans, zooms, turns and stops the way the cap is pushed, and holds still while sketching |
 | `npm run verify:groups` | Checks nodes roll up into one box whose wires meet its ports, open out marking only their own nodes, refuse to skip a node in between, and survive undo and reload without touching the model |
+| `npm run verify:picking` | Checks every plane the design makes is drawn and clicked wherever a plane is asked for, that a sketch is clicked by region or line wherever a profile is, an extruded one included, and that a Structure row hides and shows its body |
 | `npm run verify:rollback` | Checks the view rolls back to a node, outlines what is built on it, and builds new features in at that point |
 
 Both `verify:` scripts need `npm run dev` already running. Set `CHROMIUM_PATH`

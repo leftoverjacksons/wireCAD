@@ -154,6 +154,25 @@ export class FeatureDialog {
     return choice?.kind === 'face' ? { node: choice.nodeId, port: choice.port } : null;
   }
 
+  /** What the armed slot wants, if one is armed. */
+  get armedType(): string | null {
+    const spec = this.spec;
+    if (spec === null || this.armedOperand === null) return null;
+    return spec.operands.find((o) => o.id === this.armedOperand)?.type ?? null;
+  }
+
+  /**
+   * The sketches a click could give the armed slot, while it wants a profile:
+   * the same ones its list offers, so the view can show every one of them.
+   */
+  get profileCandidates(): NodeId[] {
+    const spec = this.spec;
+    if (spec === null || this.armedOperand === null) return [];
+    const operand = spec.operands.find((o) => o.id === this.armedOperand);
+    if (operand?.type !== 'sketch') return [];
+    return [...new Set(candidatesFor(this.graph, 'sketch', this.previewNodes()).map((c) => c.nodeId))];
+  }
+
   /** True while the armed slot wants edges rather than a body or a face. */
   get isPickingEdges(): boolean {
     const spec = this.spec;

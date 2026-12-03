@@ -23,10 +23,10 @@ architecture is in `README.md`.
   CHROMIUM_PATH=/opt/pw-browsers/chromium npm run verify:browser
   ```
 
-  There are twenty-three, one `verify:<name>` script each: `browser edges
+  There are twenty-four, one `verify:<name>` script each: `browser edges
   profile links constraints preview ghost drag glyphs datums menu move edit
   rollback viewport-menu references operation offset spacemouse trace groups
-  split surface`. They take several minutes together. A geometric fact that needs no
+  split surface picking`. They take several minutes together. A geometric fact that needs no
   interface belongs in a kernel test instead; the browser suites keep what
   only a browser can show — dialogs, clicks, previews — and the volumes that
   prove a dialog wired the graph as it should.
@@ -79,6 +79,10 @@ has tried.
   global setup writes that copy to `node_modules/.cache/wirecad/` each run, so
   probing a binding is a kernel test away; nothing patched is committed.
 
+- Do not switch branches or reset the checkout while a browser suite runs:
+  the dev server serves `src/` live, a rewritten file reloads the page, and
+  the suite fails on a missing `window.__…` helper for no reason of its own.
+
 ## Invariants worth not breaking
 
 - **Wire orientation.** An outer loop runs anticlockwise and a hole runs
@@ -130,6 +134,10 @@ has tried.
 - **three-gpu-pathtracer's WebGL helpers predate three 0.187's PMREM** and
   throw on the missing `cube_uv_reflection_fragment` chunk. The traced
   studio is made by `src/traced-studio.ts` instead; do not reach for them.
+- **A plane the design makes is drawn across the bodies**, so it is in front
+  of part of every body it crosses. It takes a click over a body only while a
+  dialog asks for a plane (`Viewport.setPlanePicking`); a probe aiming at one
+  should ask `designPlaneScreenPoint` where it can be clicked.
 - **Pixels are converted at draw time.** Arrowheads, relation marks and an
   unplaced dimension's standoff are given in pixels and turned into millimetres
   using what a pixel is currently worth. Anything that changes that — a zoom —

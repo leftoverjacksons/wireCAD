@@ -677,6 +677,12 @@ a row in `docs/to-test.md` until it merges.
    - The Tangent button refuses a spline with a message in the sketch panel's
      hint line, which is easy to miss; it should say that splines are not
      supported yet, until 4 lands.
+   Built. What it needed: a plane the design makes is laid across the
+   bodies, so it stands in front of part of every body it crosses, and the
+   first run of the suite clicked the plane when it meant the block. Over a
+   body, a drawn plane takes the click only while a plane is asked for; with
+   a profile asked for, sketches come before planes and bodies, an extruded
+   sketch included.
 2. **Split pieces as nodes** (above, under *Splitting*). Fixes the report that
    showing a split again brought back a half a Move had replaced.
 3. **Edge and face lists folded into their feature nodes.** The `edges` node

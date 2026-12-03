@@ -136,6 +136,26 @@ test*.
       across it.
 - [ ] Shell a body extruded from a closed spline.
 
+### Picking in the view (this change)
+
+- [ ] An **Offset Plane** stays drawn after it is made, with nothing selected,
+      laid across the bodies like the plane Split Body showed before. A plane
+      made from a face (sketching on a face) is not drawn: the face stands for
+      it.
+- [ ] **Split Body**, **Create Sketch** and **Offset Plane**: with the Plane
+      row waiting, click the drawn plane. It is taken, even where it lies over
+      the body. With nothing asking for a plane, a click on the body through
+      the plane selects the body; the plane is clicked where it reaches past.
+- [ ] **Extrude Surface** on a sketch of lines that closes nothing: click one
+      of its lines in the view. It lights under the pointer and is taken.
+- [ ] **Extrude** with the Profile row waiting: sketches already extruded come
+      back faintly, and clicking one (even inside the body it made) takes it.
+      They go again when the dialog closes.
+- [ ] Right-click a row in the **Structure panel**: Hide, then right-click it
+      again: Show.
+- [ ] In a sketch, pick a spline and an arc, then **Tangent**: the hint says
+      splines are not supported yet, and flashes so it is seen.
+
 ### Spot checks after pull request 37
 
 That change touched how every body on screen is identified. The suites cover
@@ -168,13 +188,13 @@ decision.
 | Export from a right-click menu (Structure row, node), not the buttons at the top | feature | **Done** (this change) |
 | Split Body's dialog should let the pieces be named | feature | **Done** (this change), with renaming from the Structure panel |
 | A node at the start of a chain in a group: *Remove from group* in its menu | feature | **Done** (this change): the end of the chain can go too, never the middle |
-| A constructed plane (Offset Plane) is not seen in the view after it is made, nor when Split Body asks for one; only the list offers it | bug in the design | **Open.** Only the three origin planes are drawn for good and clickable; any other is drawn only while chosen. Next: draw every plane in the design, and make each one clickable wherever a plane is asked for |
-| Extrude Surface: the sketch could not be clicked in the view, only chosen from the list | bug in the design | **Open.** Same cause: nothing in the view stands for a sketch to click. Next: a sketch's curves and regions clickable wherever a profile is asked for |
-| A body hidden in the Structure panel: Hide and Show should be in its right-click menu there too | feature | **Open.** Small |
+| A constructed plane (Offset Plane) is not seen in the view after it is made, nor when Split Body asks for one; only the list offers it | bug in the design | **Done** (this change): every plane the design makes is drawn, and clickable wherever a plane is asked for |
+| Extrude Surface: the sketch could not be clicked in the view, only chosen from the list | bug in the design | **Done** (this change): asked for a profile, every sketch is on screen and clickable by region or line |
+| A body hidden in the Structure panel: Hide and Show should be in its right-click menu there too | feature | **Done** (this change) |
 | Split, Move the top half, hide the split, show it again: the unmoved top comes back | bug | **Open.** Cause found: hiding and showing is per node, and *Show* forces every body the node makes on screen, the half already replaced by the Move included. Fixed for good by the proposal below |
 | A split should make a node per piece, so each piece can be shown, hidden and worked on by itself | design | **Agreed**, second in line (`docs/product-structure.md`, *Each piece is a node of its own*). Fixes the report above as well |
 | Edge-list nodes feeding Fillet and Chamfer are clutter: fold them into the feature node, with an expand button to bring them out | design | **Agreed**, third in line; Shell's face list too |
-| A spline made tangent to an arc did not become tangent | not built yet | **Next, after the others.** Tangent refuses a spline (the message in the sketch panel's hint is easy to miss); the spline only shares the arc's end point. Planned: a spline's end tangent to a line or arc, with a weight for how far it holds that direction |
+| A spline made tangent to an arc did not become tangent | not built yet | **Next, after the others.** Tangent now says plainly that splines are not supported yet, and the refusal flashes (this change). Planned: a spline's end tangent to a line or arc, with a weight for how far it holds that direction |
 
 ## Confirmed by the owner
 

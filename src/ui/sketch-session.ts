@@ -276,14 +276,17 @@ const RELATIONS: Relation[] = [
     // touch; otherwise they touch wherever the solver finds nearest.
     id: 'tangent',
     label: 'Tangent',
-    check: needs(
-      (p, s) =>
-        lines(p).length === 2 &&
-        points(p).length === 0 &&
-        lines(p).some((i) => isRound(s, i)) &&
-        lines(p).every((i) => isRound(s, i) || isLine(s, i)),
-      'Pick a line and a circle or arc, or two circles or arcs',
-    ),
+    check: (p, s) =>
+      lines(p).some((i) => s.entities[i]?.kind === 'spline')
+        ? 'splines are not supported yet. A spline\u2019s end held tangent to a line or arc is coming next'
+        : needs(
+            (picked, sketch) =>
+              lines(picked).length === 2 &&
+              points(picked).length === 0 &&
+              lines(picked).some((i) => isRound(sketch, i)) &&
+              lines(picked).every((i) => isRound(sketch, i) || isLine(sketch, i)),
+            'Pick a line and a circle or arc, or two circles or arcs',
+          )(p, s),
     apply: (p) => [{ kind: 'tangent', a: lines(p)[0]!, b: lines(p)[1]! }],
   },
   {
@@ -882,6 +885,25 @@ export class SketchSession {
     if (tool === 'dimension') this.dialogue.scrollIntoView({ block: 'nearest' });
   }
 
+  /**
+   * Marks the hint as a refusal until the next thing is said there. The line
+   * is quiet text that changes all the time, and a refusal in it was missed.
+   */
+  private flashRefusal(): void {
+    const hint = this.hintEl;
+    hint.classList.remove('sketch-hint-refused');
+    // Read back so the animation starts again on a second refusal.
+    void hint.offsetWidth;
+    hint.classList.add('sketch-hint-refused');
+    const said = hint.textContent;
+    const clear = new MutationObserver(() => {
+      if (hint.textContent === said) return;
+      hint.classList.remove('sketch-hint-refused');
+      clear.disconnect();
+    });
+    clear.observe(hint, { childList: true, characterData: true, subtree: true });
+  }
+
   private applyRelation(relation: Relation): void {
     const draft = this.draft;
     if (draft === null) return;
@@ -889,6 +911,7 @@ export class SketchSession {
     const problem = relation.check(this.picked, draft.sketch);
     if (problem !== null) {
       this.hintEl.textContent = `${relation.label}: ${problem}.`;
+      this.flashRefusal();
       return;
     }
 

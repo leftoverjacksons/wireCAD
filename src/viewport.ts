@@ -65,6 +65,26 @@ function datumMatching(plane: PlaneValue): DatumAxis | null {
   return null;
 }
 
+function isDatumAxis(value: string): value is DatumAxis {
+  return value === 'xy' || value === 'xz' || value === 'yz';
+}
+
+/** The same plane, to within what a solve's rounding leaves. */
+function samePlane(a: PlaneValue, b: PlaneValue): boolean {
+  const near = (p: Vec3, q: Vec3): boolean =>
+    Math.abs(p.x - q.x) < 1e-6 && Math.abs(p.y - q.y) < 1e-6 && Math.abs(p.z - q.z) < 1e-6;
+  return near(a.origin, b.origin) && near(a.normal, b.normal) && near(a.xAxis, b.xAxis);
+}
+
+/** A unit square's outline, as every plane's square is drawn before it is scaled. */
+const SQUARE_CORNERS = [
+  new THREE.Vector3(-0.5, -0.5, 0),
+  new THREE.Vector3(0.5, -0.5, 0),
+  new THREE.Vector3(0.5, 0.5, 0),
+  new THREE.Vector3(-0.5, 0.5, 0),
+  new THREE.Vector3(-0.5, -0.5, 0),
+];
+
 /** Snapped, and free of the trailing noise that dividing by a tenth leaves. */
 function round(value: number, step: number): number {
   return Number((Math.round(value / step) * step).toFixed(3));
@@ -259,16 +279,36 @@ export class Viewport {
   private readonly raycaster = new THREE.Raycaster();
   private pickListener: ((hit: FaceHit | null) => void) | null = null;
   private datumListener: ((axis: DatumAxis) => void) | null = null;
+  private planeNodeListener: ((nodeId: NodeId) => void) | null = null;
   private contextListener:
     | ((hit: FaceHit | null, clientX: number, clientY: number) => void)
     | null = null;
   /** The three origin planes, drawn faintly and pickable like anything else. */
   private readonly datums = new THREE.Group();
   private readonly datumFaces: THREE.Mesh[] = [];
-  private hoveredDatum: DatumAxis | null = null;
-  private pickedDatum: DatumAxis | null = null;
+  /** Hovered and picked squares, by origin axis or by the plane node drawn. */
+  private hoveredDatum: string | null = null;
+  private pickedDatum: string | null = null;
+  /**
+   * Every other plane the design makes — an offset plane, a plane of a plane —
+   * drawn and pickable as the origin three are, so a plane is chosen by
+   * clicking it rather than from a list. Laid across the bodies, as the
+   * selected plane is.
+   */
+  private readonly designPlanes = new THREE.Group();
+  private designPlaneValues: ReadonlyArray<{ nodeId: NodeId; plane: PlaneValue }> = [];
+  private readonly designPlaneFaces: THREE.Mesh[] = [];
   /** A square standing in for a plane that is not one of the three. */
   private planeGhost: THREE.Group | null = null;
+  /**
+   * While a dialog waits for a profile: sketches, regions and curves alike,
+   * come first under the pointer, so one lying on a face is not lost to it and
+   * an open curve with no region can be clicked by its lines.
+   */
+  private profilePicking = false;
+  /** While a dialog waits for a plane: a drawn plane wins over a body behind it. */
+  private planePicking = false;
+  private hoveredSketch: BodyKey | null = null;
   private readonly datumMaterial = new THREE.MeshBasicMaterial({
     color: 0xa78bfa,
     transparent: true,
@@ -824,6 +864,9 @@ export class Viewport {
       // Not mid-drag: the pointer is orbiting the view, not pointing at things.
       const pointing = this.pickingEnabled && event.buttons === 0;
       this.setHoveredDatum(pointing ? this.datumAt(event.clientX, event.clientY) : null);
+      this.setHoveredSketch(
+        pointing && this.profilePicking ? (this.sketchAt(event.clientX, event.clientY)?.body ?? null) : null,
+      );
     });
 
     const release = (event: PointerEvent) => {
@@ -858,11 +901,21 @@ export class Viewport {
         return;
       }
 
+      // Asked for a profile, a sketch comes before anything drawn over it.
+      if (this.profilePicking) {
+        const sketch = this.sketchAt(event.clientX, event.clientY);
+        if (sketch !== null) {
+          this.pickListener?.(sketch);
+          return;
+        }
+      }
+
       // An origin plane is a thing to click, and it is in front of whatever is
       // behind it or it is not clicked at all.
       const datum = this.datumAt(event.clientX, event.clientY);
       if (datum !== null) {
-        this.datumListener?.(datum);
+        if (isDatumAxis(datum)) this.datumListener?.(datum);
+        else this.planeNodeListener?.(datum as NodeId);
         return;
       }
 
@@ -890,6 +943,17 @@ export class Viewport {
     });
   }
 
+  /** Points the raycaster from the camera through a point on screen. */
+  private castRay(clientX: number, clientY: number): void {
+    this.syncCamera();
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    const ndc = new THREE.Vector2(
+      ((clientX - rect.left) / rect.width) * 2 - 1,
+      -((clientY - rect.top) / rect.height) * 2 + 1,
+    );
+    this.raycaster.setFromCamera(ndc, this.camera);
+  }
+
   /** The body and face under a point, without the click-versus-drag gate. */
   faceAt(clientX: number, clientY: number): FaceHit | null {
     this.syncCamera();
@@ -899,6 +963,11 @@ export class Viewport {
       -((clientY - rect.top) / rect.height) * 2 + 1,
     );
     this.raycaster.setFromCamera(ndc, this.camera);
+
+    if (this.profilePicking) {
+      const sketch = this.sketchAt(clientX, clientY);
+      if (sketch !== null) return sketch;
+    }
 
     const source = this.faceSource === null ? undefined : this.meshes.get(this.faceSource);
     // A mesh drawn as outline is still there to ray-cast against: three does
@@ -945,8 +1014,8 @@ export class Viewport {
    * three by name, `ghost` for a square drawn for a plane of its own, or
    * nothing.
    */
-  selectedPlaneShown(): DatumAxis | 'ghost' | null {
-    if (this.pickedDatum !== null) return this.pickedDatum;
+  selectedPlaneShown(): DatumAxis | 'drawn' | 'ghost' | null {
+    if (this.pickedDatum !== null) return isDatumAxis(this.pickedDatum) ? this.pickedDatum : 'drawn';
     return this.planeGhost?.visible === true ? 'ghost' : null;
   }
 
@@ -958,6 +1027,132 @@ export class Viewport {
   /** Told which origin plane was clicked, when one was. */
   onPickDatum(listener: (axis: DatumAxis) => void): void {
     this.datumListener = listener;
+  }
+
+  /** Told which of the design's other planes was clicked, by the node that makes it. */
+  onPickPlaneNode(listener: (nodeId: NodeId) => void): void {
+    this.planeNodeListener = listener;
+  }
+
+  /**
+   * The planes the design makes beyond the origin three, by the node making
+   * each. Drawn until told otherwise, and clickable as the origin squares are.
+   */
+  setDesignPlanes(planes: ReadonlyArray<{ nodeId: NodeId; plane: PlaneValue }>): void {
+    const same =
+      planes.length === this.designPlaneValues.length &&
+      planes.every((entry, index) => {
+        const was = this.designPlaneValues[index]!;
+        return entry.nodeId === was.nodeId && samePlane(entry.plane, was.plane);
+      });
+    if (same) return;
+    this.designPlaneValues = planes.map((entry) => ({ nodeId: entry.nodeId, plane: entry.plane }));
+
+    for (const holder of [...this.designPlanes.children]) {
+      this.designPlanes.remove(holder);
+      for (const part of holder.children) (part as THREE.Mesh | THREE.Line).geometry.dispose();
+    }
+    this.designPlaneFaces.length = 0;
+
+    for (const { nodeId } of this.designPlaneValues) {
+      const holder = new THREE.Group();
+      const face = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), this.datumMaterial);
+      face.userData.datum = nodeId;
+      face.renderOrder = 1;
+      const border = new THREE.Line(
+        new THREE.BufferGeometry().setFromPoints(SQUARE_CORNERS),
+        this.datumEdgeMaterial,
+      );
+      border.userData.datum = nodeId;
+      border.renderOrder = 2;
+      holder.add(face, border);
+      this.designPlanes.add(holder);
+      this.designPlaneFaces.push(face);
+    }
+    this.placeDesignPlanes();
+    this.applyDatumMaterials();
+  }
+
+  /** The planes drawn beyond the origin three, by node: for a test to ask. */
+  designPlanesShown(): NodeId[] {
+    return this.designPlanes.visible ? this.designPlaneValues.map((entry) => entry.nodeId) : [];
+  }
+
+  /**
+   * Where on screen a drawn plane can be clicked, if anywhere: a point inside
+   * its square that nothing else is in front of. For tests, which otherwise
+   * have to guess where a square landed.
+   */
+  designPlaneScreenPoint(nodeId: NodeId): { x: number; y: number } | null {
+    const index = this.designPlaneValues.findIndex((entry) => entry.nodeId === nodeId);
+    const face = this.designPlaneFaces[index];
+    if (face === undefined || !this.designPlanes.visible) return null;
+    this.syncCamera();
+    face.updateMatrixWorld(true);
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    for (let i = 1; i < 10; i++) {
+      for (let j = 1; j < 10; j++) {
+        const local = new THREE.Vector3(i / 10 - 0.5, j / 10 - 0.5, 0);
+        const world = local.applyMatrix4(face.matrixWorld).project(this.camera);
+        if (Math.abs(world.x) > 0.95 || Math.abs(world.y) > 0.95 || world.z > 1) continue;
+        const x = rect.left + ((world.x + 1) / 2) * rect.width;
+        const y = rect.top + ((1 - world.y) / 2) * rect.height;
+        if (this.datumAt(x, y) === nodeId) return { x, y };
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Sketches come first under the pointer while a profile is asked for. A
+   * sketch's lines count as well as its regions: a curve that closes nothing
+   * has no region, and is still a profile for a surface.
+   */
+  setProfilePicking(on: boolean): void {
+    this.profilePicking = on;
+    if (!on) this.setHoveredSketch(null);
+  }
+
+  /** Drawn planes win over the bodies they cross, while a plane is asked for. */
+  setPlanePicking(on: boolean): void {
+    this.planePicking = on;
+  }
+
+  /** The sketch under the pointer, by region or by line. */
+  private sketchAt(clientX: number, clientY: number): FaceHit | null {
+    const sketches = [...this.meshes]
+      .filter(([key]) => this.kinds.get(key) === 'sketch' && !this.outlined.has(key))
+      .map(([, mesh]) => mesh);
+    const lines = [...this.edgeLines]
+      .filter(([key]) => this.kinds.get(key) === 'sketch' && !this.outlined.has(key))
+      .map(([, line]) => line);
+    if (sketches.length === 0 && lines.length === 0) return null;
+
+    this.castRay(clientX, clientY);
+    const previous = this.raycaster.params.Line?.threshold;
+    this.raycaster.params.Line = { threshold: this.edgeThreshold() * 1.5 };
+    const hit = this.raycaster.intersectObjects([...sketches, ...lines], false)[0];
+    if (previous !== undefined) this.raycaster.params.Line = { threshold: previous };
+    const body = hit?.object.userData.body as BodyKey | undefined;
+    if (typeof body !== 'string') return null;
+    return { ...this.ownerOf(body), faceIndex: null };
+  }
+
+  /** Lights the sketch under the pointer, so it is plain what a click will take. */
+  private setHoveredSketch(body: BodyKey | null): void {
+    if (this.hoveredSketch === body) return;
+    const previous = this.hoveredSketch;
+    this.hoveredSketch = body;
+    for (const key of [previous, body]) {
+      if (key === null) continue;
+      this.applyMaterials(key);
+      this.applyEdgeMaterials(key);
+    }
+  }
+
+  /** The sketch lit by the pointer, for a test to ask. */
+  hoveredSketchShown(): BodyKey | null {
+    return this.hoveredSketch;
   }
 
   /** A right-click that stayed put, and what it landed on. */
@@ -1017,6 +1212,7 @@ export class Viewport {
     }
 
     this.scene.add(this.datums);
+    this.scene.add(this.designPlanes);
     this.sizeDatums();
   }
 
@@ -1025,12 +1221,16 @@ export class Viewport {
     const radius = this.sceneRadius();
     const size = Math.max(radius * 0.4, 20);
     this.datums.scale.setScalar(size);
+    this.placeDesignPlanes();
     const reach = Math.max(radius * OCCLUSION_REACH, 0.5);
     this.occlusion.setReach(reach);
   }
 
-  /** Which origin plane a pointer is over, if any. */
-  private datumAt(clientX: number, clientY: number): DatumAxis | null {
+  /**
+   * Which plane a pointer is over, if any: an origin plane by its axes, any
+   * other by the node that makes it.
+   */
+  private datumAt(clientX: number, clientY: number): string | null {
     if (!this.datums.visible) return null;
 
     const rect = this.renderer.domElement.getBoundingClientRect();
@@ -1045,20 +1245,30 @@ export class Viewport {
     // movement of the pointer. Only once one is under the cursor is it worth
     // asking the model — which may be hundreds of thousands of triangles —
     // whether it is in front of it.
-    const datum = this.raycaster.intersectObjects(this.datumFaces, false)[0];
+    const squares = this.designPlanes.visible
+      ? [...this.datumFaces, ...this.designPlaneFaces]
+      : this.datumFaces;
+    const datum = this.raycaster.intersectObjects(squares, false)[0];
     if (datum === undefined) return null;
 
     // A body in front of a plane wins: the square is behind it, and so is the
     // click. Otherwise a plane through a solid would take every click on it.
     const solid = this.raycaster.intersectObjects(this.pickableMeshes(), false)[0];
     if (solid !== undefined && solid.distance < datum.distance) return null;
+    // One of the design's planes is laid across the bodies, so it is in front
+    // of some of every body it passes through. Over a body it is taken only
+    // when a plane is what is wanted; otherwise the body is, and the plane is
+    // there to click where it reaches past them.
+    const mark = datum.object.userData.datum;
+    if (solid !== undefined && typeof mark === 'string' && !isDatumAxis(mark) && !this.planePicking) {
+      return null;
+    }
 
-    const axis = datum.object.userData.datum;
-    return typeof axis === 'string' ? (axis as DatumAxis) : null;
+    return typeof mark === 'string' ? mark : null;
   }
 
   /** Lights up the square under the pointer, so it is obvious it can be taken. */
-  private setHoveredDatum(axis: DatumAxis | null): void {
+  private setHoveredDatum(axis: string | null): void {
     if (this.hoveredDatum === axis) return;
     this.hoveredDatum = axis;
     this.applyDatumMaterials();
@@ -1068,7 +1278,7 @@ export class Viewport {
   private applyDatumMaterials(): void {
     const lit = this.hoveredDatum ?? this.pickedDatum;
 
-    for (const holder of this.datums.children) {
+    for (const holder of [...this.datums.children, ...this.designPlanes.children]) {
       for (const part of holder.children) {
         const on = part.userData.datum === lit;
         if ((part as THREE.Mesh).isMesh === true) {
@@ -1090,9 +1300,16 @@ export class Viewport {
    * a face's plane — gets a square of its own, drawn where it actually is.
    */
   setSelectedPlane(plane: PlaneValue | null): void {
+    // A plane already drawn — one of the origin three, or one the design
+    // makes — is lit where it is rather than drawn a second time over itself.
     const axis = plane === null ? null : datumMatching(plane);
-    if (axis !== this.pickedDatum) {
-      this.pickedDatum = axis;
+    const drawn =
+      plane === null || axis !== null
+        ? null
+        : (this.designPlaneValues.find((entry) => samePlane(entry.plane, plane))?.nodeId ?? null);
+    const mark = axis ?? drawn;
+    if (mark !== this.pickedDatum) {
+      this.pickedDatum = mark;
       this.applyDatumMaterials();
     }
 
@@ -1103,24 +1320,17 @@ export class Viewport {
 
     if (this.planeGhost === null) {
       const holder = new THREE.Group();
-      const corners = [
-        new THREE.Vector3(-0.5, -0.5, 0),
-        new THREE.Vector3(0.5, -0.5, 0),
-        new THREE.Vector3(0.5, 0.5, 0),
-        new THREE.Vector3(-0.5, 0.5, 0),
-        new THREE.Vector3(-0.5, -0.5, 0),
-      ];
       const face = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), this.datumHoverMaterial);
       face.renderOrder = 1;
       const border = new THREE.Line(
-        new THREE.BufferGeometry().setFromPoints(corners),
+        new THREE.BufferGeometry().setFromPoints(SQUARE_CORNERS),
         this.datumEdgeHoverMaterial,
       );
       border.renderOrder = 2;
       const xray = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), this.planeXrayMaterial);
       xray.renderOrder = 1;
       const hidden = new THREE.Line(
-        new THREE.BufferGeometry().setFromPoints(corners),
+        new THREE.BufferGeometry().setFromPoints(SQUARE_CORNERS),
         this.planeXrayEdgeMaterial,
       );
       hidden.computeLineDistances();
@@ -1132,41 +1342,55 @@ export class Viewport {
       this.scene.add(holder);
     }
 
-    // One of the three at the origin already has its square drawn, lit as
-    // picked; all it needs from here is the part of it a body hides.
+    // A square already drawn is lit as picked; all it needs from here is the
+    // part of it a body hides.
     for (const part of this.planeGhost.children) {
-      part.visible = axis === null || part.userData.xray === true;
+      part.visible = mark === null || part.userData.xray === true;
     }
 
+    this.planeGhost.visible = true;
+    this.placeSquare(this.planeGhost, plane, axis === null);
+  }
+
+  /**
+   * Puts a unit square on a plane. An origin plane's square is drawn at the
+   * origin. Any other plane is shown across what the scene holds: centred on
+   * the middle of the bodies, moved onto the plane, and as wide as they are,
+   * so where it would cut them can be read off the screen. A square of a fixed
+   * size at the plane's own origin covered a corner and said little.
+   */
+  private placeSquare(holder: THREE.Object3D, plane: PlaneValue, acrossBodies: boolean): void {
     const xAxis = new THREE.Vector3(plane.xAxis.x, plane.xAxis.y, plane.xAxis.z).normalize();
     const normal = new THREE.Vector3(plane.normal.x, plane.normal.y, plane.normal.z).normalize();
     const yAxis = planeYAxis(plane);
 
-    this.planeGhost.visible = true;
-    // An origin plane's square is the one already drawn, at the origin. Any
-    // other plane is shown across what the scene holds: centred on the middle
-    // of the bodies, moved onto the plane, and as wide as they are, so where it
-    // would cut them can be read off the screen. A square of a fixed size at
-    // the plane's own origin covered a corner and said little.
     const box = new THREE.Box3();
     for (const mesh of this.meshes.values()) box.expandByObject(mesh);
     let at = new THREE.Vector3(plane.origin.x, plane.origin.y, plane.origin.z);
     let size = this.datums.scale.x;
-    if (axis === null && !box.isEmpty()) {
+    if (acrossBodies && !box.isEmpty()) {
       const centre = box.getCenter(new THREE.Vector3());
       const off = centre.clone().sub(at).dot(normal);
       at = centre.sub(normal.clone().multiplyScalar(off));
       size = Math.max(box.getSize(new THREE.Vector3()).length() * 1.1, size);
     }
-    this.planeGhost.position.copy(at);
-    this.planeGhost.setRotationFromMatrix(
+    holder.position.copy(at);
+    holder.setRotationFromMatrix(
       new THREE.Matrix4().makeBasis(
         xAxis,
         new THREE.Vector3(yAxis.x, yAxis.y, yAxis.z).normalize(),
         normal,
       ),
     );
-    this.planeGhost.scale.setScalar(size);
+    holder.scale.setScalar(size);
+  }
+
+  /** Lays each of the design's planes across the bodies as they now stand. */
+  private placeDesignPlanes(): void {
+    for (const [index, entry] of this.designPlaneValues.entries()) {
+      const holder = this.designPlanes.children[index];
+      if (holder !== undefined) this.placeSquare(holder, entry.plane, true);
+    }
   }
 
   onEdgePick(listener: (hit: EdgeHit | null) => void): void {
@@ -1819,6 +2043,7 @@ export class Viewport {
     // Not while drawing: the sketch is on a plane of its own, and three more
     // through the middle of it are in the way rather than of use.
     this.datums.visible = !dimmed;
+    this.designPlanes.visible = !dimmed;
     if (this.planeGhost !== null) this.planeGhost.visible = this.planeGhost.visible && !dimmed;
     if (dimmed) this.setHoveredDatum(null);
 
@@ -1840,7 +2065,10 @@ export class Viewport {
     // A sketch is an overlay already and takes its highlight as a material; a
     // solid's highlight is a tint over it (see `tints`).
     const isSketch = this.kinds.get(key) === 'sketch';
-    if (isSketch) return this.isHighlighted(key) ? this.sketchHighlightMaterial : this.sketchMaterial;
+    if (isSketch) {
+      const lit = this.isHighlighted(key) || this.hoveredSketch === key;
+      return lit ? this.sketchHighlightMaterial : this.sketchMaterial;
+    }
     return this.kinds.get(key) === 'sheet' ? this.sheetMaterial : this.material;
   }
 
@@ -2056,7 +2284,13 @@ export class Viewport {
       ghost === undefined &&
       this.isBody(key);
     const base =
-      ghost === 'faint' ? this.ghostEdgeMaterial : hidden ? this.hiddenEdgeMaterial : this.edgeMaterial;
+      this.hoveredSketch === key
+        ? this.edgeHoverMaterial
+        : ghost === 'faint'
+          ? this.ghostEdgeMaterial
+          : hidden
+            ? this.hiddenEdgeMaterial
+            : this.edgeMaterial;
 
     lines.geometry.clearGroups();
     if (edges.length === 0 || (hot < 0 && (chosen === undefined || chosen.size === 0))) {
@@ -2097,6 +2331,7 @@ export class Viewport {
       this.chosenEdges.delete(key);
       if (this.highlightedFace?.body === key) this.highlightedFace = null;
       if (this.hoveredEdge?.body === key) this.hoveredEdge = null;
+      if (this.hoveredSketch === key) this.hoveredSketch = null;
     }
 
     this.sizeDatums();
