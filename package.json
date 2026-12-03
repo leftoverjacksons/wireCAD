@@ -34,7 +34,8 @@
     "verify:trace": "node scripts/verify-trace.mjs",
     "verify:groups": "node scripts/verify-groups.mjs",
     "verify:split": "node scripts/verify-split.mjs",
-    "verify:surface": "node scripts/verify-surface.mjs"
+    "verify:surface": "node scripts/verify-surface.mjs",
+    "verify:picking": "node scripts/verify-picking.mjs"
   },
   "devDependencies": {
     "@types/node": "^22.20.3",

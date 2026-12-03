@@ -129,19 +129,40 @@ function openStructureMenu(body: BodyKey | null, clientX: number, clientY: numbe
   const targets = body === null ? all : [body];
   const what = body === null ? `all ${all.length} bod${all.length === 1 ? 'y' : 'ies'}` : 'this body';
   const empty = targets.length === 0 ? 'Nothing in the design to export yet' : undefined;
+  // A body's row hides and shows it as its node's eye does, by the same
+  // entries the node's own menu offers.
+  const node = body === null ? null : nodeOfBody(body);
+  const visibility =
+    node === null || graph.getNode(node) === undefined
+      ? []
+      : nodeMenu(graph, node, {
+          editable: false,
+          shown: visibleNodes().includes(node),
+          rolledBackTo,
+        }).filter((item) => item.action === 'hide' || item.action === 'show' || item.action === 'auto');
   closeStructureMenu = showMenu(document.body, {
     title: body === null ? 'The design' : name(body),
     items: [
-      empty === undefined
-        ? { action: 'export-stl', label: 'Export STL', detail: `${what}, for printing` }
-        : { action: 'export-stl', label: 'Export STL', refusal: empty },
+      ...visibility,
+      {
+        ...(empty === undefined
+          ? { action: 'export-stl', label: 'Export STL', detail: `${what}, for printing` }
+          : { action: 'export-stl', label: 'Export STL', refusal: empty }),
+        divide: visibility.length > 0,
+      },
       empty === undefined
         ? { action: 'export-step', label: 'Export STEP', detail: `${what}, for other CAD` }
         : { action: 'export-step', label: 'Export STEP', refusal: empty },
     ],
     clientX,
     clientY,
-    onChoose: (action) => exportBodies(targets, action === 'export-stl' ? 'stl' : 'step'),
+    onChoose: (action) => {
+      if (action === 'export-stl' || action === 'export-step') {
+        exportBodies(targets, action === 'export-stl' ? 'stl' : 'step');
+        return;
+      }
+      if (node !== null) editor.runMenuAction(node, action as NodeMenuAction);
+    },
   });
 }
 
@@ -245,6 +266,8 @@ layout.settle();
 editor.frame();
 
 let lastPlanes: Record<NodeId, PlaneValue> = {};
+/** The sketches on screen because a dialog is asking for a profile. */
+let profilePins: NodeId[] = [];
 /**
  * The middle of everything that has been meshed, kept even after a body stops
  * being drawn. A profile is hidden the moment something extrudes it, and that
@@ -281,6 +304,23 @@ function centreOf(nodeId: NodeId, port?: PortId): Vec3 | undefined {
   if (port !== undefined) return lastCentres.get(bodyKey(nodeId, port));
   for (const [key, centre] of lastCentres) if (nodeOfBody(key) === nodeId) return centre;
   return undefined;
+}
+
+/**
+ * The planes to draw beyond the three at the origin, which are always drawn.
+ * A face's plane is left out: the face it lies on stands for it already, and
+ * clicking that face gives the same plane.
+ */
+function designPlanes(): Array<{ nodeId: NodeId; plane: PlaneValue }> {
+  const planes: Array<{ nodeId: NodeId; plane: PlaneValue }> = [];
+  for (const node of graph.allNodes()) {
+    if (node.type === 'face.plane' || /^plane\.(xy|xz|yz)$/.test(node.type)) continue;
+    if (node.visible === false || node.suppressed === true) continue;
+    if (!graph.schemaOf(node.id).outputs.some((port) => port.type === 'plane')) continue;
+    const plane = lastPlanes[node.id];
+    if (plane !== undefined) planes.push({ nodeId: node.id, plane });
+  }
+  return planes;
 }
 
 /** Resolve a plane choice to the plane the graph will actually produce for it. */
@@ -328,6 +368,15 @@ const dialog = new FeatureDialog(viewportEl, graph, {
   onArmedChanged: (armed) => {
     document.body.classList.toggle('picking', armed);
     viewport.setEdgePicking(armed && dialog.isPickingEdges);
+    // Asked for a profile, every sketch that could be one is put on screen,
+    // and sketches come first under the pointer.
+    const profiles = armed ? dialog.profileCandidates : [];
+    viewport.setProfilePicking(profiles.length > 0);
+    viewport.setPlanePicking(armed && dialog.armedType === 'plane');
+    if (profiles.join() !== profilePins.join()) {
+      profilePins = profiles;
+      requestSolve();
+    }
   },
   // The preview is in the graph already, so showing it is an ordinary solve.
   onPreviewChanged: (nodeId) => {
@@ -1404,6 +1453,14 @@ function copyFace(hit: FaceHit): void {
 // Clicking one of the origin squares means that plane, which in this program is
 // a node: the document gains one unless it already has that plane. Selecting it
 // is what feeds it to whatever is asking, exactly as clicking a face does.
+// Any other plane drawn is a node already, so clicking it is selecting it.
+viewport.onPickPlaneNode((nodeId) => {
+  if (graph.getNode(nodeId) === undefined) return;
+  viewport.setFaceHighlight(null);
+  applySelection(nodeId, true);
+  editor.reveal(nodeId);
+});
+
 viewport.onPickDatum((axis) => {
   const existing = graph.allNodes().find((node) => node.type === `plane.${axis}`);
   if (existing === undefined) history.capture();
@@ -1578,6 +1635,7 @@ function pinnedNodes(): NodeId[] {
     nodeOrNull(sketchBody()),
     dialog.facePickSource?.node ?? null,
     ...editPins,
+    ...profilePins,
   ].filter((id): id is NodeId => id !== null);
   return [...new Set(pins)];
 }
@@ -1679,6 +1737,7 @@ worker.onmessage = (event: MessageEvent<WorkerToMain>) => {
   }
 
   lastPlanes = message.planes;
+  viewport.setDesignPlanes(designPlanes());
   lastReports = message.reports;
   if (message.contact !== undefined && dialog.isOpen) dialog.applyContact(message.contact);
   for (const mesh of message.meshes) {

@@ -145,9 +145,11 @@ await page.evaluate(async () => {
   window.wirecad.select(offset.id);
 });
 await page.waitForTimeout(600);
+// Any other plane the design makes is drawn already, whether selected or not,
+// and selecting it lights that square rather than drawing a second over it.
 check(
-  'another gets one of its own',
-  (await page.evaluate(() => window.wirecad.viewport.selectedPlaneShown())) === 'ghost',
+  'another lights its own square',
+  (await page.evaluate(() => window.wirecad.viewport.selectedPlaneShown())) === 'drawn',
   await page.evaluate(() => String(window.wirecad.viewport.selectedPlaneShown())),
 );
 
