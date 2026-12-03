@@ -1,4 +1,4 @@
-import { bodyKey, bodyOf, type BodyKey } from './body.js';
+import { bodyKey, bodyNamePort, bodyOf, type BodyKey } from './body.js';
 import { replaces } from './display.js';
 import type { Graph } from './graph.js';
 import type { NodeId, PortDef } from './types.js';
@@ -67,15 +67,47 @@ export function originOf(graph: Graph, body: BodyKey): BodyKey {
   return body;
 }
 
-/** What a body is called: where it was born, and which side when that made several. */
+/**
+ * What a body is called: the name given it where it was born, if one was;
+ * otherwise where it was born, and which side when that made several.
+ */
 export function nameOf(graph: Graph, origin: BodyKey): string {
   const { node, port } = bodyOf(origin);
   const found = graph.getNode(node);
   if (found === undefined) return node;
+  const given = givenName(graph, origin);
+  if (given !== null) return given;
   const name = found.label ?? graph.schemaOf(node).label;
   const outputs = solidOutputs(graph, node);
   if (outputs.length < 2) return name;
   return `${name} · ${outputs.find((output) => output.id === port)?.label ?? port}`;
+}
+
+/** The name a body was given where it was born, if its node keeps one and it is set. */
+export function givenName(graph: Graph, origin: BodyKey): string | null {
+  const { node, port } = bodyOf(origin);
+  if (graph.getNode(node) === undefined) return null;
+  const slot = bodyNamePort(port);
+  if (!graph.schemaOf(node).inputs.some((input) => input.id === slot)) return null;
+  const value = graph.inputValue(node, slot);
+  return typeof value === 'string' && value.trim() !== '' ? value.trim() : null;
+}
+
+/**
+ * Renames a body, where it was born. A node that keeps names for its bodies
+ * apart — a split — has the one for this body set; any other has its label
+ * set, which is the body's name already. An empty name hands it back to the
+ * default.
+ */
+export function renameBody(graph: Graph, origin: BodyKey, name: string): void {
+  const { node, port } = bodyOf(origin);
+  if (graph.getNode(node) === undefined) return;
+  const slot = bodyNamePort(port);
+  if (graph.schemaOf(node).inputs.some((input) => input.id === slot)) {
+    graph.setInput(node, slot, name.trim());
+    return;
+  }
+  graph.setLabel(node, name.trim() === '' ? undefined : name.trim());
 }
 
 /**

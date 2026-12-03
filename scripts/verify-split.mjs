@@ -357,6 +357,53 @@ check(
 );
 if (shots !== null) await page.screenshot({ path: `${shots}/split-surface.png` });
 
+console.log('naming the pieces:');
+await page.evaluate(async () => {
+  const { graph } = window.wirecad;
+  graph.restore({ version: 1, nodes: [], edges: [] });
+  graph.addNode('plane.xy', { id: 'xy', label: 'XY Plane' });
+  graph.addNode('sketch.rectangle', { id: 'rect', inputs: { width: 60, height: 40 } });
+  graph.addNode('solid.extrude', { id: 'block', label: 'Block', inputs: { distance: 20 } });
+  graph.addNode('plane.offset', { id: 'cut', label: 'Lid line', inputs: { distance: 8 } });
+  graph.connect({ node: 'xy', port: 'plane' }, { node: 'rect', port: 'plane' });
+  graph.connect({ node: 'rect', port: 'profile' }, { node: 'block', port: 'profile' });
+  graph.connect({ node: 'xy', port: 'plane' }, { node: 'cut', port: 'plane' });
+  window.wirecad.select('block');
+  await window.__settle();
+});
+await page.getByRole('button', { name: 'Split Body', exact: true }).click();
+await dialog.waitFor({ state: 'visible', timeout: 10_000 });
+await dialog.locator('.feature-row', { hasText: 'Plane' }).locator('select').selectOption({ label: 'Lid line' });
+await dialog.locator('.feature-row', { hasText: 'Front name' }).locator('input.feature-text').fill('Lid');
+await dialog.locator('.feature-row', { hasText: 'Back name' }).locator('input.feature-text').fill('Base');
+await page.waitForTimeout(400);
+await dialog.getByRole('button', { name: 'Create', exact: true }).click();
+await page.waitForTimeout(500);
+const rowNames = () =>
+  page.evaluate(() =>
+    [...document.querySelectorAll('#structure .structure-row .structure-name')].map((el) => el.textContent),
+  );
+let listed = await rowNames();
+check('the halves are called what the dialog named them', listed.join(',') === 'Lid,Base', listed.join(','));
+
+// Renamed in place, by double-clicking the row.
+await page.locator('#structure .structure-row', { hasText: 'Base' }).dblclick();
+const renameField = page.locator('#structure input.structure-rename');
+await renameField.fill('Tray');
+await renameField.press('Enter');
+await page.waitForTimeout(400);
+listed = await rowNames();
+const stored = await page.evaluate(() => {
+  const split = window.wirecad.graph.allNodes().find((n) => n.type === 'solid.split');
+  return window.wirecad.graph.inputValue(split.id, 'backName');
+});
+check(
+  'and a half is renamed by double-clicking its row',
+  listed.join(',') === 'Lid,Tray' && stored === 'Tray',
+  `${listed.join(',')} · stored ${stored}`,
+);
+if (shots !== null) await page.locator('#structure').screenshot({ path: `${shots}/split-names.png` });
+
 console.log(pageErrors.length === 0 ? 'no page errors' : pageErrors.slice(0, 3));
 await browser.close();
 if (failures > 0 || pageErrors.length > 0) process.exitCode = 1;
