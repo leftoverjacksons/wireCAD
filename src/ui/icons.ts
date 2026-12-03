@@ -699,6 +699,13 @@ const SKETCH_DRAWINGS: Record<string, () => string> = {
     dot(8, 24) +
     dot(32, 24),
 
+  spline: () =>
+    `<path class="ic-stroke" fill="none" d="M6 24 C 10 8, 16 8, 20 16 S 30 26, 34 8">` +
+    `${animate('d', 'M6 24 C 10 24, 16 16, 20 16 S 30 16, 34 8', 'M6 24 C 10 8, 16 8, 20 16 S 30 26, 34 8')}</path>` +
+    dot(6, 24) +
+    dot(20, 16) +
+    dot(34, 8),
+
   point: () =>
     `<g class="ic-guide-lines">${seg(20, 5, 20, 27, 'ic-cross')}${seg(9, 16, 31, 16, 'ic-cross')}</g>` +
     `<circle class="ic-handle" cx="20" cy="16" r="3">${animate('r', '0', '3')}</circle>`,

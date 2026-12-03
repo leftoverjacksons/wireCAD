@@ -193,7 +193,7 @@ export function touchOf(
   };
   if (first.kind === 'line' || second.kind === 'line') {
     const [line, round] = first.kind === 'line' ? [first, second] : [second, first];
-    if (line.kind !== 'line' || round.kind === 'line') return null;
+    if (line.kind !== 'line' || (round.kind !== 'circle' && round.kind !== 'arc')) return null;
     const p = points[line.a];
     const q = points[line.b];
     const c = points[round.centre];
@@ -202,6 +202,7 @@ export function touchOf(
     const t = (c.u - p.u) * along.u + (c.v - p.v) * along.v;
     return { u: p.u + along.u * t, v: p.v + along.v * t };
   }
+  if (first.kind === 'spline' || second.kind === 'spline') return null;
   const c1 = points[first.centre];
   const c2 = points[second.centre];
   if (c1 === undefined || c2 === undefined) return null;
@@ -295,7 +296,7 @@ function placementsOf(
       return kept([onPoint(constraint.a, 'coincident')]);
     case 'concentric': {
       const circle = sketch.entities[constraint.a];
-      if (circle === undefined || circle.kind === 'line') return [];
+      if (circle === undefined || (circle.kind !== 'circle' && circle.kind !== 'arc')) return [];
       return kept([onPoint(circle.centre, 'concentric')]);
     }
     case 'tangent': {

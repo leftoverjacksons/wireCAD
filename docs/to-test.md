@@ -127,6 +127,18 @@ test*.
       change that made highlights tints, the sketch's own dark edges had been
       painted over them.
 
+### Splines in sketches (this change)
+
+- [ ] The **Spline** tool: click four points round the origin, then the first
+      again. The preview closes as the cursor comes back to it; the result is a
+      smooth closed outline that extrudes into a solid.
+- [ ] An open spline: click three or four points, Enter. Then a line from its
+      last point back to its first: a closed outline, extruded as a solid.
+- [ ] Drag one of a spline's points: the curve follows. Delete the spline.
+- [ ] A spline extruded as **New surface**: one smooth sheet, with no seams
+      across it.
+- [ ] Shell a body extruded from a closed spline.
+
 ### Spot checks after pull request 37
 
 That change touched how every body on screen is identified. The suites cover
@@ -150,7 +162,7 @@ decision.
 | (found while looking) An Extrude node's Operation showed New body after the dialog chose otherwise | bug, older than surfaces | **Done** (this change) |
 | A closed rectangle extruded as a surface showed nothing | could not reproduce | Works here; to try again (above) |
 | A Surface tab in the toolbar; a closed rectangle could be a solid or a surface | feature | **Done** (this change): a Surface tab with Extrude Surface and Offset Surface; Thicken, Stitch and Trim will join it |
-| Sketches have no arcs or curves | feature | **Arcs and Tangent done** (this change). Next: splines |
+| Sketches have no arcs or curves | feature | **Done**: arcs, Tangent (pull request 48), splines (this change) |
 | (found while looking) Lines being drawn in a sketch were dark, hidden under the sketch's own edges | bug, from the change that made highlights tints | **Done** (this change) |
 | Shell should accept several faces to leave open | feature | **Done** (this change) |
 | Concentric: cannot pick existing geometry on the model to constrain a circle to | bug | **Done** (this change): a round edge comes in as its centre point, and Concentric only took two circles; it now takes a circle and a point |

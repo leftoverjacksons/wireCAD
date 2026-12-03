@@ -58,6 +58,67 @@ export interface Segment {
   from: Vec3;
   to: Vec3;
   through?: Vec3;
+  /**
+   * A chain of cubic Béziers, every pole in order with `from` first and `to`
+   * last: built as one B-spline edge whose poles are exactly these, so the
+   * edge is the curve the sketch drew rather than one fitted through it.
+   */
+  poles?: Vec3[];
+}
+
+/**
+ * One edge through a chain of cubic Béziers: 3n + 1 poles, each segment's last
+ * the next one's first. As a B-spline of degree three with every inner knot
+ * repeated three times, which is that chain exactly — and one edge rather than
+ * n, so a side swept from it is one face without seams across it.
+ *
+ * Repeated three times, though, a knot tells the kernel the curve may have a
+ * corner there, and it believes it: a face swept from it measures wrong (a
+ * side 5% short in area) and offsets refuse it. The chain is smooth if each
+ * span is given the parameter length the sketch's spline was built with —
+ * the square root of the distance between its ends — so the knots are spaced
+ * so, and each inner one lowered to two, which says smooth. The kernel lowers
+ * one only where that leaves the curve where it was; anywhere it would not,
+ * the knot stays as it is and the curve stays exactly as drawn.
+ */
+function bezierChainEdge(oc: OpenCascadeInstance, poles: readonly Vec3[]): Shape {
+  const spans = (poles.length - 1) / 3;
+  if (!Number.isInteger(spans) || spans < 1) throw new Error('A spline needs 3n + 1 poles');
+  const array = new oc.TColgp_Array1OfPnt_2(1, poles.length);
+  const made: Array<{ delete(): void }> = [];
+  poles.forEach((p, i) => {
+    const pnt = new oc.gp_Pnt_3(p.x, p.y, p.z);
+    array.SetValue(i + 1, pnt);
+    made.push(pnt);
+  });
+  const knots = new oc.TColStd_Array1OfReal_2(1, spans + 1);
+  const mults = new oc.TColStd_Array1OfInteger_2(1, spans + 1);
+  let along = 0;
+  for (let k = 0; k <= spans; k++) {
+    if (k > 0) {
+      const from = poles[3 * (k - 1)]!;
+      const to = poles[3 * k]!;
+      along += Math.max(Math.hypot(to.x - from.x, to.y - from.y, to.z - from.z) ** 0.5, 1e-6);
+    }
+    knots.SetValue(k + 1, along);
+    mults.SetValue(k + 1, k === 0 || k === spans ? 4 : 3);
+  }
+  const curve = new oc.Geom_BSplineCurve_1(array, knots, mults, 3, false);
+  for (let k = 2; k <= spans; k++) curve.RemoveKnot(k, 2, 1e-7);
+  const handle = new oc.Handle_Geom_Curve_2(curve);
+  const maker = new oc.BRepBuilderAPI_MakeEdge_24(handle);
+  if (!maker.IsDone()) {
+    maker.delete();
+    throw new Error('A spline here could not be made into an edge');
+  }
+  const edge = maker.Edge();
+  maker.delete();
+  handle.delete();
+  knots.delete();
+  mults.delete();
+  array.delete();
+  for (const item of made) item.delete();
+  return edge;
 }
 
 /**
@@ -71,7 +132,11 @@ export function wireFromSegments(oc: OpenCascadeInstance, segments: readonly Seg
   const point = (p: Vec3) => new oc.gp_Pnt_3(p.x, p.y, p.z);
 
   for (const segment of segments) {
-    const { from, to, through } = segment;
+    const { from, to, through, poles } = segment;
+    if (poles !== undefined) {
+      wireMaker.Add_1(bezierChainEdge(oc, poles));
+      continue;
+    }
     if (from.x === to.x && from.y === to.y && from.z === to.z) continue;
     const p1 = point(from);
     const p2 = point(to);

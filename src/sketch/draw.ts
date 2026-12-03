@@ -1,5 +1,5 @@
 import type { Constraint, Point, Reference, Sketch } from './model.js';
-import { fixedPoints, lineOfRef, pointsOfRef, refsOf } from './model.js';
+import { fixedPoints, lineOfRef, pointsOf, pointsOfRef, refsOf, renumbered } from './model.js';
 
 /** Within this, in millimetres, a drawn edge was meant to be axis-aligned. */
 const STRAIGHT = 1e-6;
@@ -134,6 +134,24 @@ export function addArc(draft: Draft, start: number, end: number, centre: Point):
 }
 
 /**
+ * A spline through the points given, in order. Ending where it began closes
+ * it. Fewer than three points is no curve: two make a line instead.
+ */
+export function addSpline(draft: Draft, knots: readonly number[]): number | null {
+  const closed = knots.length > 3 && knots[0] === knots[knots.length - 1];
+  const open = closed ? knots.slice(0, -1) : knots;
+  if (new Set(open).size !== open.length) return null;
+  if (open.length < 2) return null;
+  if (open.length === 2 && !closed) return addLine(draft, open[0]!, open[1]!);
+  draft.sketch.entities.push(
+    closed
+      ? { kind: 'spline', a: open[0]!, b: open[0]!, through: open.slice(1) }
+      : { kind: 'spline', a: open[0]!, b: open.at(-1)!, through: open.slice(1, -1) },
+  );
+  return draft.sketch.entities.length - 1;
+}
+
+/**
  * Removes entities and points, and every rule that referred to them.
  *
  * Indices shift when something is removed from the middle, and constraints hold
@@ -185,11 +203,7 @@ export function removeParts(
   // A point an edge still needs cannot go; the edge would be left dangling.
   for (const [index, entity] of sketch.entities.entries()) {
     if (droppedEntities.has(index)) continue;
-    if (entity.kind === 'circle') droppedPoints.delete(entity.centre);
-    else {
-      droppedPoints.delete(entity.a);
-      droppedPoints.delete(entity.b);
-    }
+    for (const point of pointsOf(entity)) droppedPoints.delete(point);
   }
 
   const entityMap = renumber(sketch.entities.length, droppedEntities);
@@ -197,11 +211,7 @@ export function removeParts(
 
   sketch.entities = sketch.entities
     .filter((_, index) => !droppedEntities.has(index))
-    .map((entity) =>
-      entity.kind === 'circle'
-        ? { ...entity, centre: pointMap[entity.centre]! }
-        : { ...entity, a: pointMap[entity.a]!, b: pointMap[entity.b]! },
-    );
+    .map((entity) => renumbered(entity, pointMap));
   sketch.points = sketch.points.filter((_, index) => !droppedPoints.has(index));
 
   if (refs.length > 0) {
@@ -313,8 +323,7 @@ export function pointsUnder(sketch: Sketch, constraint: Constraint): number[] {
   for (const index of uses.entities) {
     const entity = sketch.entities[index];
     if (entity === undefined) continue;
-    if (entity.kind === 'circle') out.push(entity.centre);
-    else out.push(entity.a, entity.b);
+    out.push(...pointsOf(entity));
   }
   return out;
 }
@@ -353,15 +362,8 @@ export function pruneReferences(draft: Draft): boolean {
     for (const entity of uses.entities) usedEntities.add(entity);
   }
   for (const entity of sketch.entities) {
-    if (entity.kind === 'circle') usedPoints.add(entity.centre);
-    else if (entity.kind === 'arc') {
-      usedPoints.add(entity.centre);
-      usedPoints.add(entity.a);
-      usedPoints.add(entity.b);
-    } else if (entity.reference !== true) {
-      usedPoints.add(entity.a);
-      usedPoints.add(entity.b);
-    }
+    if (entity.kind === 'line' && entity.reference === true) continue;
+    for (const point of pointsOf(entity)) usedPoints.add(point);
   }
 
   const unused: number[] = [];

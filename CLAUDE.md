@@ -65,6 +65,12 @@ has tried.
 - `TopTools_ListIteratorOfListOfShape` is unbound — empty the list instead.
 - `compoundOf` hands a single shape back as itself, not wrapped. Free what
   went into a compound only when there was more than one (`gathered` does).
+- `BRepGProp.VolumeProperties_1` and `SurfaceProperties_1` sample a fixed
+  number of points an edge, not a span: a spline of several spans on one edge
+  measures up to 1% out, and the error-controlled `_2` forms are no better for
+  volume. Measure such a body with `meshVolume` (`src/testing/model.ts`).
+- A spline edge is a B-spline whose inner knots are double, not triple: triple
+  knots read as corners, and Shell then refuses the body.
 - `BRepPrimAPI_MakeBox_2` takes four arguments, not the obvious two;
   `MakeBox_3` takes two corner points. `Build()` takes no progress argument.
 - The glue loads under Node only as CommonJS: its closing `export default`
