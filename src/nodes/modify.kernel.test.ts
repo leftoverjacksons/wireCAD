@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { expandList, foldList } from '../core/lists.js';
 import type { PortRef } from '../core/types.js';
 import { edgeRefs, kernelModel } from '../testing/model.js';
 import { buildStarterModel } from '../ui/starter.js';
@@ -57,6 +58,19 @@ describe('Shell, on the real kernel', () => {
     // Open top and bottom it is a tube: less wall than the cup, the same outside.
     expect(two.volume('shell')).toBeLessThan(one.volume('shell') - 1000);
     expect(two.extent('shell')).toEqual(one.extent('shell'));
+  });
+
+  it('takes its open faces from a Face Selection wired in, the same as from its own', async () => {
+    const own = await shelled(null, 2);
+    own.graph.setInput('shell', 'faces', [0, -1, 0, 0]);
+    const out = await shelled(null, 2);
+    expandList(out.graph, 'shell', 'open');
+    const selection = out.graph.incomingEdge('shell', 'open')!.from.node;
+    out.graph.setInput(selection, 'refs', [0, 0, -1, 0, 0, -1, 0, 0]);
+    expect(out.volume('shell')).toBeCloseTo(own.volume('shell'), 9);
+    // And folded back, nothing changes.
+    expect(foldList(out.graph, 'shell', 'open')).toBe(true);
+    expect(out.volume('shell')).toBeCloseTo(own.volume('shell'), 9);
   });
 
   it('refuses a list of open faces that is not four numbers each', async () => {
@@ -126,6 +140,13 @@ describe('Fillet and Chamfer on chosen edges', () => {
 
   it('rounds only the edges chosen', async () => {
     const model = await verticalEdges('solid.fillet', 3);
+    expect(model.volume('op')).toBeCloseTo(rounded(60, 40, 20, 3), 6);
+  });
+
+  it('rounds the same edges held on the fillet itself, as a dialog now leaves them', async () => {
+    const model = await verticalEdges('solid.fillet', 3);
+    expect(foldList(model.graph, 'op', 'edges')).toBe(true);
+    expect(model.graph.getNode('sel')).toBeUndefined();
     expect(model.volume('op')).toBeCloseTo(rounded(60, 40, 20, 3), 6);
   });
 

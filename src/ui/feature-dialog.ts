@@ -2,6 +2,7 @@ import { givenName } from '../core/bodies.js';
 import { bodyKey, bodyOf, type BodyKey } from '../core/body.js';
 import type { Graph } from '../core/graph.js';
 import { removeAndHeal } from '../core/rewire.js';
+import { listRefs } from '../core/lists.js';
 import { PIECE_TYPE, addPieces, defaultPieceName, piecesOf } from '../core/pieces.js';
 import type { NodeId, PortId, PortRef, Value, Vec3 } from '../core/types.js';
 import type { FeatureSpec, OperandSpec, PlaneChoice, TextSpec } from './features.js';
@@ -13,7 +14,6 @@ import {
   candidatesFor,
   placeDownstream,
   outputPortFor,
-  resolveEdgeSource,
   resolvePlaneSource,
   specForNode,
 } from './features.js';
@@ -899,10 +899,8 @@ export class FeatureDialog {
     const body = this.describePort(wire.from.node, wire.from.port);
 
     if (operand.type === 'edges') {
-      const selection = this.graph.incomingEdge(nodeId, 'edges');
-      if (selection === undefined) return `every edge of ${body}`;
-      const refs = this.graph.inputValue(selection.from.node, 'refs');
-      const count = Array.isArray(refs) ? refs.length / EDGE_STRIDE : 0;
+      const count = listRefs(this.graph, nodeId, 'edges').length / EDGE_STRIDE;
+      if (count === 0) return `every edge of ${body}`;
       return `${count} edge${count === 1 ? '' : 's'} of ${body}`;
     }
 
@@ -1223,11 +1221,9 @@ export class FeatureDialog {
           if (source === null) throw new Error(`${operand.label} is not on a solid`);
 
           operands[operand.id] = source;
-          operands.edges = resolveEdgeSource(
-            this.graph,
-            packEdgeRefs([...picked.picks.values()]),
-            created,
-          );
+          // Held by the feature itself, not a node beside it: the node is only
+          // brought out when asked for (`src/core/lists.ts`).
+          numbers.edges = packEdgeRefs([...picked.picks.values()]);
           continue;
         }
 

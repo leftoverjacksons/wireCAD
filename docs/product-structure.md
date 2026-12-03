@@ -705,6 +705,11 @@ a row in `docs/to-test.md` until it merges.
    feeding Fillet and Chamfer, and Shell's open-face list, are clutter. The
    list lives on the feature node; an expand button on it brings the list out
    as its own node, for wiring it elsewhere, and folds it back.
+   Built: the list is an input of the feature (`edges` on Fillet and Chamfer,
+   `open` on Shell, whose first face keeps its four old ports for older files),
+   drawn as one row with a count and an *expand*/*fold* button
+   (`src/core/lists.ts`). A list read by a second feature refuses to fold.
+   Files with the old nodes have them folded in when they open.
 4. **Spline end tangency with a weight.** Tangent accepts a spline and a line
    or arc that share an end. The spline leaves the shared point along the
    other's direction there. A weight per end, 1 by default, scales how long

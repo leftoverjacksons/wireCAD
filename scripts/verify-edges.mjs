@@ -88,13 +88,18 @@ if (target === null) {
   await page.getByRole('button', { name: 'Create', exact: true }).click();
   const built = await page.evaluate(async () => {
     await window.__settle();
-    const types = window.wirecad.graph.allNodes().map((n) => n.type);
-    const report = window.wirecad.reports().find((r) => r.nodeId !== null && window.wirecad.graph.getNode(r.nodeId)?.type === 'solid.fillet');
-    return { types, error: report?.error ?? null };
+    const { graph } = window.wirecad;
+    const types = graph.allNodes().map((n) => n.type);
+    const fillet = graph.allNodes().find((n) => n.type === 'solid.fillet');
+    const held = fillet === undefined ? [] : graph.inputValue(fillet.id, 'edges');
+    const report = window.wirecad.reports().find((r) => r.nodeId === fillet?.id);
+    return { types, held: Array.isArray(held) ? held.length : 0, error: report?.error ?? null };
   });
+  // The fillet keeps its edges itself: one edge is seven numbers, and no Edge
+  // Selection node is made beside it.
   const madeNodes =
-    built.types.includes('edge.selection') && built.types.includes('solid.fillet') && built.error === null;
-  console.log(`${madeNodes ? 'PASS' : 'FAIL'}  Create builds the nodes → ${built.error ?? built.types.join(', ')}`);
+    !built.types.includes('edge.selection') && built.types.includes('solid.fillet') && built.held === 7 && built.error === null;
+  console.log(`${madeNodes ? 'PASS' : 'FAIL'}  Create builds a fillet holding its edge → ${built.error ?? `${built.types.join(', ')}; ${built.held} numbers`}`);
   if (!madeNodes) process.exitCode = 1;
 }
 

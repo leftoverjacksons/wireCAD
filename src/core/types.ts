@@ -50,6 +50,7 @@ export type DataType =
   | 'sketch'
   | 'list'
   | 'edges'
+  | 'faces'
   | 'any';
 
 export interface PortDef {

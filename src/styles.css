@@ -31,6 +31,7 @@
   --type-vector: #f4ff61;
   --type-plane: #a78bfa;
   --type-edges: #ff61c6;
+  --type-faces: #ff8fd5;
   --type-boolean: #5cecff;
   --type-string: #8a93c8;
   --type-any: #8a93c8;
@@ -967,6 +968,39 @@ input[type='range'] {
   margin-left: auto;
 }
 
+/* A list the node keeps: its count, and a button to bring it out or fold it in. */
+.port-list {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.port-list .port-hint {
+  margin-left: 0;
+}
+
+.port-fold {
+  font: inherit;
+  font-size: 10px;
+  line-height: 1;
+  padding: 2px 6px;
+  border-radius: 4px;
+  border: 1px solid var(--type-edges);
+  background: transparent;
+  color: var(--type-edges);
+  cursor: pointer;
+}
+
+.port-fold:hover:not(:disabled) {
+  background: rgba(255, 97, 198, 0.16);
+}
+
+.port-fold:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
 .output-label {
   margin-left: auto;
   color: var(--text);
@@ -1051,6 +1085,10 @@ input[type='range'] {
   background: var(--type-edges);
 }
 
+.port.type-faces {
+  background: var(--type-faces);
+}
+
 .port.type-boolean {
   background: var(--type-boolean);
 }
@@ -1120,6 +1158,7 @@ input[type='range'] {
 .node[data-kind='sketch'] { --kind-color: var(--type-sketch); }
 .node[data-kind='plane'] { --kind-color: var(--type-plane); }
 .node[data-kind='edges'] { --kind-color: var(--type-edges); }
+.node[data-kind='faces'] { --kind-color: var(--type-faces); }
 .node[data-kind='number'] { --kind-color: var(--type-number); }
 .node[data-kind='vector'] { --kind-color: var(--type-vector); }
 .node[data-kind='list'] { --kind-color: var(--type-list); }

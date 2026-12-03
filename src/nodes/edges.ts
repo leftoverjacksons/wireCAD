@@ -25,7 +25,37 @@ export const edgeSelectionSchema: NodeSchema = {
   outputs: [{ id: 'edges', label: 'Edges', type: 'edges' }],
 };
 
-export const edgeSchemas: readonly NodeSchema[] = [edgeSelectionSchema];
+/** Four numbers per face: the direction it faces, and its rank among those facing that way. */
+export const FACE_STRIDE = 4;
+
+/**
+ * A stored set of faces, as the normal-and-rank references a face plane uses.
+ * What a shell leaves open, brought out of the shell to be seen or wired
+ * elsewhere; folded back, the shell holds the same numbers itself.
+ */
+export const faceSelectionSchema: NodeSchema = {
+  type: 'face.selection',
+  label: 'Face Selection',
+  category: 'Select',
+  inputs: [{ id: 'refs', label: 'Faces', type: 'faces', default: [] }],
+  outputs: [{ id: 'faces', label: 'Faces', type: 'faces' }],
+};
+
+export const edgeSchemas: readonly NodeSchema[] = [edgeSelectionSchema, faceSelectionSchema];
+
+/** Numbers off a port, checked to be whole face references: four each, a direction and a rank. */
+export function readFaceRefs(value: unknown, portId: string): number[] {
+  const raw = asList((value ?? []) as never, portId);
+  if (raw.length % FACE_STRIDE !== 0) {
+    throw new Error('Faces are four numbers each: a direction and a rank');
+  }
+  return raw.map((entry, index) => {
+    if (typeof entry !== 'number' || Number.isNaN(entry)) {
+      throw new Error(`Face value ${index} is not a number`);
+    }
+    return entry;
+  });
+}
 
 export function packEdgeRefs(refs: readonly EdgeRef[]): number[] {
   const packed: number[] = [];
@@ -173,5 +203,12 @@ export function createEdgeNodes(_oc: OpenCascadeInstance): NodeDefinition[] {
     },
   };
 
-  return [selection];
+  const faces: NodeDefinition = {
+    ...faceSelectionSchema,
+    evaluate(inputs) {
+      return { faces: readFaceRefs(inputs.refs ?? [], 'refs') };
+    },
+  };
+
+  return [selection, faces];
 }

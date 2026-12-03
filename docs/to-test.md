@@ -136,7 +136,23 @@ test*.
       across it.
 - [ ] Shell a body extruded from a closed spline.
 
-### A node per piece of a split (this change)
+### Edge and face lists kept on the feature (this change)
+
+- [ ] **Fillet** or **Chamfer** some edges: no *Edge Selection* node appears.
+      The fillet's node has an *Edges* row reading "3 edges" (or however many)
+      and an **expand** button.
+- [ ] **expand** brings the list out as a node named "3 edges", wired into
+      that row, and the button reads **fold**. Selecting that node lights the
+      edges on the body. **fold** takes the node away; the fillet is unchanged.
+- [ ] With the list out, wire it into a Chamfer as well: **fold** is greyed,
+      and hovering it says the node feeds another input.
+- [ ] **Shell** with two open faces: one *Open faces* row reading "2 faces",
+      in place of the four number rows it had. Expand and fold it the same way.
+- [ ] Open a file saved before this change: its Edge Selection nodes are gone,
+      folded into the fillets and chamfers they fed (any wired into two
+      features stay as they are).
+
+### A node per piece of a split (pull request 53)
 
 - [ ] **Split Body** a block: the graph shows a *Front* and a *Back* node after
       the split, each with its own eye, and the Split Body node has none. The
@@ -208,9 +224,9 @@ decision.
 | A constructed plane (Offset Plane) is not seen in the view after it is made, nor when Split Body asks for one; only the list offers it | bug in the design | **Done** (pull request 52): every plane the design makes is drawn, and clickable wherever a plane is asked for |
 | Extrude Surface: the sketch could not be clicked in the view, only chosen from the list | bug in the design | **Done** (pull request 52): asked for a profile, every sketch is on screen and clickable by region or line |
 | A body hidden in the Structure panel: Hide and Show should be in its right-click menu there too | feature | **Done** (pull request 52) |
-| Split, Move the top half, hide the split, show it again: the unmoved top comes back | bug | **Done** (this change): each piece is hidden and shown by itself, and the split has nothing of its own to show |
-| A split should make a node per piece, so each piece can be shown, hidden and worked on by itself | design | **Done** (this change) |
-| Edge-list nodes feeding Fillet and Chamfer are clutter: fold them into the feature node, with an expand button to bring them out | design | **Agreed**, third in line; Shell's face list too |
+| Split, Move the top half, hide the split, show it again: the unmoved top comes back | bug | **Done** (pull request 53): each piece is hidden and shown by itself, and the split has nothing of its own to show |
+| A split should make a node per piece, so each piece can be shown, hidden and worked on by itself | design | **Done** (pull request 53) |
+| Edge-list nodes feeding Fillet and Chamfer are clutter: fold them into the feature node, with an expand button to bring them out | design | **Done** (this change): the list is a row on the feature node, with *expand* and *fold*; Shell's open faces too |
 | A spline made tangent to an arc did not become tangent | not built yet | **Next, after the others.** Tangent now says plainly that splines are not supported yet, and the refusal flashes (pull request 52). Planned: a spline's end tangent to a line or arc, with a weight for how far it holds that direction |
 
 ## Confirmed by the owner

@@ -346,8 +346,10 @@ is ready, typically around two seconds.
 - **Fillet** rounds the edges you pick, at one radius, and **Chamfer** bevels
   them at one distance. Press either, then click edges in the 3D view — they
   light up as you hover and turn blue once taken; clicking a picked edge again
-  drops it. Both read the same Edge Selection node, so a set picked for one can
-  be rewired into the other. Picking nothing and wiring a solid straight into
+  drops it. The fillet keeps the edges it was given itself, shown on its node
+  as one row with a count; the row's *expand* button brings them out as an Edge
+  Selection node wired back in, to be looked at or wired into a chamfer as
+  well, and *fold* takes them back. Picking nothing and wiring a solid straight into
   the node still takes every edge, which is what these nodes did before
   selections existed. **Shell** hollows it to
   a wall thickness, leaving open whichever faces you click — as many as you
@@ -765,9 +767,16 @@ fillets four vertical edges, then widens and heightens the body underneath the
 selection and checks the volume against what those four rounded corners should
 leave.
 
-The selection lives in its own `Edge Selection` node, so the set is visible in
-the graph and can be rewired into another operation later rather than being
-buried in the fillet.
+The selection is kept on the fillet or chamfer itself, as an input of numbers,
+seven to an edge; a shell keeps its open faces the same way, four to a face. A
+node beside every feature to hold them was clutter nobody asked for, so the
+node row's *expand* button brings the list out as an `Edge Selection` (or
+`Face Selection`) node only when wanted, wired into that row, and *fold* takes
+it back (`src/core/lists.ts`). Either way the feature reads the same numbers,
+so neither changes the model. A list that has been wired into a second feature
+will not fold, since that would take it from under the other; a document saved
+when every fillet came with its own Edge Selection node has them folded in when
+it opens.
 
 ## Dimensions as outputs
 
