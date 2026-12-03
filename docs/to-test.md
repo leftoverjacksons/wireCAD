@@ -136,7 +136,7 @@ test*.
       across it.
 - [ ] Shell a body extruded from a closed spline.
 
-### A spline's end held tangent (this change)
+### A spline's end held tangent (pull request 55)
 
 - [ ] Draw an arc, then a spline starting on one of its ends. Pick both,
       **Tangent**: the spline leaves the arc carrying on round it, with no
@@ -247,7 +247,7 @@ decision.
 | Split, Move the top half, hide the split, show it again: the unmoved top comes back | bug | **Done** (pull request 53): each piece is hidden and shown by itself, and the split has nothing of its own to show |
 | A split should make a node per piece, so each piece can be shown, hidden and worked on by itself | design | **Done** (pull request 53) |
 | Edge-list nodes feeding Fillet and Chamfer are clutter: fold them into the feature node, with an expand button to bring them out | design | **Done** (pull request 54): the list is a row on the feature node, with *expand* and *fold*; Shell's open faces too |
-| A spline made tangent to an arc did not become tangent | feature | **Done** (this change): a spline's end held tangent to a line or arc it shares the end with, with a weight per end for how far it holds that direction |
+| A spline made tangent to an arc did not become tangent | feature | **Done** (pull request 55): a spline's end held tangent to a line or arc it shares the end with, with a weight per end for how far it holds that direction |
 
 ## Confirmed by the owner
 
