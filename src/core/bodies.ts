@@ -1,6 +1,7 @@
 import { bodyKey, bodyNamePort, bodyOf, type BodyKey } from './body.js';
 import { replaces } from './display.js';
 import type { Graph } from './graph.js';
+import { PIECE_TYPE, defaultPieceName } from './pieces.js';
 import type { NodeId, PortDef } from './types.js';
 
 /**
@@ -40,7 +41,8 @@ function solidOutputs(graph: Graph, nodeId: NodeId): PortDef[] {
  * the rest of the program already relies on: what a feature works *on* is
  * listed before what it works *with*, so a cut's target is carried and its
  * tool is consumed. A body is born at a node that has no such input wired, at
- * one that makes several bodies out of one (each half of a split is new), and
+ * a piece (each half of a split is new, and handed on by a piece of its own),
+ * at one that makes several bodies out of one where no piece stands for them,
  * at an extrude making a new body, which ignores any target it was given.
  */
 export function originOf(graph: Graph, body: BodyKey): BodyKey {
@@ -51,6 +53,8 @@ export function originOf(graph: Graph, body: BodyKey): BodyKey {
     seen.add(current);
     const { node } = bodyOf(current);
     if (graph.getNode(node) === undefined) return current;
+    // A piece stands for one body of several cut from one: that body starts here.
+    if (graph.getNode(node)?.type === PIECE_TYPE) return current;
     if (solidOutputs(graph, node).length > 1) return current;
     if (graph.inputValue(node, 'operation') === 'New body') return current;
 
@@ -102,6 +106,11 @@ export function givenName(graph: Graph, origin: BodyKey): string | null {
 export function renameBody(graph: Graph, origin: BodyKey, name: string): void {
   const { node, port } = bodyOf(origin);
   if (graph.getNode(node) === undefined) return;
+  // A piece left without a name is called by its side, not by "Piece".
+  if (graph.getNode(node)?.type === PIECE_TYPE) {
+    graph.setLabel(node, name.trim() === '' ? defaultPieceName(graph, node) : name.trim());
+    return;
+  }
   const slot = bodyNamePort(port);
   if (graph.schemaOf(node).inputs.some((input) => input.id === slot)) {
     graph.setInput(node, slot, name.trim());

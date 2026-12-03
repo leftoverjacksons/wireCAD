@@ -2,8 +2,9 @@ import { givenName } from '../core/bodies.js';
 import { bodyKey, bodyOf, type BodyKey } from '../core/body.js';
 import type { Graph } from '../core/graph.js';
 import { removeAndHeal } from '../core/rewire.js';
+import { PIECE_TYPE, addPieces, defaultPieceName, piecesOf } from '../core/pieces.js';
 import type { NodeId, PortId, PortRef, Value, Vec3 } from '../core/types.js';
-import type { FeatureSpec, OperandSpec, PlaneChoice } from './features.js';
+import type { FeatureSpec, OperandSpec, PlaneChoice, TextSpec } from './features.js';
 import type { EdgeRef } from '../nodes/edges.js';
 import type { FaceRef } from '../nodes/faceref.js';
 import { packEdgeRefs } from '../nodes/edges.js';
@@ -274,7 +275,7 @@ export class FeatureDialog {
       before.set(choice.id, value);
     }
     for (const text of spec.texts ?? []) {
-      const value = String(this.graph.inputValue(nodeId, text.id) ?? '');
+      const value = this.readText(nodeId, text);
       this.texts.set(text.id, value);
       before.set(text.id, value);
     }
@@ -334,10 +335,41 @@ export class FeatureDialog {
     if (editing === null) return;
     if ((this.graph.getNode(editing.nodeId) ?? null) === null) return;
 
+    const texts = new Map((this.spec?.texts ?? []).map((text) => [text.id, text]));
     for (const [portId, value] of editing.before) {
-      this.graph.setInput(editing.nodeId, portId, value);
+      const text = texts.get(portId);
+      if (text !== undefined) this.writeText(editing.nodeId, text, String(value));
+      else this.graph.setInput(editing.nodeId, portId, value);
     }
     this.callbacks.onPreviewChanged(editing.nodeId);
+  }
+
+  /** What a text field holds for a node: an input of it, or the name of one of its pieces. */
+  private readText(nodeId: NodeId, text: TextSpec): string {
+    if (text.names === undefined) return String(this.graph.inputValue(nodeId, text.id) ?? '');
+    const piece = piecesOf(this.graph, nodeId).get(text.names);
+    const label = piece === undefined ? undefined : this.graph.getNode(piece)?.label;
+    // The side's own name is what an empty field means, so it reads as empty.
+    return label === undefined || label === text.placeholder ? '' : label;
+  }
+
+  /** Writes a text field back where `readText` found it. */
+  private writeText(nodeId: NodeId, text: TextSpec, value: string): void {
+    if (text.names === undefined) {
+      this.graph.setInput(nodeId, text.id, value);
+      return;
+    }
+    const piece = piecesOf(this.graph, nodeId).get(text.names);
+    if (piece === undefined) return;
+    const name = value.trim() === '' ? defaultPieceName(this.graph, piece) : value.trim();
+    if (this.graph.getNode(piece)?.label !== name) this.graph.setLabel(piece, name);
+  }
+
+  /** Every text field that names a piece, written to the pieces of this node. */
+  private writePieceNames(nodeId: NodeId): void {
+    for (const text of this.spec?.texts ?? []) {
+      if (text.names !== undefined) this.writeText(nodeId, text, this.texts.get(text.id) ?? '');
+    }
   }
 
   /** Leaving without creating: the preview goes back out of the graph. */
@@ -432,6 +464,11 @@ export class FeatureDialog {
     // with it, so taking it back out has to hand them back — which is exactly
     // what healing is. For everything else, which was appended and so has no
     // consumers of its own, healing is a plain removal.
+    // Its pieces first, healed, so whatever a splice gave them goes back to
+    // the node's own outputs, and from there back where it came from.
+    for (const nodeId of preview.created) {
+      if (this.graph.getNode(nodeId)?.type === PIECE_TYPE) removeAndHeal(this.graph, nodeId);
+    }
     if ((this.graph.getNode(preview.nodeId) ?? null) !== null) {
       removeAndHeal(this.graph, preview.nodeId);
     }
@@ -494,6 +531,7 @@ export class FeatureDialog {
       for (const [portId, value] of this.inputValues()) {
         this.graph.setInput(editing.nodeId, portId, value);
       }
+      this.writePieceNames(editing.nodeId);
       this.callbacks.onPreviewChanged(editing.nodeId);
       return;
     }
@@ -514,6 +552,7 @@ export class FeatureDialog {
       for (const [id, value] of this.inputValues()) {
         this.graph.setInput(this.preview.nodeId, id, value);
       }
+      this.writePieceNames(this.preview.nodeId);
       this.callbacks.onPreviewChanged(this.preview.nodeId);
       return;
     }
@@ -545,7 +584,9 @@ export class FeatureDialog {
     for (const choice of spec.choices ?? []) {
       values.push([choice.id, this.choices.get(choice.id) ?? choice.value]);
     }
-    for (const text of spec.texts ?? []) values.push([text.id, this.texts.get(text.id) ?? '']);
+    for (const text of spec.texts ?? []) {
+      if (text.names === undefined) values.push([text.id, this.texts.get(text.id) ?? '']);
+    }
     return values;
   }
 
@@ -1215,10 +1256,15 @@ export class FeatureDialog {
         operands[operand.id] = this.resolveChoice(choice, operand, created);
       }
 
-      return {
-        nodeId: buildFeature(this.graph, spec, operands, numbers, this.spliceAt),
-        created,
-      };
+      const nodeId = buildFeature(this.graph, spec, operands, numbers, this.spliceAt);
+      // A node making several bodies hands each on through a piece of its own,
+      // named as the fields here name them.
+      const names: Record<string, string> = {};
+      for (const text of spec.texts ?? []) {
+        if (text.names !== undefined) names[text.names] = this.texts.get(text.id) ?? '';
+      }
+      created.push(...addPieces(this.graph, nodeId, names));
+      return { nodeId, created };
     } catch (thrown) {
       for (const nodeId of created.reverse()) this.graph.removeNode(nodeId);
       throw thrown;

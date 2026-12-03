@@ -1,10 +1,11 @@
 import type { NodeDefinition, NodeSchema, PlaneValue, Vec3 } from '../core/types.js';
 import { compoundOf } from '../geometry/build.js';
 import type { OpenCascadeInstance, Shape } from '../geometry/kernel.js';
-import { geometry, kernelCall, shapeOf, tessellate } from '../geometry/kernel.js';
+import { geometry, geometryOf, kernelCall, shapeOf, tessellate } from '../geometry/kernel.js';
 import { formOf, requireSolid } from '../geometry/forms.js';
 import { sideOf } from '../geometry/sides.js';
 import { asPlane } from './coerce.js';
+import { PIECE_TYPE } from '../core/pieces.js';
 
 /**
  * Cutting one body into two along a plane or a surface.
@@ -36,7 +37,22 @@ export const splitSchema: NodeSchema = {
   ],
 };
 
-export const splitSchemas: readonly NodeSchema[] = [splitSchema];
+/**
+ * One body of the several a split makes, handed on unchanged.
+ *
+ * It does nothing to the shape. It is there to be the body: what is hidden,
+ * named, moved and filleted, with an eye and a name of its own, where the
+ * split's two outputs shared one node (`src/core/pieces.ts`).
+ */
+export const pieceSchema: NodeSchema = {
+  type: PIECE_TYPE,
+  label: 'Piece',
+  category: 'Modify',
+  inputs: [{ id: 'solid', label: 'Solid', type: 'geometry' }],
+  outputs: [{ id: 'solid', label: 'Solid', type: 'geometry' }],
+};
+
+export const splitSchemas: readonly NodeSchema[] = [splitSchema, pieceSchema];
 
 /** One solid the cut produced: how much of it there is, and where it sits. */
 export interface Piece {
@@ -287,5 +303,25 @@ export function createSplitNodes(oc: OpenCascadeInstance): NodeDefinition[] {
     },
   };
 
-  return [split];
+  const piece: NodeDefinition = {
+    ...pieceSchema,
+    evaluate(inputs) {
+      const value = inputs.solid ?? null;
+      if (value === null) {
+        throw new Error(
+          'Nothing reaches this piece: the split before it made nothing on this side',
+        );
+      }
+      const given = geometryOf(value, 'solid');
+      const shape = given.handle as Shape;
+      // A handle of its own on the same shape, by value: handing on the
+      // split's own would give it two owners, and the cache would free it
+      // twice. Oriented as it already is, so nothing about it changes;
+      // `Location_1` hands back a reference into the shape, not a copy.
+      const own = shape.Oriented(shape.Orientation_1()) as Shape;
+      return { solid: geometry(own, given.plane) };
+    },
+  };
+
+  return [split, piece];
 }

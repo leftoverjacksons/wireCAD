@@ -115,7 +115,7 @@ volumes of the pieces must add up to the original's. A surface that does not
 fully cross the body notches it instead of dividing it, and the node must say so
 rather than hand on an uncut body.
 
-### Each piece is a node of its own (decided, not built)
+### Each piece is a node of its own (built)
 
 Testing found that a split making two bodies from one node fights everything
 that is per node. The eye is per node, so hiding and showing a split hides and
@@ -133,9 +133,25 @@ piece.**
   bodies, and the viewport still keys by port. This is about what the person
   handles, not about the plumbing.
 
-Open while building it: what the piece nodes are when the split is deleted
-(deleted with it, most likely), and whether a surface split's pieces are made
-the same way (yes, unless a reason turns up).
+As built (`src/core/pieces.ts`, the `solid.piece` node in `src/nodes/split.ts`):
+
+- **A piece is a pass-through with a handle of its own.** Handing on the
+  split's own handle would give the shape two owners and the cache would free
+  it twice; the piece hands on `Oriented(Orientation_1())`, a copy by value of
+  the same shape. `Location_1` was the first try: it is a reference into the
+  shape, not a copy.
+- **A piece is where its body is born**, so the Structure panel names it, and
+  renaming a row renames the piece. Split Body's name fields write the pieces'
+  names; the split's own `frontName`/`backName` are kept only so old files
+  open, and are moved onto the pieces and cleared when they do.
+- **The split has no eye and no Hide or Show** once it has pieces: showing it
+  would force on screen a half a later feature replaced, which was the bug.
+- **Deleting the split takes its pieces**, healed out first, so what was built
+  on the front is built on the whole body after, as with the split suppressed;
+  what was on the back is left without an input. A surface split's pieces are
+  made the same way.
+- **A file saved before pieces gains them on opening**, with the names and the
+  hiding it gave its halves.
 
 ## Surface modelling
 
@@ -684,7 +700,7 @@ a row in `docs/to-test.md` until it merges.
    a profile asked for, sketches come before planes and bodies, an extruded
    sketch included.
 2. **Split pieces as nodes** (above, under *Splitting*). Fixes the report that
-   showing a split again brought back a half a Move had replaced.
+   showing a split again brought back a half a Move had replaced. Built.
 3. **Edge and face lists folded into their feature nodes.** The `edges` node
    feeding Fillet and Chamfer, and Shell's open-face list, are clutter. The
    list lives on the feature node; an expand button on it brings the list out

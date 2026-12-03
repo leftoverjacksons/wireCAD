@@ -136,7 +136,24 @@ test*.
       across it.
 - [ ] Shell a body extruded from a closed spline.
 
-### Picking in the view (this change)
+### A node per piece of a split (this change)
+
+- [ ] **Split Body** a block: the graph shows a *Front* and a *Back* node after
+      the split, each with its own eye, and the Split Body node has none. The
+      Structure panel lists *Front* and *Back*.
+- [ ] Your report: Move the front, then hide the front (its eye, or its row's
+      menu) and show it again. The moved front comes back, not the one from
+      before the Move.
+- [ ] Names typed in Split Body's dialog name the two nodes. Renaming a row,
+      or a node's title, renames the other. Reopening the split with Edit shows
+      the names.
+- [ ] Fillet, Move or Shell one piece: only that piece changes.
+- [ ] Delete the Split Body node: its pieces go with it, and what was built on
+      the front is built on the whole block, as when the split is suppressed.
+- [ ] Open a file saved before this change with a split in it: it gains its
+      Front and Back nodes, keeping the names it had.
+
+### Picking in the view (pull request 52)
 
 - [ ] An **Offset Plane** stays drawn after it is made, with nothing selected,
       laid across the bodies like the plane Split Body showed before. A plane
@@ -188,13 +205,13 @@ decision.
 | Export from a right-click menu (Structure row, node), not the buttons at the top | feature | **Done** (this change) |
 | Split Body's dialog should let the pieces be named | feature | **Done** (this change), with renaming from the Structure panel |
 | A node at the start of a chain in a group: *Remove from group* in its menu | feature | **Done** (this change): the end of the chain can go too, never the middle |
-| A constructed plane (Offset Plane) is not seen in the view after it is made, nor when Split Body asks for one; only the list offers it | bug in the design | **Done** (this change): every plane the design makes is drawn, and clickable wherever a plane is asked for |
-| Extrude Surface: the sketch could not be clicked in the view, only chosen from the list | bug in the design | **Done** (this change): asked for a profile, every sketch is on screen and clickable by region or line |
-| A body hidden in the Structure panel: Hide and Show should be in its right-click menu there too | feature | **Done** (this change) |
-| Split, Move the top half, hide the split, show it again: the unmoved top comes back | bug | **Open.** Cause found: hiding and showing is per node, and *Show* forces every body the node makes on screen, the half already replaced by the Move included. Fixed for good by the proposal below |
-| A split should make a node per piece, so each piece can be shown, hidden and worked on by itself | design | **Agreed**, second in line (`docs/product-structure.md`, *Each piece is a node of its own*). Fixes the report above as well |
+| A constructed plane (Offset Plane) is not seen in the view after it is made, nor when Split Body asks for one; only the list offers it | bug in the design | **Done** (pull request 52): every plane the design makes is drawn, and clickable wherever a plane is asked for |
+| Extrude Surface: the sketch could not be clicked in the view, only chosen from the list | bug in the design | **Done** (pull request 52): asked for a profile, every sketch is on screen and clickable by region or line |
+| A body hidden in the Structure panel: Hide and Show should be in its right-click menu there too | feature | **Done** (pull request 52) |
+| Split, Move the top half, hide the split, show it again: the unmoved top comes back | bug | **Done** (this change): each piece is hidden and shown by itself, and the split has nothing of its own to show |
+| A split should make a node per piece, so each piece can be shown, hidden and worked on by itself | design | **Done** (this change) |
 | Edge-list nodes feeding Fillet and Chamfer are clutter: fold them into the feature node, with an expand button to bring them out | design | **Agreed**, third in line; Shell's face list too |
-| A spline made tangent to an arc did not become tangent | not built yet | **Next, after the others.** Tangent now says plainly that splines are not supported yet, and the refusal flashes (this change). Planned: a spline's end tangent to a line or arc, with a weight for how far it holds that direction |
+| A spline made tangent to an arc did not become tangent | not built yet | **Next, after the others.** Tangent now says plainly that splines are not supported yet, and the refusal flashes (pull request 52). Planned: a spline's end tangent to a line or arc, with a weight for how far it holds that direction |
 
 ## Confirmed by the owner
 

@@ -2,6 +2,7 @@ import { givenName } from '../core/bodies.js';
 import { bodyKey, type BodyKey } from '../core/body.js';
 import type { Graph } from '../core/graph.js';
 import { spliceAfter } from '../core/rewire.js';
+import { piecesOf } from '../core/pieces.js';
 import type { DataType, NodeId, PortId, PortRef, Value, Vec3 } from '../core/types.js';
 import { EDGE_STRIDE } from '../nodes/edges.js';
 import { EXTRUDE_OPERATIONS } from '../nodes/solid.js';
@@ -54,6 +55,12 @@ export interface TextSpec {
   label: string;
   /** Shown while empty: what the thing is called when nothing is typed. */
   placeholder?: string;
+  /**
+   * The name of the piece standing for this output of the node, rather than
+   * an input of the node: a split's halves are named on their pieces
+   * (`src/core/pieces.ts`).
+   */
+  names?: string;
 }
 
 /** A fixed set of answers, such as what an extrude does to the body it meets. */
@@ -238,8 +245,8 @@ export const tabs: readonly FeatureTab[] = [
             // What the two halves are called, named here so they need not be
             // renamed one by one afterwards.
             texts: [
-              { id: 'frontName', label: 'Front name', placeholder: 'Front' },
-              { id: 'backName', label: 'Back name', placeholder: 'Back' },
+              { id: 'frontName', label: 'Front name', placeholder: 'Front', names: 'front' },
+              { id: 'backName', label: 'Back name', placeholder: 'Back', names: 'back' },
             ],
             numbers: [],
           },
@@ -490,7 +497,9 @@ export function candidatesFor(
   for (const node of graph.allNodes()) {
     if (exclude.has(node.id)) continue;
     const schema = graph.schemaOf(node.id);
-    const ports = schema.outputs.filter((port) => port.type === type);
+    // A body handed on by a piece is offered as the piece, once.
+    const pieces = piecesOf(graph, node.id);
+    const ports = schema.outputs.filter((port) => port.type === type && !pieces.has(port.id));
     const name = node.label ?? schema.label;
     for (const port of ports) {
       const given = givenName(graph, bodyKey(node.id, port.id));
