@@ -530,6 +530,119 @@ for (const [name, ok, extra] of reopenChecks) {
   console.log(`${ok ? 'PASS' : 'FAIL'}  ${name} → ${extra}`);
 }
 
+// ------------------------------------------------------------- an arc
+
+// A fresh page: a line along the bottom and an arc drawn over it with the Arc
+// tool — start, end, then a point it bends through — close a half disc.
+console.log('drawing an arc:');
+const shots = process.env.SHOTS_DIR ?? null;
+const check = (name, ok, extra) => {
+  if (!ok) failures += 1;
+  console.log(`${ok ? 'PASS' : 'FAIL'}  ${name} → ${extra}`);
+};
+await page.reload({ waitUntil: 'domcontentloaded' });
+await page.locator('#kernel-status').filter({ hasText: 'kernel ready' }).waitFor({ timeout: 180_000 });
+await page.evaluate(async () => {
+  window.__settle = async () => {
+    const before = window.wirecad.solves();
+    window.wirecad.solve();
+    for (let i = 0; i < 300; i++) {
+      await new Promise((r) => setTimeout(r, 100));
+      if (window.wirecad.solves() <= before) continue;
+      const seen = window.wirecad.solves();
+      await new Promise((r) => setTimeout(r, 300));
+      if (window.wirecad.solves() === seen) return;
+    }
+  };
+  window.wirecad.graph.restore({ version: 1, nodes: [], edges: [] });
+  window.wirecad.graph.addNode('plane.xy', { id: 'xy', label: 'XY Plane' });
+  await window.__settle();
+});
+await page.getByRole('button', { name: 'Solid', exact: true }).click();
+await page.getByRole('button', { name: 'Create Sketch', exact: true }).click();
+await page.locator('.feature-dialog select').first().selectOption({ label: 'XY Plane' });
+await page.getByRole('button', { name: 'Create', exact: true }).click();
+const arcPanel = page.locator('.sketch-panel');
+await arcPanel.waitFor({ state: 'visible', timeout: 10_000 });
+await page.waitForTimeout(800);
+
+const clickUV = async (u, v, what) => {
+  const at = await page.evaluate(([u, v]) => window.wirecad.screenOfSketch(u, v), [u, v]);
+  const over = await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.tagName ?? null, [at.x, at.y]);
+  if (over !== 'CANVAS') throw new Error(`${what} is over ${over}, not the drawing`);
+  await page.mouse.move(at.x, at.y);
+  await page.waitForTimeout(60);
+  await page.mouse.click(at.x, at.y);
+  await page.waitForTimeout(200);
+};
+await page.locator('.toolbar').getByRole('button', { name: 'Line', exact: true }).click();
+await clickUV(-20, 0, 'the line start');
+await clickUV(20, 0, 'the line end');
+await page.keyboard.press('Escape');
+await page.locator('.toolbar').getByRole('button', { name: 'Arc', exact: true }).click();
+await clickUV(20, 0, 'the arc start');
+await clickUV(-20, 0, 'the arc end');
+// Moving towards the bend shows the arc before it is placed.
+const bendAt = await page.evaluate(() => window.wirecad.screenOfSketch(0, 20));
+await page.mouse.move(bendAt.x, bendAt.y);
+await page.waitForTimeout(200);
+if (shots) await page.screenshot({ path: `${shots}/arc-preview.png` });
+await clickUV(0, 20, 'the bend');
+const arcSketch = await page.evaluate(async () => {
+  await window.__settle();
+  const { graph } = window.wirecad;
+  const node = graph.allNodes().find((n) => n.type === 'sketch.constrained');
+  return {
+    entities: (graph.inputValue(node.id, 'entities') ?? []).map((row) => row[0]),
+    points: graph.inputValue(node.id, 'points') ?? [],
+    error: window.wirecad.reports().find((r) => r.nodeId === node.id)?.error ?? null,
+  };
+});
+check(
+  'the Arc tool draws an arc, which closes a loop with the line under it',
+  arcSketch.entities.join(',') === 'line,arc' && arcSketch.error === null,
+  `${arcSketch.entities.join(',')} · ${arcSketch.error ?? 'no error'}`,
+);
+if (shots) await page.screenshot({ path: `${shots}/arc-drawn.png` });
+await arcPanel.getByRole('button', { name: 'Finish', exact: true }).click();
+await page.waitForTimeout(400);
+
+await page.evaluate(() => {
+  const node = window.wirecad.graph.allNodes().find((n) => n.type === 'sketch.constrained');
+  window.wirecad.select(node.id);
+});
+await page.getByRole('button', { name: 'Extrude', exact: true }).click();
+await page.locator('.feature-dialog').waitFor({ state: 'visible', timeout: 10_000 });
+await page.waitForTimeout(800);
+await page.locator('.feature-dialog').getByRole('button', { name: 'Create', exact: true }).click();
+const disc = await page.evaluate(async () => {
+  window.wirecad.select(null);
+  await window.__settle();
+  const mesh = window.wirecad.meshes().find((m) => m.kind === 'solid');
+  if (mesh === undefined) return null;
+  const p = mesh.positions;
+  const ix = mesh.indices;
+  let total = 0;
+  for (let i = 0; i < ix.length; i += 3) {
+    const a = ix[i] * 3;
+    const b = ix[i + 1] * 3;
+    const c = ix[i + 2] * 3;
+    total +=
+      p[a] * (p[b + 1] * p[c + 2] - p[b + 2] * p[c + 1]) -
+      p[a + 1] * (p[b] * p[c + 2] - p[b + 2] * p[c]) +
+      p[a + 2] * (p[b] * p[c + 1] - p[b + 1] * p[c]);
+  }
+  return Math.abs(total) / 6;
+});
+const wanted = ((Math.PI * 400) / 2) * 10;
+// A mesh of a curved face is a little short of the true volume.
+check(
+  'and extruded it is a half disc of radius 20',
+  disc !== null && Math.abs(disc - wanted) / wanted < 0.01,
+  `${disc?.toFixed(0)} mm3, wanted about ${wanted.toFixed(0)}`,
+);
+if (shots) await page.screenshot({ path: `${shots}/arc-extruded.png` });
+
 console.log(pageErrors.length === 0 ? 'no page errors' : pageErrors.slice(0, 3));
 await browser.close();
 if (failures > 0 || pageErrors.length > 0) process.exitCode = 1;

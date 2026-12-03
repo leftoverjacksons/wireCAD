@@ -233,7 +233,7 @@ function placementsOf(
       return kept([onPoint(constraint.a, 'coincident')]);
     case 'concentric': {
       const circle = sketch.entities[constraint.a];
-      if (circle?.kind !== 'circle') return [];
+      if (circle === undefined || circle.kind === 'line') return [];
       return kept([onPoint(circle.centre, 'concentric')]);
     }
     case 'pointOnLine':

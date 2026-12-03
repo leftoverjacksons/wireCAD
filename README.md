@@ -131,7 +131,7 @@ is ready, typically around two seconds.
   their menu's *Edit*.
 - **The Sketch tab** — is only there while a sketch is. Starting or reopening
   one puts it at the front of the toolbar and opens it, holding everything for
-  drawing: *Draw* (Select, Line, Rectangle, Circle, Point, Dimension),
+  drawing: *Draw* (Select, Line, Rectangle, Circle, Arc, Point, Dimension),
   *Constrain* (the nine relations) and *Edit* (Delete), with **Finish Sketch**
   beside the tab where it can be reached from any tab. Finishing takes the tab
   away and goes back to the one that was open before. The small panel over the
@@ -190,8 +190,13 @@ is ready, typically around two seconds.
 - **Sketching** — *Create Sketch* asks for a plane or a face, aligns the camera
   to it, dims everything else and opens a session, with its tools in the Sketch
   tab. It stays open until you press *Finish Sketch*: draw as many things as you like, constrain and dimension them as you
-  go, in any order. The tools are Line, Rectangle, Circle and Point, with Select
-  for picking what is already there. Points snap to a 1 mm grid, and a click
+  go, in any order. The tools are Line, Rectangle, Circle, Arc and Point, with
+  Select for picking what is already there. An arc is three clicks: where it
+  starts, where it ends, and a point it bends through, which decides which way
+  round it goes; its ends join lines already drawn, so a line and an arc over
+  it close a half disc, and arcs and lines together close a slot or any
+  rounded outline. An arc can be dimensioned for its radius and made
+  concentric with a circle, another arc, or the rim of a bore. Points snap to a 1 mm grid, and a click
   landing on a point already drawn reuses it, which is how edges join. A line
   chain carries on until Enter or Escape ends it; clicking back on its first
   point closes it. Escape backs out one step at a time — the chain, then the
@@ -1152,8 +1157,9 @@ other parts go fragile and what is built instead, and the order of the pieces.
 - An extrude's default only tests contact at the two ends of the prism. One
   that lies along a body's side without entering it is not counted as touching,
   so it defaults to a new body rather than a join.
-- Sketch entities are lines and circles. No arcs, splines, or trimming, so a
-  rounded outline is a fillet on the solid rather than in the sketch.
+- Sketch entities are lines, circles and arcs. There is no tangent relation
+  yet, so a line running into an arc smoothly is drawn so by eye, not held so;
+  and no splines or trimming.
 - Lines may not branch: three meeting at a point is neither an outline nor a
   curve, and is reported rather than partly built.
 - One radius per Fillet node and one distance per Chamfer node. Varying the

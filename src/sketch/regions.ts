@@ -1,4 +1,5 @@
-import type { Line, Point, Sketch } from './model.js';
+import { samplesOf } from './arc.js';
+import type { Entity, Line, Point, Sketch } from './model.js';
 
 /**
  * A closed area a sketch's entities bound. A sketch is no longer one profile:
@@ -49,6 +50,8 @@ function partsOf(sketch: Sketch): { regions: Region[]; chains: Chain[] } {
 
   for (const [index, entity] of sketch.entities.entries()) {
     if (entity.kind === 'circle') regions.push({ kind: 'circle', entity: index, centre: entity.centre });
+    // An arc joins outlines and curves by its two ends, as a line does.
+    else if (entity.kind === 'arc') lineIndices.push(index);
     // An edge of the body laid in to measure from bounds nothing: a profile is
     // made of what was drawn, not of what it was drawn against.
     else if (entity.reference !== true) lineIndices.push(index);
@@ -118,7 +121,12 @@ function partsOf(sketch: Sketch): { regions: Region[]; chains: Chain[] } {
       at = line.a === at ? line.b : line.a;
     }
 
-    if (points.length < 3) throw new Error('A closed loop needs at least three edges');
+    // Straight edges need three to enclose anything; with an arc in it, a line
+    // and the arc over it already close a half disc.
+    const curved = entities.some((index) => sketch.entities[index]?.kind === 'arc');
+    if (points.length < (curved ? 2 : 3)) {
+      throw new Error(curved ? 'An arc has to meet something to close' : 'A closed loop needs at least three edges');
+    }
     regions.push({ kind: 'loop', entities, points });
   }
 
@@ -140,12 +148,62 @@ export function signedArea(points: readonly Point[]): number {
   return total;
 }
 
+/** One edge of a loop or a curve, in the order it is walked: from one point to the next. */
+export interface Step {
+  entity: number;
+  from: number;
+  to: number;
+}
+
+/**
+ * The edges of a loop or a curve in walking order. A loop's last edge runs back
+ * to its first point; a curve's points are one more than its edges.
+ */
+export function stepsOf(walk: { entities: readonly number[]; points: readonly number[] }): Step[] {
+  const count = walk.entities.length;
+  const closed = walk.points.length === count;
+  return walk.entities.map((entity, k) => ({
+    entity,
+    from: walk.points[k]!,
+    to: walk.points[closed ? (k + 1) % count : k + 1]!,
+  }));
+}
+
+/**
+ * The shape a walk traces, as a polygon: its corners, and arcs sampled along
+ * their bulge. What decides which loop is inside which, and which way round a
+ * loop runs — the corners alone would not, once an edge is curved.
+ */
+export function outlineOf(
+  walk: { entities: readonly number[]; points: readonly number[] },
+  entities: readonly Entity[],
+  points: readonly Point[],
+): Point[] {
+  const out: Point[] = [];
+  for (const step of stepsOf(walk)) {
+    const entity = entities[step.entity];
+    if (entity?.kind === 'arc') {
+      const arc = samplesOf(points[entity.centre]!, points[entity.a]!, points[entity.b]!);
+      // Walked backwards, the arc is sampled backwards.
+      if (step.from !== entity.a) arc.reverse();
+      out.push(...arc.slice(0, -1));
+    } else {
+      out.push(points[step.from]!);
+    }
+  }
+  return out;
+}
+
 /**
  * A point on the region's own boundary. A boundary point is what places one
  * region inside another: a centre would not, because the centre of the outer of
  * two circles about the same point lies inside the inner one as well.
  */
-function representative(region: Region, points: readonly Point[], radii: readonly number[]): Point {
+function representative(
+  region: Region,
+  points: readonly Point[],
+  radii: readonly number[],
+): Point {
   if (region.kind !== 'circle') return points[region.points[0]!]!;
   const centre = points[region.centre]!;
   return { u: centre.u + radii[region.entity]!, v: centre.v };
@@ -156,18 +214,19 @@ function contains(
   at: Point,
   points: readonly Point[],
   radii: readonly number[],
+  entities: readonly Entity[],
 ): boolean {
   if (region.kind === 'circle') {
     const centre = points[region.centre]!;
     return Math.hypot(at.u - centre.u, at.v - centre.v) < radii[region.entity]!;
   }
 
-  // Even-odd ray cast along +U.
+  // Even-odd ray cast along +U, round the outline with its arcs bulging.
   let inside = false;
-  const loop = region.points;
+  const loop = outlineOf(region, entities, points);
   for (let i = 0, j = loop.length - 1; i < loop.length; j = i++) {
-    const a = points[loop[i]!]!;
-    const b = points[loop[j]!]!;
+    const a = loop[i]!;
+    const b = loop[j]!;
     if (a.v > at.v === b.v > at.v) continue;
     if (at.u < ((b.u - a.u) * (at.v - a.v)) / (b.v - a.v) + a.u) inside = !inside;
   }
@@ -192,6 +251,8 @@ export function nestRegions(
   regions: readonly Region[],
   points: readonly Point[],
   radii: readonly number[],
+  /** The sketch's entities, for the arcs in a loop; a sketch of lines can leave it out. */
+  entities: readonly Entity[] = [],
 ): Nesting[] {
   const depth: number[] = [];
   const parent: number[] = [];
@@ -203,9 +264,11 @@ export function nestRegions(
 
     for (const [other, candidate] of regions.entries()) {
       if (other === index) continue;
-      if (!contains(candidate, at, points, radii)) continue;
+      if (!contains(candidate, at, points, radii, entities)) continue;
       count += 1;
-      if (deepest < 0 || containedIn(candidate, regions[deepest]!, points, radii)) deepest = other;
+      if (deepest < 0 || containedIn(candidate, regions[deepest]!, points, radii, entities)) {
+        deepest = other;
+      }
     }
 
     depth[index] = count;
@@ -236,6 +299,7 @@ function containedIn(
   outer: Region,
   points: readonly Point[],
   radii: readonly number[],
+  entities: readonly Entity[],
 ): boolean {
-  return contains(outer, representative(inner, points, radii), points, radii);
+  return contains(outer, representative(inner, points, radii), points, radii, entities);
 }

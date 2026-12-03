@@ -692,6 +692,13 @@ const SKETCH_DRAWINGS: Record<string, () => string> = {
     `<line class="ic-radius" x1="20" y1="16" x2="31" y2="16">${animate('x2', '20.5', '31')}</line>` +
     dot(20, 16),
 
+  // Two ends, and the bend between them: what the three clicks give.
+  arc: () =>
+    `<path class="ic-stroke" fill="none" d="M8 24 A 12 12 0 0 1 32 24">` +
+    `${animate('d', 'M8 24 A 400 400 0 0 1 32 24', 'M8 24 A 12 12 0 0 1 32 24')}</path>` +
+    dot(8, 24) +
+    dot(32, 24),
+
   point: () =>
     `<g class="ic-guide-lines">${seg(20, 5, 20, 27, 'ic-cross')}${seg(9, 16, 31, 16, 'ic-cross')}</g>` +
     `<circle class="ic-handle" cx="20" cy="16" r="3">${animate('r', '0', '3')}</circle>`,

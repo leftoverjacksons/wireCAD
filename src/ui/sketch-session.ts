@@ -21,6 +21,7 @@ import type { Glyph } from '../sketch/glyphs.js';
 import { glyphReach, glyphsFor } from '../sketch/glyphs.js';
 import type { Draft } from '../sketch/draw.js';
 import {
+  addArc,
   addCircle,
   addLine,
   addPoint,
@@ -34,6 +35,7 @@ import type { Constraint, Point, Sketch } from '../sketch/model.js';
 import { decodeSketch, dimensionsOf, encodeSketch, fixedPoints, refsOf } from '../sketch/model.js';
 import type { ReferenceHit } from '../sketch/references.js';
 import { addReference, outlineOf, placeReferences, referenceAt } from '../sketch/references.js';
+import { arcThrough, samplesOf, sweepOf } from '../sketch/arc.js';
 import { matchEdgeRefs } from '../nodes/edges.js';
 import { outputPortFor } from './features.js';
 import { attachIconMotion, sketchToolIcon } from './icons.js';
@@ -67,7 +69,7 @@ export interface SketchSessionCallbacks {
  * and pressing Delete is how a rule is taken back.
  */
 type Selection = { kind: 'point' | 'entity' | 'constraint'; index: number };
-type ToolId = 'select' | 'line' | 'rectangle' | 'circle' | 'point' | 'dimension';
+type ToolId = 'select' | 'line' | 'rectangle' | 'circle' | 'arc' | 'point' | 'dimension';
 
 /** The name a dimension goes by while it is still being placed. */
 const PENDING = '\u2026';
@@ -143,6 +145,11 @@ const DRAW_TOOLS: DrawTool[] = [
   },
   { id: 'rectangle', label: 'Rectangle', hint: 'Click one corner, then the opposite corner.' },
   { id: 'circle', label: 'Circle', hint: 'Click the centre, then a point on the circle.' },
+  {
+    id: 'arc',
+    label: 'Arc',
+    hint: 'Click where the arc starts, then where it ends, then a point it bends through. Its ends join lines already drawn.',
+  },
   { id: 'point', label: 'Point', hint: 'Click to place a point to constrain things against.' },
   {
     id: 'dimension',
@@ -165,8 +172,10 @@ function isLine(sketch: Sketch, index: number): boolean {
   return sketch.entities[index]?.kind === 'line';
 }
 
-function isCircle(sketch: Sketch, index: number): boolean {
-  return sketch.entities[index]?.kind === 'circle';
+/** A circle or an arc: what has a centre and a radius to measure or align. */
+function isRound(sketch: Sketch, index: number): boolean {
+  const kind = sketch.entities[index]?.kind;
+  return kind === 'circle' || kind === 'arc';
 }
 
 function lines(picked: Selection[]): number[] {
@@ -244,14 +253,14 @@ const RELATIONS: Relation[] = [
     label: 'Concentric',
     check: needs(
       (p, s) =>
-        (lines(p).length === 2 && points(p).length === 0 && lines(p).every((i) => isCircle(s, i))) ||
-        (lines(p).length === 1 && points(p).length === 1 && isCircle(s, lines(p)[0]!)),
-      'Pick two circles, or a circle and a point — a round edge of the body gives its centre',
+        (lines(p).length === 2 && points(p).length === 0 && lines(p).every((i) => isRound(s, i))) ||
+        (lines(p).length === 1 && points(p).length === 1 && isRound(s, lines(p)[0]!)),
+      'Pick two circles or arcs, or one and a point — a round edge of the body gives its centre',
     ),
     apply: (p, s) => {
       if (points(p).length === 0) return [{ kind: 'concentric', a: lines(p)[0]!, b: lines(p)[1]! }];
       const circle = s.entities[lines(p)[0]!];
-      if (circle?.kind !== 'circle') return [];
+      if (circle === undefined || circle.kind === 'line') return [];
       return [{ kind: 'coincident', a: circle.centre, b: points(p)[0]! }];
     },
   },
@@ -916,7 +925,7 @@ export class SketchSession {
       };
     }
 
-    if (chosenLines.length === 1 && chosenPoints.length === 0 && isCircle(sketch, chosenLines[0]!)) {
+    if (chosenLines.length === 1 && chosenPoints.length === 0 && isRound(sketch, chosenLines[0]!)) {
       const constraint: Constraint = {
         kind: 'radius',
         circle: chosenLines[0]!,
@@ -934,10 +943,10 @@ export class SketchSession {
     // A line and a point, or a line and a circle, is how far the point stands
     // off the line: what a hole is from an edge.
     const straight = chosenLines.filter((index) => isLine(sketch, index));
-    const round = chosenLines.filter((index) => isCircle(sketch, index));
+    const round = chosenLines.filter((index) => isRound(sketch, index));
     if (straight.length === 1 && chosenPoints.length + round.length === 1) {
       const circle = round.length === 1 ? sketch.entities[round[0]!] : undefined;
-      const point = circle?.kind === 'circle' ? circle.centre : chosenPoints[0]!;
+      const point = circle !== undefined && circle.kind !== 'line' ? circle.centre : chosenPoints[0]!;
       const line = sketch.entities[straight[0]!]!;
       if (line.kind === 'line' && point !== line.a && point !== line.b) {
         const constraint: Constraint = {
@@ -1280,7 +1289,11 @@ export class SketchSession {
     for (const index of entities) {
       const entity = draft.sketch.entities[index]!;
       if (entity.kind === 'circle') loosen(entity.centre, false);
-      else {
+      else if (entity.kind === 'arc') {
+        loosen(entity.centre, false);
+        loosen(entity.a, false);
+        loosen(entity.b, false);
+      } else {
         loosen(entity.a, entity.reference === true);
         loosen(entity.b, entity.reference === true);
       }
@@ -1405,6 +1418,31 @@ export class SketchSession {
     }
 
     const from = draft.sketch.points[start]!;
+    if (this.tool === 'arc') {
+      // Second click: where it ends. Third: a point it bends through, which
+      // decides its centre and which way round it goes.
+      if (this.chain.length === 1) {
+        const end = addPoint(draft, at, slack);
+        if (end === start) {
+          this.hintEl.textContent = 'An arc has to end somewhere other than where it starts.';
+          return;
+        }
+        this.chain = [start, end];
+        this.after();
+        return;
+      }
+      const end = this.chain[1]!;
+      const found = arcThrough(from, draft.sketch.points[end]!, at);
+      if (found === null) {
+        this.hintEl.textContent = 'Move off the straight line between the ends to bend the arc.';
+        return;
+      }
+      if (found.anticlockwise) addArc(draft, start, end, found.centre);
+      else addArc(draft, end, start, found.centre);
+      this.chain = [];
+      this.after();
+      return;
+    }
     if (this.tool === 'rectangle') {
       if (at.u === from.u || at.v === from.v) {
         this.hintEl.textContent = 'That would be a rectangle with no width or height.';
@@ -1643,6 +1681,7 @@ export class SketchSession {
       const entity = draft.sketch.entities[grab.hit.index];
       if (entity === undefined) return false;
       if (entity.kind === 'circle') moving.push(entity.centre);
+      else if (entity.kind === 'arc') moving.push(entity.centre, entity.a, entity.b);
       else moving.push(entity.a, entity.b);
     } else {
       return false;
@@ -1745,7 +1784,9 @@ export class SketchSession {
       const distance =
         entity.kind === 'line'
           ? distanceToSegment(at, solved.points[entity.a]!, solved.points[entity.b]!)
-          : Math.abs(
+          : entity.kind === 'arc'
+            ? distanceToArc(at, solved.points[entity.centre]!, solved.points[entity.a]!, solved.points[entity.b]!)
+            : Math.abs(
               Math.hypot(
                 solved.points[entity.centre]!.u - at.u,
                 solved.points[entity.centre]!.v - at.v,
@@ -1832,6 +1873,16 @@ export class SketchSession {
           selected,
           reference: entity.reference === true,
         });
+        continue;
+      }
+
+      if (entity.kind === 'arc') {
+        const path = samplesOf(
+          solved.points[entity.centre]!,
+          solved.points[entity.a]!,
+          solved.points[entity.b]!,
+        );
+        segments.push({ points: path.map((point) => pointOnPlane(plane, point.u, point.v)), selected });
         continue;
       }
 
@@ -2249,6 +2300,24 @@ export class SketchSession {
       this.viewport.setSketchPreview(ring(plane, from, radius), true);
       return;
     }
+    if (this.tool === 'arc') {
+      const end = this.chain[1];
+      const to = end === undefined ? undefined : draft.sketch.points[end];
+      // Before the end is placed, a straight band to the cursor; after, the
+      // arc through it, or the straight line when the cursor sits on it.
+      const found = to === undefined ? null : arcThrough(from, to, at);
+      const path =
+        to === undefined || found === null
+          ? [from, to ?? at]
+          : found.anticlockwise
+            ? samplesOf(found.centre, from, to)
+            : samplesOf(found.centre, to, from).reverse();
+      this.viewport.setSketchPreview(
+        path.map((point) => pointOnPlane(plane, point.u, point.v)),
+        false,
+      );
+      return;
+    }
 
     const corners: Point[] =
       this.tool === 'rectangle'
@@ -2322,6 +2391,16 @@ export class SketchSession {
       this.listEl.append(row);
     }
   }
+}
+
+/**
+ * How far a point is from an arc: from its circle where the point is within
+ * the arc's sweep, and from the nearer end where it is not.
+ */
+function distanceToArc(at: Point, centre: Point, start: Point, end: Point): number {
+  const within = sweepOf(centre, start, at) <= sweepOf(centre, start, end);
+  if (within) return Math.abs(Math.hypot(at.u - centre.u, at.v - centre.v) - Math.hypot(start.u - centre.u, start.v - centre.v));
+  return Math.min(Math.hypot(at.u - start.u, at.v - start.v), Math.hypot(at.u - end.u, at.v - end.v));
 }
 
 function ring(plane: PlaneValue, centre: Point, radius: number): Vec3[] {
