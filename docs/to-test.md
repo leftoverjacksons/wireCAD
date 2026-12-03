@@ -113,6 +113,20 @@ test*.
 - [ ] **Concentric** with an arc and a circle, or an arc and a bore's rim.
 - [ ] Drag an arc, and delete one.
 
+### Tangent in sketches (this change)
+
+- [ ] Draw a line, then an arc on from its end bending a little wrong. Select
+      both, then **Tangent**: the join turns smooth, and a small ring on a bar
+      marks it.
+- [ ] A slot drawn roughly, its four joins made tangent and its two radii
+      dimensioned: the straight sides swing onto the arcs.
+- [ ] Tangent between a line and a circle that share nothing: the circle comes
+      to rest on the line. Two circles drawn apart touch from outside; one drawn
+      inside another touches from inside.
+- [ ] Lines in a sketch are bright again while it is being edited. Since the
+      change that made highlights tints, the sketch's own dark edges had been
+      painted over them.
+
 ### Spot checks after pull request 37
 
 That change touched how every body on screen is identified. The suites cover
@@ -136,7 +150,8 @@ decision.
 | (found while looking) An Extrude node's Operation showed New body after the dialog chose otherwise | bug, older than surfaces | **Done** (this change) |
 | A closed rectangle extruded as a surface showed nothing | could not reproduce | Works here; to try again (above) |
 | A Surface tab in the toolbar; a closed rectangle could be a solid or a surface | feature | **Done** (this change): a Surface tab with Extrude Surface and Offset Surface; Thicken, Stitch and Trim will join it |
-| Sketches have no arcs or curves | feature | **Arcs done** (this change). Next: a tangent relation, then splines |
+| Sketches have no arcs or curves | feature | **Arcs and Tangent done** (this change). Next: splines |
+| (found while looking) Lines being drawn in a sketch were dark, hidden under the sketch's own edges | bug, from the change that made highlights tints | **Done** (this change) |
 | Shell should accept several faces to leave open | feature | **Done** (this change) |
 | Concentric: cannot pick existing geometry on the model to constrain a circle to | bug | **Done** (this change): a round edge comes in as its centre point, and Concentric only took two circles; it now takes a circle and a point |
 | A plane should be visible inside the model (an offset plane buried in a body) | feature | **Done** (this change): drawn across the bodies, and faintly through them where hidden |

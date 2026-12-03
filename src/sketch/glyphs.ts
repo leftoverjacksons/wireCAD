@@ -1,4 +1,5 @@
 import type { Constraint, Point, Sketch } from './model.js';
+import { sharedEnd } from './model.js';
 
 /**
  * The little symbols that say what a sketch's relations are: a bar for a
@@ -25,6 +26,7 @@ export type GlyphKind =
   | 'equal'
   | 'coincident'
   | 'concentric'
+  | 'tangent'
   | 'pointOnLine'
   | 'midpoint';
 
@@ -102,6 +104,14 @@ const STROKES: Record<GlyphKind, Array<Array<[number, number]>>> = {
     ],
   ],
   concentric: [ring(0.5), ring(0.22)],
+  // A round resting on a line: the touch, not the curves either side of it.
+  tangent: [
+    ring(0.3, 0.12),
+    [
+      [-0.5, -0.18],
+      [0.5, -0.18],
+    ],
+  ],
   // A mark sitting on a line it belongs to.
   pointOnLine: [
     [
@@ -130,11 +140,11 @@ const STROKES: Record<GlyphKind, Array<Array<[number, number]>>> = {
   ],
 };
 
-function ring(radius: number): Array<[number, number]> {
+function ring(radius: number, up = 0): Array<[number, number]> {
   const out: Array<[number, number]> = [];
   for (let step = 0; step <= 10; step++) {
     const turn = (step / 10) * Math.PI * 2;
-    out.push([Math.cos(turn) * radius, Math.sin(turn) * radius]);
+    out.push([Math.cos(turn) * radius, Math.sin(turn) * radius + up]);
   }
   return out;
 }
@@ -153,6 +163,57 @@ function centreOf(points: readonly Point[]): Point {
     v += point.v;
   }
   return { u: u / points.length, v: v / points.length };
+}
+
+/**
+ * Where two tangent things touch: their shared end, or else the foot of the
+ * centre on the line, or the point on the line between two centres.
+ */
+export function touchOf(
+  sketch: Sketch,
+  points: readonly Point[],
+  a: number,
+  b: number,
+  /** Solved radii by entity, where the sketch's own may be out of date. */
+  radii: readonly number[] = [],
+): Point | null {
+  const shared = sharedEnd(sketch, a, b);
+  if (shared !== null) return points[shared] ?? null;
+  const first = sketch.entities[a];
+  const second = sketch.entities[b];
+  if (first === undefined || second === undefined) return null;
+  const radius = (entity: typeof first, index: number): number => {
+    if (entity.kind === 'circle') return radii[index] ?? entity.radius;
+    if (entity.kind === 'arc') {
+      const c = points[entity.centre];
+      const s = points[entity.a];
+      return c === undefined || s === undefined ? 0 : Math.hypot(s.u - c.u, s.v - c.v);
+    }
+    return 0;
+  };
+  if (first.kind === 'line' || second.kind === 'line') {
+    const [line, round] = first.kind === 'line' ? [first, second] : [second, first];
+    if (line.kind !== 'line' || round.kind === 'line') return null;
+    const p = points[line.a];
+    const q = points[line.b];
+    const c = points[round.centre];
+    if (p === undefined || q === undefined || c === undefined) return null;
+    const along = unit(q.u - p.u, q.v - p.v);
+    const t = (c.u - p.u) * along.u + (c.v - p.v) * along.v;
+    return { u: p.u + along.u * t, v: p.v + along.v * t };
+  }
+  const c1 = points[first.centre];
+  const c2 = points[second.centre];
+  if (c1 === undefined || c2 === undefined) return null;
+  const r1 = radius(first, a);
+  const r2 = radius(second, b);
+  const toward = unit(c2.u - c1.u, c2.v - c1.v);
+  const apart = Math.hypot(c2.u - c1.u, c2.v - c1.v);
+  // Touching from outside, the point is r1 towards the other centre; inside,
+  // it is on the far side of whichever is the smaller, at the larger's rim.
+  const outside = Math.abs(apart - (r1 + r2)) <= Math.abs(apart - Math.abs(r1 - r2));
+  const reach = outside || r1 >= r2 ? r1 : -r1;
+  return { u: c1.u + toward.u * reach, v: c1.v + toward.v * reach };
 }
 
 /** Where one glyph wants to go, before crowding is sorted out. */
@@ -174,6 +235,7 @@ function placementsOf(
   points: readonly Point[],
   centre: Point,
   scale: number,
+  radii: readonly number[],
 ): Placement[] {
   const onLine = (line: number, kind: GlyphKind): Placement | null => {
     const entity = sketch.entities[line];
@@ -236,6 +298,19 @@ function placementsOf(
       if (circle === undefined || circle.kind === 'line') return [];
       return kept([onPoint(circle.centre, 'concentric')]);
     }
+    case 'tangent': {
+      const touch = touchOf(sketch, points, constraint.a, constraint.b, radii);
+      if (touch === null) return [];
+      return [
+        {
+          constraint: index,
+          kind: 'tangent',
+          key: `touch${constraint.a}-${constraint.b}`,
+          at: { u: touch.u + STANDOFF * scale * 0.8, v: touch.v - STANDOFF * scale * 0.8 },
+          spread: { u: 1, v: 0 },
+        },
+      ];
+    }
     case 'pointOnLine':
       return kept([onPoint(constraint.point, 'pointOnLine')]);
     case 'midpoint':
@@ -258,12 +333,13 @@ export function glyphsFor(
   points: readonly Point[],
   /** Model units per pixel, so the symbols keep their size on screen. */
   scale: number,
+  radii: readonly number[] = [],
 ): Glyph[] {
   const centre = centreOf(points);
 
   const placements: Placement[] = [];
   for (const [index, constraint] of sketch.constraints.entries()) {
-    placements.push(...placementsOf(constraint, index, sketch, points, centre, scale));
+    placements.push(...placementsOf(constraint, index, sketch, points, centre, scale, radii));
   }
 
   const size = GLYPH * scale;

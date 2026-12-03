@@ -392,21 +392,31 @@ export class Viewport {
   private readonly annotationMaterial = new THREE.LineBasicMaterial({
     color: 0x5cecff,
     depthTest: false,
+    transparent: true,
   });
   /** A dimension or relation picked out, in the colour everything picked wears. */
   private readonly annotationPickedMaterial = new THREE.LineBasicMaterial({
     color: 0xff61c6,
     depthTest: false,
+    transparent: true,
   });
   // The sketch being edited sits on the face it defines, so it is drawn without
   // depth testing: what you are editing is never hidden by what it produces.
+  //
+  // These, the dimensions and the handles are all transparent at full opacity.
+  // three.js draws every transparent thing after every opaque one, whatever the
+  // render order, and a body's edges and tints are transparent: anything drawn
+  // over the model has to be in the same queue for its render order to count.
+  // Opaque, the sketch's own dark edges were painted over the lines being drawn.
   private readonly overlayMaterial = new THREE.LineBasicMaterial({
     color: 0x5cecff,
     depthTest: false,
+    transparent: true,
   });
   private readonly overlayPickedMaterial = new THREE.LineBasicMaterial({
     color: 0xff61c6,
     depthTest: false,
+    transparent: true,
   });
   /**
    * What the body lent the sketch to measure from. The body's own colour rather
@@ -416,24 +426,28 @@ export class Viewport {
   private readonly overlayReferenceMaterial = new THREE.LineBasicMaterial({
     color: 0xffb454,
     depthTest: false,
+    transparent: true,
   });
   private readonly overlayReferencePointMaterial = new THREE.PointsMaterial({
     color: 0xffb454,
     size: 7,
     sizeAttenuation: false,
     depthTest: false,
+    transparent: true,
   });
   private readonly overlayPointMaterial = new THREE.PointsMaterial({
     color: 0xf4ff61,
     size: 8,
     sizeAttenuation: false,
     depthTest: false,
+    transparent: true,
   });
   private readonly overlayPickedPointMaterial = new THREE.PointsMaterial({
     color: 0xff61c6,
     size: 11,
     sizeAttenuation: false,
     depthTest: false,
+    transparent: true,
   });
 
   /**
@@ -483,10 +497,12 @@ export class Viewport {
   private readonly handleLineMaterial = new THREE.LineBasicMaterial({
     color: 0xff61c6,
     depthTest: false,
+    transparent: true,
   });
   private readonly handleMaterial = new THREE.MeshBasicMaterial({
     color: 0xff61c6,
     depthTest: false,
+    transparent: true,
   });
 
   private sketchLine: THREE.LineLoop | THREE.Line | null = null;
@@ -1388,8 +1404,8 @@ export class Viewport {
       let lineMaterial: THREE.Material = this.handleLineMaterial;
       let headMaterial: THREE.Material = this.handleMaterial;
       if (handle.colour !== undefined) {
-        lineMaterial = new THREE.LineBasicMaterial({ color: handle.colour, depthTest: false });
-        headMaterial = new THREE.MeshBasicMaterial({ color: handle.colour, depthTest: false });
+        lineMaterial = new THREE.LineBasicMaterial({ color: handle.colour, depthTest: false, transparent: true });
+        headMaterial = new THREE.MeshBasicMaterial({ color: handle.colour, depthTest: false, transparent: true });
         this.handleMaterials.push(lineMaterial, headMaterial);
       }
 

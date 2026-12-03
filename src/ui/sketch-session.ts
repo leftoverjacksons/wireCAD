@@ -265,6 +265,21 @@ const RELATIONS: Relation[] = [
     },
   },
   {
+    // A line and a round, or two rounds. Drawn ends they share are where they
+    // touch; otherwise they touch wherever the solver finds nearest.
+    id: 'tangent',
+    label: 'Tangent',
+    check: needs(
+      (p, s) =>
+        lines(p).length === 2 &&
+        points(p).length === 0 &&
+        lines(p).some((i) => isRound(s, i)) &&
+        lines(p).every((i) => isRound(s, i) || isLine(s, i)),
+      'Pick a line and a circle or arc, or two circles or arcs',
+    ),
+    apply: (p) => [{ kind: 'tangent', a: lines(p)[0]!, b: lines(p)[1]! }],
+  },
+  {
     id: 'pointOnLine',
     label: 'On line',
     check: needs(
@@ -1948,7 +1963,7 @@ export class SketchSession {
           );
 
     // The relations, which have no number to show themselves with.
-    this.glyphs = glyphsFor(draft.sketch, solved.points, scale);
+    this.glyphs = glyphsFor(draft.sketch, solved.points, scale, solved.radii);
 
     const isPicked = (constraint: number): boolean =>
       this.picked.some((entry) => entry.kind === 'constraint' && entry.index === constraint);

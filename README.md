@@ -258,7 +258,8 @@ is ready, typically around two seconds.
 - **Relation marks** — every relation the sketch holds is drawn on it: a bar for
   a horizontal edge, a stroke for a vertical one, `∥` and `⊥` and `=` between two
   of them, a diamond where two points are the same, a ring for concentric
-  circles, a triangle at a midpoint. A relation between two edges marks both.
+  circles, a ring resting on a bar where two things are tangent, a triangle at
+  a midpoint. A relation between two edges marks both.
   Marks sit just outside the edge they belong to and step aside when they would
   land on one another. No standard specifies them: ISO 1101 fixes `∥`, `⊥` and
   `◎` as geometric-tolerance symbols and every CAD program has borrowed those,
@@ -272,10 +273,16 @@ is ready, typically around two seconds.
   the right of the caret.
 - **Constraining** — with Select, click points and edges in the 3D view, then
   apply a relation: Horizontal, Vertical, Parallel, Perpendicular, Equal,
-  Coincident, Concentric, On line, Midpoint. Concentric takes two circles, or
-  a circle and a point: a round edge of the body comes into the sketch as its
-  centre, so a circle is made concentric with a bore by picking the circle and
-  the bore's rim. *Delete* removes what is picked,
+  Coincident, Concentric, Tangent, On line, Midpoint. Concentric takes two
+  circles, or a circle and a point: a round edge of the body comes into the
+  sketch as its centre, so a circle is made concentric with a bore by picking
+  the circle and the bore's rim. Tangent takes a line and a circle or arc, or
+  two of those. Where the two share a drawn end, that is where they touch, and
+  what is held is the direction there — the line square to the radius, or the
+  two centres in line with the end — so a line runs smoothly into the arc drawn
+  on from it. Where they share none they touch wherever is nearest: the line a
+  radius from the centre, or two circles touching from outside, or from inside,
+  whichever they were drawn nearer. *Delete* removes what is picked,
   along with every rule that referred to it. The panel says how many degrees of
   freedom are left, lists every rule with its number editable in place, and
   removes one with ×. A relation that would contradict what is already there is
@@ -920,7 +927,7 @@ needs a mark or it is invisible — which leaves a sketch moving in ways nothing
 screen explains. Dimensions carry a number — distance, horizontal
 or vertical distance, radius, angle, and locking a point's U or V. Relations
 carry none — coincident, horizontal, vertical, parallel, perpendicular, equal,
-concentric, point-on-line and midpoint.
+concentric, tangent, point-on-line and midpoint.
 
 The solver is least squares. Each constraint contributes residuals that are zero
 when it holds, and Levenberg-Marquardt moves the points and radii until they all
@@ -1157,9 +1164,11 @@ other parts go fragile and what is built instead, and the order of the pieces.
 - An extrude's default only tests contact at the two ends of the prism. One
   that lies along a body's side without entering it is not counted as touching,
   so it defaults to a new body rather than a join.
-- Sketch entities are lines, circles and arcs. There is no tangent relation
-  yet, so a line running into an arc smoothly is drawn so by eye, not held so;
-  and no splines or trimming.
+- Sketch entities are lines, circles and arcs; no splines or trimming yet. A
+  tangent between things that share no end does not say which side of a circle
+  a line is on, or whether two circles touch from outside or inside: it keeps
+  whichever is nearer as the solver moves, so a drag far enough can carry one
+  over to the other.
 - Lines may not branch: three meeting at a point is neither an outline nor a
   curve, and is reported rather than partly built.
 - One radius per Fillet node and one distance per Chamfer node. Varying the
