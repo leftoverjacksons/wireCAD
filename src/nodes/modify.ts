@@ -2,11 +2,10 @@ import type { NodeDefinition, NodeSchema, Vec3 } from '../core/types.js';
 import type { OpenCascadeInstance, Shape } from '../geometry/kernel.js';
 import { geometry, kernelCall, shapeOf, tessellate } from '../geometry/kernel.js';
 import { requireSolid } from '../geometry/forms.js';
-import { length } from '../geometry/plane.js';
 import { asNumber, asPositive } from './coerce.js';
 import { echoDimensions } from './echo.js';
 import { matchFaceRef } from './faceref.js';
-import { readEdgeRefs, resolveEdgeRefs } from './edges.js';
+import { readEdgeRefs, readFaceRefs, resolveEdgeRefs } from './edges.js';
 import { matchingFaces } from './face.js';
 
 export const filletSchema: NodeSchema = echoDimensions({
@@ -40,13 +39,16 @@ export const shellSchema: NodeSchema = echoDimensions({
   inputs: [
     { id: 'solid', label: 'Solid', type: 'geometry' },
     { id: 'thickness', label: 'Thickness', type: 'number', default: 2 },
-    { id: 'nx', label: 'Open X', type: 'number', default: 0 },
-    { id: 'ny', label: 'Open Y', type: 'number', default: 0 },
-    { id: 'nz', label: 'Open Z', type: 'number', default: -1 },
-    { id: 'rank', label: 'Rank', type: 'number', default: 0 },
-    // Further faces left open, four numbers each: the direction a face opens
-    // and its rank among those that open that way. The first is the four
-    // ports above, which every shell made before this had.
+    // The faces left open, held by the shell itself: the first as four
+    // numbers, the direction it opens and its rank among those that open that
+    // way, and any more as four numbers each. Stored, not drawn: the node
+    // shows them as one row, Open faces, which can bring them out as a Face
+    // Selection node wired in here, and fold them back.
+    { id: 'open', label: 'Open faces', type: 'faces' },
+    { id: 'nx', label: 'Open X', type: 'number', default: 0, hidden: true },
+    { id: 'ny', label: 'Open Y', type: 'number', default: 0, hidden: true },
+    { id: 'nz', label: 'Open Z', type: 'number', default: -1, hidden: true },
+    { id: 'rank', label: 'Rank', type: 'number', default: 0, hidden: true },
     { id: 'faces', label: 'More open faces', type: 'list', default: [], hidden: true },
   ],
   outputs: [{ id: 'result', label: 'Result', type: 'geometry' }],
@@ -331,36 +333,33 @@ export function createModifyNodes(oc: OpenCascadeInstance): NodeDefinition[] {
       requireSolid(oc, shape, 'Shell');
       const thickness = asPositive(inputs.thickness ?? null, 'thickness');
 
-      const requested: Vec3 = {
-        x: asNumber(inputs.nx ?? null, 'nx'),
-        y: asNumber(inputs.ny ?? null, 'ny'),
-        z: asNumber(inputs.nz ?? null, 'nz'),
-      };
-      const magnitude = length(requested);
-      if (magnitude === 0) throw new Error('The opening direction must not be zero');
-
-      const rank = asNumber(inputs.rank ?? null, 'rank');
-      if (!Number.isInteger(rank) || rank < 0) {
-        throw new Error(`Rank must be a non-negative integer, got ${rank}`);
+      // Every face left open: a Face Selection wired in, when one is, and
+      // otherwise the shell's own, the first and any more after it.
+      const wired = inputs.open ?? null;
+      let flat: number[];
+      if (wired !== null) {
+        flat = readFaceRefs(wired, 'open');
+        if (flat.length === 0) throw new Error('Shell needs at least one face to leave open');
+      } else {
+        const more = inputs.faces ?? [];
+        if (!Array.isArray(more) || more.length % 4 !== 0) {
+          throw new Error('More open faces must be four numbers each: a direction and a rank');
+        }
+        flat = [
+          asNumber(inputs.nx ?? null, 'nx'),
+          asNumber(inputs.ny ?? null, 'ny'),
+          asNumber(inputs.nz ?? null, 'nz'),
+          asNumber(inputs.rank ?? null, 'rank'),
+          ...more.map((value) => Number(value)),
+        ];
       }
-
-      const normal: Vec3 = {
-        x: requested.x / magnitude,
-        y: requested.y / magnitude,
-        z: requested.z / magnitude,
-      };
-
-      // Every face left open: the first, and any more after it.
-      const openings: Array<{ normal: Vec3; rank: number }> = [{ normal, rank }];
-      const more = inputs.faces ?? [];
-      if (!Array.isArray(more) || more.length % 4 !== 0) {
-        throw new Error('More open faces must be four numbers each: a direction and a rank');
-      }
-      for (let i = 0; i < more.length; i += 4) {
-        const [x, y, z, r] = more.slice(i, i + 4).map((value) => Number(value));
+      const openings: Array<{ normal: Vec3; rank: number }> = [];
+      for (let i = 0; i < flat.length; i += 4) {
+        const [x, y, z, r] = flat.slice(i, i + 4);
         const size = Math.hypot(x!, y!, z!);
-        if (!(size > 0) || !Number.isInteger(r) || r! < 0) {
-          throw new Error(`Open face ${i / 4 + 2} is not a direction and a rank`);
+        if (size === 0) throw new Error('The opening direction must not be zero');
+        if (!Number.isInteger(r) || r! < 0) {
+          throw new Error(`Rank must be a non-negative integer, got ${r}`);
         }
         openings.push({ normal: { x: x! / size, y: y! / size, z: z! / size }, rank: r! });
       }

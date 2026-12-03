@@ -49,6 +49,7 @@ import { nodeMenu } from './ui/node-menu.js';
 import { SketchSession } from './ui/sketch-session.js';
 import { StructurePanel } from './ui/structure.js';
 import { ensurePieces } from './core/pieces.js';
+import { foldAllLists, listRefs } from './core/lists.js';
 import { LiveLayout } from './ui/live-layout.js';
 import { unitOfGroup } from './ui/rollup.js';
 import { actionGlyph, brandMark } from './ui/icons.js';
@@ -88,6 +89,8 @@ if (autosaved !== null) {
     graph.restore(parseDocument(autosaved));
     // Saved before a split's halves were pieces of their own: they become so.
     ensurePieces(graph);
+    // Saved when every fillet came with an Edge Selection node beside it.
+    foldAllLists(graph);
     restoredFromAutosave = true;
   } catch (thrown) {
     // Say why, and keep the document: the next autosave is moments away and
@@ -750,6 +753,7 @@ async function openDocument(): Promise<void> {
     history.capture();
     graph.restore(restored);
     ensurePieces(graph);
+    foldAllLists(graph);
     applySelection(null, true);
     editor.frame();
     requestSolve();
@@ -1679,14 +1683,12 @@ function editedEdgeSelection(): { body: BodyKey; indices: number[] } | null {
   if (operand === undefined) return null;
 
   const body = dialog.operandBody(operand.id);
-  const selection = graph.incomingEdge(nodeId, 'edges');
-  if (body === null || selection === undefined) return null;
-
-  const stored = graph.inputValue(selection.from.node, 'refs');
+  if (body === null) return null;
+  const stored = listRefs(graph, nodeId, 'edges');
   const edges = viewport.edgesOf(body);
-  if (!Array.isArray(stored) || edges === undefined) return null;
+  if (stored.length === 0 || edges === undefined) return null;
 
-  const refs = unpackEdgeRefs(stored.filter((value): value is number => typeof value === 'number'));
+  const refs = unpackEdgeRefs(stored);
   return { body, indices: matchEdgeRefs(edges, refs).filter((index) => index >= 0) };
 }
 
