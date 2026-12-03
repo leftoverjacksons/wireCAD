@@ -330,6 +330,32 @@ function split(): string {
 }
 
 /**
+ * A curve that does not close, rising into a sheet: the bent wall a surface
+ * extrude makes, grown from its line on the ground while hovered.
+ */
+function extrudeSurface(): string {
+  const front = (h: number): V[] => [
+    [-1.4, 0.9, 0],
+    [1, 0.9, 0],
+    [1, 0.9, h],
+    [-1.4, 0.9, h],
+  ];
+  const side = (h: number): V[] => [
+    [1, -1.4, 0],
+    [1, 0.9, 0],
+    [1, 0.9, h],
+    [1, -1.4, h],
+  ];
+  const H = 1.8;
+  const flat = 0.02;
+  return (
+    `<polyline class="ic-sketch" points="${pts([[-1.4, 0.9, 0], [1, 0.9, 0], [1, -1.4, 0]])}" fill="none"/>` +
+    `<polygon class="ic-front" points="${pts(front(H))}">${animate('points', pts(front(flat)), pts(front(H)))}</polygon>` +
+    `<polygon class="ic-side" points="${pts(side(H))}">${animate('points', pts(side(flat)), pts(side(H)))}</polygon>`
+  );
+}
+
+/**
  * A sheet bent round a corner, and a copy of it standing off along its
  * normals, towards the eye: the copy slides out from the sheet while hovered.
  * Drawn as the near corner of a box, the two walls a solid's front and side
@@ -579,6 +605,7 @@ const DRAWINGS: Record<string, () => string> = {
   move,
   split,
   'offset-surface': offsetSurface,
+  'extrude-surface': extrudeSurface,
   cut,
   union,
   intersect,

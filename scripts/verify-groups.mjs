@@ -110,7 +110,13 @@ async function clickOn(selector, options = {}) {
     },
     [x, y, selector],
   );
-  if (!hit) throw new Error(`a click at ${selector} would land on something else`);
+  if (!hit) {
+    const there = await page.evaluate(([px, py]) => {
+      const el = document.elementFromPoint(px, py);
+      return el === null ? 'nothing (off screen)' : `${el.tagName}.${el.className}`;
+    }, [x, y]);
+    throw new Error(`a click at ${selector} would land on ${there}, at ${Math.round(x)},${Math.round(y)}`);
+  }
   if (options.shift) await page.keyboard.down('Shift');
   await page.mouse.click(x, y, { button: options.button ?? 'left' });
   if (options.shift) await page.keyboard.up('Shift');
@@ -469,6 +475,63 @@ check(
   released.groups.length === 1 && released.groups[0].id === nested.inner && released.groups[0].parent === null &&
     released.nodes === 4,
   JSON.stringify(released),
+);
+
+// ------------------------------------------- one node out of its group
+
+// A chain a → b → c → d of the starter's kind: sketch, extrude, bore, and a
+// fillet after it, with the last three grouped. The first of them can leave;
+// the middle one cannot, and says why.
+const leaving = await page.evaluate(async () => {
+  const { graph } = window.wirecad;
+  graph.restore({ version: 1, nodes: [], edges: [] });
+  window.wirecad.starter(graph);
+  await window.__settle();
+  const ids = graph.allNodes().map((n) => ({ id: n.id, label: n.label ?? n.type }));
+  const body = ids.find((n) => n.label === 'Body').id;
+  const bore = ids.find((n) => n.label === 'Bore').id;
+  graph.addNode('solid.fillet', { id: 'round', label: 'Round', inputs: { radius: 1 } });
+  graph.connect({ node: bore, port: 'solid' }, { node: 'round', port: 'solid' });
+  const group = graph.addGroup([body, bore, 'round'], { label: 'Housing' });
+  await window.__settle();
+  return { body, bore, group: group.id };
+});
+const menuOn = async (nodeId) => {
+  // The layout glides nodes into place after a change; wait for it to rest,
+  // then click through the suite's own helper, which checks where it lands.
+  await page.waitForTimeout(1500);
+  // Laid out anew, a node can sit outside the part of the graph on screen.
+  await page.evaluate((id) => window.wirecad.editor.reveal(id), nodeId);
+  await page.waitForTimeout(600);
+  await clickOn(header(nodeId), { button: 'right' });
+  await page.waitForTimeout(250);
+  return page.evaluate(() => {
+    const entry = document.querySelector('.menu-item[data-action="leave-group"]');
+    return entry === null ? null : { disabled: entry.disabled, title: entry.title };
+  });
+};
+const middle = await menuOn(leaving.bore);
+check(
+  'a node in the middle of a group cannot leave it, and says why',
+  middle !== null && middle.disabled && /between other nodes/.test(middle.title),
+  JSON.stringify(middle),
+);
+await page.keyboard.press('Escape');
+const first = await menuOn(leaving.body);
+check('the node at the start can', first !== null && !first.disabled, JSON.stringify(first));
+await page.locator('.menu-item[data-action="leave-group"]').click();
+await page.waitForTimeout(300);
+const after = await page.evaluate((ids) => {
+  const { graph } = window.wirecad;
+  return {
+    left: graph.groupOf(ids.body)?.id ?? null,
+    rest: graph.getGroup(ids.group) === undefined ? null : graph.nodesIn(ids.group).length,
+  };
+}, leaving);
+check(
+  'and once out, the rest stay grouped',
+  after.left === null && after.rest === 2,
+  JSON.stringify(after),
 );
 
 check('no page errors                   ', pageErrors.length === 0, pageErrors.join(' | ') || 'none');

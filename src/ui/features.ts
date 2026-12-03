@@ -224,18 +224,6 @@ export const tabs: readonly FeatureTab[] = [
         ],
       },
       {
-        label: 'Surface',
-        features: [
-          {
-            id: 'offset-surface',
-            label: 'Offset Surface',
-            nodeType: 'surface.offset',
-            operands: [{ id: 'surface', label: 'Surface or face', type: 'geometry', copiesFace: true }],
-            numbers: [{ id: 'distance', label: 'Distance', value: 5 }],
-          },
-        ],
-      },
-      {
         label: 'Combine',
         features: [combine('cut', 'Cut'), combine('union', 'Union'), combine('intersect', 'Intersect')],
       },
@@ -251,6 +239,48 @@ export const tabs: readonly FeatureTab[] = [
             nodeType: 'plane.offset',
             operands: [{ id: 'plane', label: 'Plane', type: 'plane' }],
             numbers: [{ id: 'distance', label: 'Distance', value: 10 }],
+          },
+        ],
+      },
+    ],
+  },
+  {
+    // Surfaces have a tab of their own, as solids do: what makes and changes
+    // sheets, in one place. Extrude here is the same node as on the Solid tab,
+    // starting from a surface rather than deciding, so a closed outline drawn
+    // to be a tube becomes one.
+    id: 'surface',
+    label: 'Surface',
+    groups: [
+      {
+        label: 'Create',
+        features: [
+          {
+            id: 'extrude-surface',
+            label: 'Extrude Surface',
+            nodeType: 'solid.extrude',
+            operands: [{ id: 'profile', label: 'Profile', type: 'sketch' }],
+            numbers: [{ id: 'distance', label: 'Distance', value: 10 }],
+            choices: [
+              {
+                id: 'operation',
+                label: 'Operation',
+                options: EXTRUDE_OPERATIONS,
+                value: 'New surface',
+              },
+            ],
+          },
+        ],
+      },
+      {
+        label: 'Modify',
+        features: [
+          {
+            id: 'offset-surface',
+            label: 'Offset Surface',
+            nodeType: 'surface.offset',
+            operands: [{ id: 'surface', label: 'Surface or face', type: 'geometry', copiesFace: true }],
+            numbers: [{ id: 'distance', label: 'Distance', value: 5 }],
           },
         ],
       },

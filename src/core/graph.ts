@@ -407,6 +407,22 @@ export class Graph {
     this.emit({ kind: 'group-changed', groupId });
   }
 
+  /**
+   * Takes one node out of the group it is in, into the group around that one,
+   * or loose. Whether that leaves a sensible group is `canLeaveGroup`'s
+   * business; the graph only records membership.
+   */
+  leaveGroup(nodeId: NodeId): void {
+    const group = this.groupOf(nodeId);
+    if (group === undefined) return;
+    const parent = group.parent === undefined ? undefined : this.groupMap.get(group.parent);
+    if (parent !== undefined) {
+      parent.members = [...parent.members, nodeId];
+      this.emit({ kind: 'group-changed', groupId: parent.id });
+    }
+    this.dropMembers(group, [nodeId]);
+  }
+
   setGroupCollapsed(groupId: GroupId, collapsed: boolean): void {
     const group = this.requireGroup(groupId);
     if (collapsed === (group.collapsed === true)) return;

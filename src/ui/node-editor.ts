@@ -68,6 +68,8 @@ export interface NodeEditorCallbacks {
    * view only says which node was asked for.
    */
   onRollBack(nodeId: NodeId | null): void;
+  /** Writes out every body the node makes, in the format named. */
+  onExport(nodeId: NodeId, format: 'stl' | 'step'): void;
 }
 
 interface NodeView {
@@ -446,6 +448,15 @@ export class NodeEditor {
         if (group !== undefined) this.runGroupAction(group.id, action);
         return;
       }
+      case 'leave-group':
+        this.callbacks.onBeforeChange();
+        this.graph.leaveGroup(nodeId);
+        this.callbacks.onDocumentChanged();
+        return;
+      case 'export-stl':
+      case 'export-step':
+        this.callbacks.onExport(nodeId, action === 'export-stl' ? 'stl' : 'step');
+        return;
       case 'delete':
         this.deleteNode(nodeId);
         return;

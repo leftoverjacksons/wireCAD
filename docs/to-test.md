@@ -71,6 +71,20 @@ test*.
       click one then the other), then Concentric: the circle moves onto the
       bore and stays there when the bore moves.
 
+### Four small reports (this change)
+
+- [ ] The **Surface tab**: Extrude Surface on a closed rectangle makes an open
+      tube without choosing anything; Offset Surface lives here now.
+- [ ] A **plane inside a body**: select an offset plane that runs through a
+      block, or give one to Split Body. It spans the block, and the part inside
+      shows faintly through it, with a dashed edge.
+- [ ] **Export** from right-click menus: a node in the graph (every body it
+      makes), a body in the view (that body), a row in the Structure panel, and
+      the panel around the rows (the whole design). The STL and STEP buttons at
+      the top are gone.
+- [ ] **Remove from group** in a node's menu: offered for the first or last node
+      of a group's chain, refused with a reason for one in the middle.
+
 ### Spot checks after pull request 37
 
 That change touched how every body on screen is identified. The suites cover
@@ -93,15 +107,15 @@ decision.
 | Right-click opens the browser's own menu over ours | bug | **Done** (this change) |
 | (found while looking) An Extrude node's Operation showed New body after the dialog chose otherwise | bug, older than surfaces | **Done** (this change) |
 | A closed rectangle extruded as a surface showed nothing | could not reproduce | Works here; to try again (above) |
-| A Surface tab in the toolbar; a closed rectangle could be a solid or a surface | feature | Open. A *Surface* tab holding Extrude as a surface, Offset Surface, and what comes next (Thicken, Stitch, Trim) |
+| A Surface tab in the toolbar; a closed rectangle could be a solid or a surface | feature | **Done** (this change): a Surface tab with Extrude Surface and Offset Surface; Thicken, Stitch and Trim will join it |
 | Sketches have no arcs or curves | feature | Open; planned (piece 5c, arcs, then 5d, splines) |
 | Shell should accept several faces to leave open | feature | Open |
 | Concentric: cannot pick existing geometry on the model to constrain a circle to | bug | **Done** (this change): a round edge comes in as its centre point, and Concentric only took two circles; it now takes a circle and a point |
-| A plane should be visible inside the model (an offset plane buried in a body) | feature | Open |
+| A plane should be visible inside the model (an offset plane buried in a body) | feature | **Done** (this change): drawn across the bodies, and faintly through them where hidden |
 | Suppression: show which nodes it turns off downstream, and which node does it | feature | Open |
-| Export from a right-click menu (Structure row, node), not the buttons at the top | feature | Open |
+| Export from a right-click menu (Structure row, node), not the buttons at the top | feature | **Done** (this change) |
 | Split Body's dialog should let the pieces be named | feature | Open; needs bodies to have names of their own, which the Structure panel's renaming needs too |
-| A node at the start of a chain in a group: *Remove from group* in its menu | feature | Open |
+| A node at the start of a chain in a group: *Remove from group* in its menu | feature | **Done** (this change): the end of the chain can go too, never the middle |
 
 ## Confirmed by the owner
 

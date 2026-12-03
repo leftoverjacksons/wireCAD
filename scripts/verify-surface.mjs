@@ -17,7 +17,7 @@ const browser = await chromium.launch({
   ...(executablePath === undefined ? {} : { executablePath }),
   args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'],
 });
-const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, acceptDownloads: true });
 const pageErrors = [];
 page.on('pageerror', (error) => pageErrors.push(String(error)));
 
@@ -26,6 +26,9 @@ await page
   .locator('#kernel-status')
   .filter({ hasText: 'kernel ready' })
   .waitFor({ timeout: 180_000 });
+
+/** Opens a toolbar tab: each tab shows only its own buttons. */
+const openTab = (name) => page.locator('.toolbar-tabs').getByRole('button', { name, exact: true }).click();
 
 let failures = 0;
 const check = (name, ok, detail) => {
@@ -94,6 +97,7 @@ const sketchError = await page.evaluate(
 check('a sketch that does not close is not an error', sketchError === null, String(sketchError));
 
 const dialog = page.locator('.feature-dialog');
+await openTab('Solid');
 await page.getByRole('button', { name: 'Extrude', exact: true }).click();
 await dialog.waitFor({ state: 'visible', timeout: 10_000 });
 const distance = dialog.locator('.feature-row', { hasText: 'Distance' }).locator('input.feature-number');
@@ -194,11 +198,29 @@ check(
 if (shots !== null) await page.locator('#structure').screenshot({ path: `${shots}/surface-panel.png` });
 
 console.log('exporting it:');
+// Export is offered on what is right-clicked: the surface's row in the
+// Structure panel here.
 await page.evaluate(() => window.wirecad.select(null));
-await page.getByRole('button', { name: 'STL', exact: true }).click();
+const surfaceRow = page.locator('#structure .structure-row').first();
+await surfaceRow.click({ button: 'right' });
+await page.locator('.menu-item[data-action="export-stl"]').click();
 await page.waitForTimeout(1500);
 const status = await page.locator('#kernel-status').textContent();
 check('an STL refuses a surface, saying why', /cannot be printed/.test(status ?? ''), status);
+
+await surfaceRow.click({ button: 'right' });
+const stepDownload = page.waitForEvent('download', { timeout: 15_000 }).catch(() => null);
+await page.locator('.menu-item[data-action="export-step"]').click();
+const stepFile = await stepDownload;
+check(
+  'a STEP of it is written, from the row in the panel',
+  stepFile !== null && stepFile.suggestedFilename().endsWith('.step'),
+  stepFile === null ? 'no download' : stepFile.suggestedFilename(),
+);
+check(
+  'and the toolbar no longer has export buttons',
+  (await page.locator('.toolbar').getByRole('button', { name: 'STL', exact: true }).count()) === 0,
+);
 
 console.log('a surface from a face:');
 // A 60 × 40 × 20 block, and its top copied off by right-clicking it.
@@ -239,6 +261,7 @@ check(
 );
 
 // Offset the copy 10 up, through the toolbar, with the copy selected.
+await openTab('Surface');
 await page.getByRole('button', { name: 'Offset Surface', exact: true }).click();
 await dialog.waitFor({ state: 'visible', timeout: 10_000 });
 const offsetBy = dialog.locator('.feature-row', { hasText: 'Distance' }).locator('input.feature-number');
@@ -280,6 +303,7 @@ check(
 
 if (shots !== null) {
   await page.screenshot({ path: `${shots}/surface-offset.png` });
+  await openTab('Surface');
   const button = await page.getByRole('button', { name: 'Offset Surface', exact: true }).boundingBox();
   await page.screenshot({
     path: `${shots}/surface-toolbar.png`,
@@ -301,6 +325,7 @@ await page.evaluate(async () => {
   window.wirecad.select('block');
   await window.__settle();
 });
+await openTab('Surface');
 await page.getByRole('button', { name: 'Offset Surface', exact: true }).click();
 await dialog.waitFor({ state: 'visible', timeout: 10_000 });
 const waitingForFace = await dialog
@@ -365,6 +390,7 @@ await page.evaluate(async () => {
   window.wirecad.select('curve');
   await window.__settle();
 });
+await openTab('Solid');
 await page.getByRole('button', { name: 'Extrude', exact: true }).click();
 await dialog.waitFor({ state: 'visible', timeout: 10_000 });
 await page.waitForTimeout(1500);
@@ -382,6 +408,83 @@ check(
   "the extrude node's Operation reads what was chosen",
   onNode.stored === 'New surface' && onNode.shown === 'New surface',
   JSON.stringify(onNode),
+);
+
+console.log('the Surface tab:');
+// A closed rectangle, extruded from the Surface tab: a tube, without choosing
+// anything, where the Solid tab's Extrude would make a block of it.
+await page.evaluate(async () => {
+  const { graph } = window.wirecad;
+  graph.restore({ version: 1, nodes: [], edges: [] });
+  graph.addNode('plane.xy', { id: 'xy' });
+  graph.addNode('sketch.constrained', {
+    id: 'outline',
+    inputs: {
+      points: [0, 0, 50, 0, 50, 30, 0, 30],
+      entities: [['line', 0, 1], ['line', 1, 2], ['line', 2, 3], ['line', 3, 0]],
+      constraints: [],
+      dims: [],
+    },
+  });
+  graph.connect({ node: 'xy', port: 'plane' }, { node: 'outline', port: 'plane' });
+  window.wirecad.select('outline');
+  await window.__settle();
+});
+await openTab('Surface');
+await page.getByRole('button', { name: 'Extrude Surface', exact: true }).click();
+await dialog.waitFor({ state: 'visible', timeout: 10_000 });
+await page.waitForTimeout(800);
+await dialog.getByRole('button', { name: 'Create', exact: true }).click();
+await page.waitForTimeout(600);
+const tube = await page.evaluate(async () => {
+  window.wirecad.select(null);
+  await window.__settle();
+  return window.wirecad.meshes().map((m) => `${m.kind}:${m.faces.length}`);
+});
+check(
+  'a closed outline extruded from the Surface tab is a tube',
+  tube.length === 1 && tube[0] === 'sheet:4',
+  tube.join(','),
+);
+if (shots !== null) {
+  const tabRow = await page.locator('.toolbar').boundingBox();
+  await page.screenshot({ path: `${shots}/surface-tab.png`, clip: { x: tabRow.x, y: tabRow.y, width: tabRow.width, height: tabRow.height } });
+}
+await openTab('Solid');
+
+console.log('exporting from the graph and the whole design:');
+await page.evaluate(async () => {
+  const { graph } = window.wirecad;
+  graph.restore({ version: 1, nodes: [], edges: [] });
+  window.wirecad.starter(graph);
+  window.wirecad.select(null);
+  await window.__settle();
+});
+// A node's own menu, in the graph: everything it makes.
+const boreNode = await page.evaluate(() => window.wirecad.graph.allNodes().find((n) => n.label === 'Bore')?.id);
+await page.locator(`[data-node-id="${boreNode}"] .node-title`).click({ button: 'right' });
+const stlDownload = page.waitForEvent('download', { timeout: 15_000 }).catch(() => null);
+await page.locator('.menu-item[data-action="export-stl"]').click();
+const stlFile = await stlDownload;
+check(
+  "an STL is written from the node's menu in the graph",
+  stlFile !== null && stlFile.suggestedFilename().endsWith('.stl'),
+  stlFile === null ? 'no download' : stlFile.suggestedFilename(),
+);
+// The panel around its rows: the whole design.
+const card = await page.locator('#structure').evaluate((element) => {
+  const box = element.closest('.side-card').getBoundingClientRect();
+  return { x: box.left + box.width - 12, y: box.top + 10 };
+});
+await page.mouse.click(card.x, card.y, { button: 'right' });
+const allTitle = await page.locator('.menu .menu-title').textContent();
+const allDownload = page.waitForEvent('download', { timeout: 15_000 }).catch(() => null);
+await page.locator('.menu-item[data-action="export-step"]').click();
+const allFile = await allDownload;
+check(
+  'a right-click on the panel itself exports the whole design',
+  allTitle === 'The design' && allFile !== null && allFile.suggestedFilename().endsWith('.step'),
+  `${allTitle} · ${allFile === null ? 'no download' : allFile.suggestedFilename()}`,
 );
 
 console.log('the right-click menu:');

@@ -53,6 +53,22 @@ export function isConvex(graph: Graph, members: Iterable<NodeId>): boolean {
   return betweenNode(graph, new Set(members)) === null;
 }
 
+/**
+ * Why this node cannot be taken out of its group, or null if it can.
+ *
+ * What is left has to stay a group a wire cannot leave and come back into. A
+ * node at either end of the group's chain can go; one in the middle cannot,
+ * because the wire through it would then leave the group and return.
+ */
+export function canLeaveGroup(graph: Graph, nodeId: NodeId): string | null {
+  const group = graph.groupOf(nodeId);
+  if (group === undefined) return 'It is not in a group';
+  const rest = graph.nodesIn(group.id).filter((id) => id !== nodeId);
+  if (rest.length === 0) return null;
+  if (isConvex(graph, rest)) return null;
+  return 'It sits between other nodes of the group: wires would leave it and come back';
+}
+
 /** What grouping a set of picked nodes would make. */
 export interface GroupPlan {
   /** The group the new one goes inside, if any. */

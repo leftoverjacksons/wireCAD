@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Graph, affectsEvaluation } from './graph.js';
-import { boundaryOf, canGroup, expandGroup, groupDisplay, groupName, isRolledUp, makeGroup, planGroup } from './groups.js';
+import { boundaryOf, canGroup, canLeaveGroup, expandGroup, groupDisplay, groupName, isRolledUp, makeGroup, planGroup } from './groups.js';
 import { History } from './history.js';
 import { NodeRegistry } from './registry.js';
 import type { NodeSchema } from './types.js';
@@ -56,6 +56,45 @@ function chain(): Graph {
   }
   return g;
 }
+
+describe('taking one node out of its group', () => {
+  it('lets the node at the start of the chain go, and keeps the rest grouped', () => {
+    const g = chain();
+    const group = g.addGroup(['b', 'c', 'd']);
+    expect(canLeaveGroup(g, 'b')).toBeNull();
+    g.leaveGroup('b');
+    expect(g.groupOf('b')).toBeUndefined();
+    expect(g.nodesIn(group.id).sort()).toEqual(['c', 'd']);
+  });
+
+  it('lets the node at the end go too', () => {
+    const g = chain();
+    g.addGroup(['b', 'c', 'd']);
+    expect(canLeaveGroup(g, 'd')).toBeNull();
+  });
+
+  it('refuses one in the middle, whose wires would leave the group and come back', () => {
+    const g = chain();
+    g.addGroup(['b', 'c', 'd']);
+    expect(canLeaveGroup(g, 'c')).toMatch(/between other nodes/);
+  });
+
+  it('puts it in the group around, not loose, when there is one', () => {
+    const g = chain();
+    const outer = g.addGroup(['a', 'b', 'c', 'd']);
+    const inner = g.addGroup(['c', 'd'], { parent: outer.id });
+    g.leaveGroup('c');
+    expect(g.groupOf('c')?.id).toBe(outer.id);
+    expect(g.nodesIn(inner.id)).toEqual(['d']);
+  });
+
+  it('lets go of a group its last node leaves', () => {
+    const g = chain();
+    const group = g.addGroup(['b']);
+    g.leaveGroup('b');
+    expect(g.getGroup(group.id)).toBeUndefined();
+  });
+});
 
 describe('grouping nodes', () => {
   it('groups a stretch of a chain', () => {
