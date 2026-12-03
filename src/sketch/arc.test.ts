@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { arcThrough, midpointOf, radiusOf, samplesOf, sweepOf } from './arc.js';
+import { removeParts } from './draw.js';
 import { decodeSketch, encodeSketch, type Sketch } from './model.js';
 import { outlineOf, regionsOf, signedArea } from './regions.js';
 import { solveSketch } from './solver.js';
@@ -83,5 +84,20 @@ describe('an arc in a sketch', () => {
     const result = solveSketch(sketch, new Map([['r', 6]]));
     expect(result.solved).toBe(true);
     expect(result.radii[1]).toBeCloseTo(6, 6);
+  });
+
+  it('keeps its centre, renumbered, when a point before it is removed', () => {
+    // Older than splines: removing points renumbered an arc's ends but not its
+    // centre, and could remove the centre from under it.
+    const sketch = halfDisc();
+    sketch.points.unshift({ u: 99, v: 99 });
+    sketch.entities = [
+      { kind: 'line', a: 3, b: 2 },
+      { kind: 'arc', centre: 1, a: 2, b: 3 },
+    ];
+    const draft = { sketch, dimensions: new Map<string, number>() };
+    removeParts(draft, [], [0, 1]);
+    expect(draft.sketch.points).toEqual([O, E, W]);
+    expect(draft.sketch.entities[1]).toEqual({ kind: 'arc', centre: 0, a: 1, b: 2 });
   });
 });

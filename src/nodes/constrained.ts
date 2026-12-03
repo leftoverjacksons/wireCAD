@@ -3,11 +3,12 @@ import { circleWire, compoundOf, faceWithHoles, wireFromSegments, type Segment }
 import type { OpenCascadeInstance, Shape } from '../geometry/kernel.js';
 import { geometry, shapeOf, tessellate } from '../geometry/kernel.js';
 import { WORLD_XY, pointOnPlane } from '../geometry/plane.js';
-import { decodeSketch, dimensionsOf, refsOf } from '../sketch/model.js';
+import { decodeSketch, dimensionsOf, knotsOf, refsOf } from '../sketch/model.js';
 import { placeReferences } from '../sketch/references.js';
 import type { Region } from '../sketch/regions.js';
 import { chainsOf, nestRegions, outlineOf, regionsOf, signedArea, stepsOf } from '../sketch/regions.js';
 import { midpointOf } from '../sketch/arc.js';
+import { polesOf } from '../sketch/spline.js';
 import { solveSketch } from '../sketch/solver.js';
 import { asPlane } from './coerce.js';
 
@@ -170,7 +171,10 @@ export function createConstrainedNodes(oc: OpenCascadeInstance): NodeDefinition[
         const segments = segmentsOf(region);
         if (signedArea(outline) < 0 !== hole) {
           segments.reverse();
-          for (const segment of segments) [segment.from, segment.to] = [segment.to, segment.from];
+          for (const segment of segments) {
+            [segment.from, segment.to] = [segment.to, segment.from];
+            segment.poles?.reverse();
+          }
         }
         return wireFromSegments(oc, segments);
       };
@@ -185,6 +189,15 @@ export function createConstrainedNodes(oc: OpenCascadeInstance): NodeDefinition[
             return pointOnPlane(plane, point.u, point.v);
           };
           const entity = model.entities[step.entity];
+          if (entity?.kind === 'spline') {
+            const poles = polesOf(
+              knotsOf(entity).map((index) => result.points[index]!),
+              entity.a === entity.b,
+            ).map((pole) => pointOnPlane(plane, pole.u, pole.v));
+            // Walked from its far end, its poles run the other way.
+            if (step.from !== entity.a) poles.reverse();
+            return { from: at(step.from), to: at(step.to), poles };
+          }
           if (entity?.kind !== 'arc') return { from: at(step.from), to: at(step.to) };
           const middle = midpointOf(
             result.points[entity.centre]!,

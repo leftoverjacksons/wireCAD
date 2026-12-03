@@ -1,5 +1,7 @@
 import { samplesOf } from './arc.js';
 import type { Entity, Line, Point, Sketch } from './model.js';
+import { knotsOf } from './model.js';
+import { splineSamples } from './spline.js';
 
 /**
  * A closed area a sketch's entities bound. A sketch is no longer one profile:
@@ -50,8 +52,13 @@ function partsOf(sketch: Sketch): { regions: Region[]; chains: Chain[] } {
 
   for (const [index, entity] of sketch.entities.entries()) {
     if (entity.kind === 'circle') regions.push({ kind: 'circle', entity: index, centre: entity.centre });
-    // An arc joins outlines and curves by its two ends, as a line does.
+    // An arc joins outlines and curves by its two ends, as a line does, and so
+    // does a spline; a spline that ends where it began is an outline alone.
     else if (entity.kind === 'arc') lineIndices.push(index);
+    else if (entity.kind === 'spline') {
+      if (entity.a === entity.b) regions.push({ kind: 'loop', entities: [index], points: [entity.a] });
+      else lineIndices.push(index);
+    }
     // An edge of the body laid in to measure from bounds nothing: a profile is
     // made of what was drawn, not of what it was drawn against.
     else if (entity.reference !== true) lineIndices.push(index);
@@ -123,9 +130,12 @@ function partsOf(sketch: Sketch): { regions: Region[]; chains: Chain[] } {
 
     // Straight edges need three to enclose anything; with an arc in it, a line
     // and the arc over it already close a half disc.
-    const curved = entities.some((index) => sketch.entities[index]?.kind === 'arc');
+    const curved = entities.some((index) => {
+      const kind = sketch.entities[index]?.kind;
+      return kind === 'arc' || kind === 'spline';
+    });
     if (points.length < (curved ? 2 : 3)) {
-      throw new Error(curved ? 'An arc has to meet something to close' : 'A closed loop needs at least three edges');
+      throw new Error(curved ? 'A curve has to meet something to close' : 'A closed loop needs at least three edges');
     }
     regions.push({ kind: 'loop', entities, points });
   }
@@ -187,6 +197,13 @@ export function outlineOf(
       // Walked backwards, the arc is sampled backwards.
       if (step.from !== entity.a) arc.reverse();
       out.push(...arc.slice(0, -1));
+    } else if (entity?.kind === 'spline') {
+      const curve = splineSamples(
+        knotsOf(entity).map((point) => points[point]!),
+        entity.a === entity.b,
+      );
+      if (step.from !== entity.a) curve.reverse();
+      out.push(...curve.slice(0, -1));
     } else {
       out.push(points[step.from]!);
     }

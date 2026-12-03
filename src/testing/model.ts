@@ -80,6 +80,30 @@ export class KernelModel {
     return volume;
   }
 
+  /**
+   * Volume from a fine mesh rather than from the kernel's integration. For
+   * bodies with splines in them: the kernel's own measure uses a fixed number
+   * of samples an edge, and a spline of several spans on one edge reads up to
+   * 1% out. A mesh is a polyhedron inscribed in the true body, so it reads a
+   * little low, by less than one part in five thousand at this fineness.
+   */
+  meshVolume(id: NodeId, port?: string): number {
+    const { mesh } = tessellate(this.oc, this.shape(id, port), 0.001, 0.05);
+    const p = mesh.positions;
+    const ix = mesh.indices;
+    let total = 0;
+    for (let i = 0; i < ix.length; i += 3) {
+      const a = ix[i]! * 3;
+      const b = ix[i + 1]! * 3;
+      const c = ix[i + 2]! * 3;
+      total +=
+        p[a]! * (p[b + 1]! * p[c + 2]! - p[b + 2]! * p[c + 1]!) -
+        p[a + 1]! * (p[b]! * p[c + 2]! - p[b + 2]! * p[c]!) +
+        p[a + 2]! * (p[b]! * p[c + 1]! - p[b + 1]! * p[c]!);
+    }
+    return Math.abs(total) / 6;
+  }
+
   /** Total area of the shape's faces. */
   area(id: NodeId, port?: string): number {
     const props = new this.oc.GProp_GProps_1();

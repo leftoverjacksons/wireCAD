@@ -131,7 +131,7 @@ is ready, typically around two seconds.
   their menu's *Edit*.
 - **The Sketch tab** — is only there while a sketch is. Starting or reopening
   one puts it at the front of the toolbar and opens it, holding everything for
-  drawing: *Draw* (Select, Line, Rectangle, Circle, Arc, Point, Dimension),
+  drawing: *Draw* (Select, Line, Rectangle, Circle, Arc, Spline, Point, Dimension),
   *Constrain* (the nine relations) and *Edit* (Delete), with **Finish Sketch**
   beside the tab where it can be reached from any tab. Finishing takes the tab
   away and goes back to the one that was open before. The small panel over the
@@ -190,13 +190,20 @@ is ready, typically around two seconds.
 - **Sketching** — *Create Sketch* asks for a plane or a face, aligns the camera
   to it, dims everything else and opens a session, with its tools in the Sketch
   tab. It stays open until you press *Finish Sketch*: draw as many things as you like, constrain and dimension them as you
-  go, in any order. The tools are Line, Rectangle, Circle, Arc and Point, with
+  go, in any order. The tools are Line, Rectangle, Circle, Arc, Spline and Point, with
   Select for picking what is already there. An arc is three clicks: where it
   starts, where it ends, and a point it bends through, which decides which way
   round it goes; its ends join lines already drawn, so a line and an arc over
   it close a half disc, and arcs and lines together close a slot or any
   rounded outline. An arc can be dimensioned for its radius and made
-  concentric with a circle, another arc, or the rim of a bore. Points snap to a 1 mm grid, and a click
+  concentric with a circle, another arc, or the rim of a bore. A spline is
+  clicked point by point and passes through every one; Enter or Escape ends
+  it, and clicking its first point again closes it into an outline of its own.
+  Its ends join lines and arcs as theirs do, and dragging one of its points
+  reshapes it. The curve is a centripetal Catmull–Rom spline, which does not
+  loop or overshoot where points crowd together, worked out in the sketch as
+  cubic Béziers; the kernel is handed exactly those, as one smooth B-spline
+  edge, so what is drawn is what is built. Points snap to a 1 mm grid, and a click
   landing on a point already drawn reuses it, which is how edges join. A line
   chain carries on until Enter or Escape ends it; clicking back on its first
   point closes it. Escape backs out one step at a time — the chain, then the
@@ -1164,7 +1171,10 @@ other parts go fragile and what is built instead, and the order of the pieces.
 - An extrude's default only tests contact at the two ends of the prism. One
   that lies along a body's side without entering it is not counted as touching,
   so it defaults to a new body rather than a join.
-- Sketch entities are lines, circles and arcs; no splines or trimming yet. A
+- Sketch entities are lines, circles, arcs and splines; no trimming yet. A
+  spline takes no relations or dimensions of its own — its points take them —
+  and a closed one is smooth everywhere except where it starts, which the
+  kernel keeps as a vertex. A
   tangent between things that share no end does not say which side of a circle
   a line is on, or whether two circles touch from outside or inside: it keeps
   whichever is nearer as the solver moves, so a drag far enough can carry one

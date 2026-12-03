@@ -275,7 +275,7 @@ export function placeOf(
   if (constraint.kind === 'radius') {
     const entity = sketch.entities[constraint.circle];
     // A circle or an arc: both have a centre to measure the radius out from.
-    if (entity === undefined || entity.kind === 'line') return null;
+    if (entity === undefined || (entity.kind !== 'circle' && entity.kind !== 'arc')) return null;
     const centre = points[entity.centre];
     if (centre === undefined) return null;
     const out = subtract(cursor, centre);
@@ -326,7 +326,7 @@ export function annotateOne(
   if (constraint.kind === 'radius') {
     const entity = sketch.entities[constraint.circle];
     // A circle or an arc: both have a centre to measure the radius out from.
-    if (entity === undefined || entity.kind === 'line') return null;
+    if (entity === undefined || (entity.kind !== 'circle' && entity.kind !== 'arc')) return null;
     const at = points[entity.centre];
     if (at === undefined) return null;
 

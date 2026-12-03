@@ -22,6 +22,7 @@ import { glyphReach, glyphsFor } from '../sketch/glyphs.js';
 import type { Draft } from '../sketch/draw.js';
 import {
   addArc,
+  addSpline,
   addCircle,
   addLine,
   addPoint,
@@ -32,7 +33,8 @@ import {
   uniqueName,
 } from '../sketch/draw.js';
 import type { Constraint, Point, Sketch } from '../sketch/model.js';
-import { decodeSketch, dimensionsOf, encodeSketch, fixedPoints, refsOf } from '../sketch/model.js';
+import { decodeSketch, dimensionsOf, encodeSketch, fixedPoints, knotsOf, pointsOf, refsOf } from '../sketch/model.js';
+import { splineSamples } from '../sketch/spline.js';
 import type { ReferenceHit } from '../sketch/references.js';
 import { addReference, outlineOf, placeReferences, referenceAt } from '../sketch/references.js';
 import { arcThrough, samplesOf, sweepOf } from '../sketch/arc.js';
@@ -69,7 +71,7 @@ export interface SketchSessionCallbacks {
  * and pressing Delete is how a rule is taken back.
  */
 type Selection = { kind: 'point' | 'entity' | 'constraint'; index: number };
-type ToolId = 'select' | 'line' | 'rectangle' | 'circle' | 'arc' | 'point' | 'dimension';
+type ToolId = 'select' | 'line' | 'rectangle' | 'circle' | 'arc' | 'spline' | 'point' | 'dimension';
 
 /** The name a dimension goes by while it is still being placed. */
 const PENDING = '\u2026';
@@ -149,6 +151,11 @@ const DRAW_TOOLS: DrawTool[] = [
     id: 'arc',
     label: 'Arc',
     hint: 'Click where the arc starts, then where it ends, then a point it bends through. Its ends join lines already drawn.',
+  },
+  {
+    id: 'spline',
+    label: 'Spline',
+    hint: 'Click the points the curve passes through. Enter or Escape ends it; clicking its first point closes it. Its ends join lines already drawn.',
   },
   { id: 'point', label: 'Point', hint: 'Click to place a point to constrain things against.' },
   {
@@ -260,7 +267,7 @@ const RELATIONS: Relation[] = [
     apply: (p, s) => {
       if (points(p).length === 0) return [{ kind: 'concentric', a: lines(p)[0]!, b: lines(p)[1]! }];
       const circle = s.entities[lines(p)[0]!];
-      if (circle === undefined || circle.kind === 'line') return [];
+      if (circle === undefined || (circle.kind !== 'circle' && circle.kind !== 'arc')) return [];
       return [{ kind: 'coincident', a: circle.centre, b: points(p)[0]! }];
     },
   },
@@ -850,6 +857,8 @@ export class SketchSession {
   // --------------------------------------------------------------- tools
 
   private setTool(tool: ToolId): void {
+    // A spline half drawn is kept as far as it got, not dropped.
+    this.finishSpline();
     this.tool = tool;
     this.chain = [];
     this.placing = null;
@@ -961,7 +970,7 @@ export class SketchSession {
     const round = chosenLines.filter((index) => isRound(sketch, index));
     if (straight.length === 1 && chosenPoints.length + round.length === 1) {
       const circle = round.length === 1 ? sketch.entities[round[0]!] : undefined;
-      const point = circle !== undefined && circle.kind !== 'line' ? circle.centre : chosenPoints[0]!;
+      const point = circle !== undefined && (circle.kind === 'circle' || circle.kind === 'arc') ? circle.centre : chosenPoints[0]!;
       const line = sketch.entities[straight[0]!]!;
       if (line.kind === 'line' && point !== line.a && point !== line.b) {
         const constraint: Constraint = {
@@ -1303,14 +1312,11 @@ export class SketchSession {
     };
     for (const index of entities) {
       const entity = draft.sketch.entities[index]!;
-      if (entity.kind === 'circle') loosen(entity.centre, false);
-      else if (entity.kind === 'arc') {
-        loosen(entity.centre, false);
-        loosen(entity.a, false);
-        loosen(entity.b, false);
-      } else {
+      if (entity.kind === 'line') {
         loosen(entity.a, entity.reference === true);
         loosen(entity.b, entity.reference === true);
+      } else {
+        for (const point of pointsOf(entity)) loosen(point, false);
       }
     }
 
@@ -1425,6 +1431,22 @@ export class SketchSession {
       return;
     }
 
+    if (this.tool === 'spline') {
+      const index = addPoint(draft, at, slack);
+      if (index === this.chain[this.chain.length - 1]) return;
+      // Back on its first point, with enough between to bend: closed, and done.
+      if (index === this.chain[0] && this.chain.length >= 3) {
+        addSpline(draft, [...this.chain, index]);
+        this.chain = [];
+      } else if (this.chain.includes(index)) {
+        this.hintEl.textContent = 'A spline cannot pass through the same point twice.';
+      } else {
+        this.chain.push(index);
+      }
+      this.after();
+      return;
+    }
+
     const start = this.chain[0];
     if (start === undefined) {
       this.chain = [addPoint(draft, at, slack)];
@@ -1475,6 +1497,23 @@ export class SketchSession {
 
     this.chain = [];
     this.after();
+  }
+
+  /**
+   * A spline is only added once it is finished, since every point changes its
+   * shape: these end it where it is. True when there was one being drawn.
+   */
+  private finishSpline(): boolean {
+    const draft = this.draft;
+    if (this.tool !== 'spline' || this.chain.length === 0 || draft === null) return false;
+    if (this.chain.length >= 2) {
+      this.callbacks.onBeforeChange();
+      this.sync();
+      addSpline(draft, this.chain);
+    }
+    this.chain = [];
+    this.after();
+    return true;
   }
 
   private after(): void {
@@ -1695,9 +1734,7 @@ export class SketchSession {
     else if (grab.hit?.kind === 'entity') {
       const entity = draft.sketch.entities[grab.hit.index];
       if (entity === undefined) return false;
-      if (entity.kind === 'circle') moving.push(entity.centre);
-      else if (entity.kind === 'arc') moving.push(entity.centre, entity.a, entity.b);
-      else moving.push(entity.a, entity.b);
+      moving.push(...pointsOf(entity));
     } else {
       return false;
     }
@@ -1801,7 +1838,12 @@ export class SketchSession {
           ? distanceToSegment(at, solved.points[entity.a]!, solved.points[entity.b]!)
           : entity.kind === 'arc'
             ? distanceToArc(at, solved.points[entity.centre]!, solved.points[entity.a]!, solved.points[entity.b]!)
-            : Math.abs(
+            : entity.kind === 'spline'
+              ? distanceToPath(
+                  at,
+                  splineSamples(knotsOf(entity).map((point) => solved.points[point]!), entity.a === entity.b),
+                )
+              : Math.abs(
               Math.hypot(
                 solved.points[entity.centre]!.u - at.u,
                 solved.points[entity.centre]!.v - at.v,
@@ -1832,6 +1874,7 @@ export class SketchSession {
 
     if (event.key === 'Enter') {
       event.preventDefault();
+      if (this.finishSpline()) return;
       this.chain = [];
       this.renderPreview();
       return;
@@ -1848,6 +1891,7 @@ export class SketchSession {
       this.render();
       return;
     }
+    if (this.finishSpline()) return;
     if (this.chain.length > 0) {
       this.chain = [];
       this.renderPreview();
@@ -1896,6 +1940,15 @@ export class SketchSession {
           solved.points[entity.centre]!,
           solved.points[entity.a]!,
           solved.points[entity.b]!,
+        );
+        segments.push({ points: path.map((point) => pointOnPlane(plane, point.u, point.v)), selected });
+        continue;
+      }
+
+      if (entity.kind === 'spline') {
+        const path = splineSamples(
+          knotsOf(entity).map((point) => solved.points[point]!),
+          entity.a === entity.b,
         );
         segments.push({ points: path.map((point) => pointOnPlane(plane, point.u, point.v)), selected });
         continue;
@@ -2315,6 +2368,16 @@ export class SketchSession {
       this.viewport.setSketchPreview(ring(plane, from, radius), true);
       return;
     }
+    if (this.tool === 'spline') {
+      const knots = [...this.chain.map((index) => draft.sketch.points[index]!), at];
+      const closing = this.chain.length >= 3 && Math.hypot(at.u - from.u, at.v - from.v) < this.slack();
+      const path = closing ? splineSamples(knots.slice(0, -1), true) : splineSamples(knots, false);
+      this.viewport.setSketchPreview(
+        path.map((point) => pointOnPlane(plane, point.u, point.v)),
+        false,
+      );
+      return;
+    }
     if (this.tool === 'arc') {
       const end = this.chain[1];
       const to = end === undefined ? undefined : draft.sketch.points[end];
@@ -2462,6 +2525,13 @@ function describe(constraint: Constraint): string {
     default:
       return `${constraint.kind[0]!.toUpperCase()}${constraint.kind.slice(1)} E${constraint.a + 1}–E${constraint.b + 1}`;
   }
+}
+
+/** How far a point is from a path of straight pieces: a curve, sampled. */
+function distanceToPath(at: Point, path: readonly Point[]): number {
+  let best = Number.POSITIVE_INFINITY;
+  for (let i = 0; i + 1 < path.length; i++) best = Math.min(best, distanceToSegment(at, path[i]!, path[i + 1]!));
+  return best;
 }
 
 function distanceToSegment(at: Point, a: Point, b: Point): number {

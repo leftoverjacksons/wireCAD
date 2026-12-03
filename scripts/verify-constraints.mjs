@@ -715,6 +715,129 @@ if (shots) {
   await page.screenshot({ path: `${shots}/tangent.png` });
 }
 
+// ------------------------------------------------------------- a spline
+
+// Four clicks round the origin and a fifth back on the first: a closed spline,
+// which extrudes as a solid whose volume is the area the sketch drew it with.
+console.log('drawing a spline:');
+await arcPanel.getByRole('button', { name: 'Finish', exact: true }).click();
+await page.waitForTimeout(400);
+await page.evaluate(async () => {
+  window.wirecad.graph.restore({ version: 1, nodes: [], edges: [] });
+  window.wirecad.graph.addNode('plane.xy', { id: 'xy', label: 'XY Plane' });
+  await window.__settle();
+});
+await page.getByRole('button', { name: 'Solid', exact: true }).click();
+await page.getByRole('button', { name: 'Create Sketch', exact: true }).click();
+await page.locator('.feature-dialog select').first().selectOption({ label: 'XY Plane' });
+await page.getByRole('button', { name: 'Create', exact: true }).click();
+await arcPanel.waitFor({ state: 'visible', timeout: 10_000 });
+await page.waitForTimeout(800);
+await sketchTool('Spline');
+const knots = [
+  [20, 0],
+  [0, 14],
+  [-20, 0],
+  [0, -8],
+];
+for (const [u, v] of knots) await clickUV(u, v, `the spline point at ${u}, ${v}`);
+// Towards the first point again, the preview closes round to it.
+const firstAt = await page.evaluate(() => window.wirecad.screenOfSketch(20, 0));
+await page.mouse.move(firstAt.x, firstAt.y);
+await page.waitForTimeout(200);
+if (shots) await page.screenshot({ path: `${shots}/spline-closing.png` });
+await clickUV(20, 0, 'the first spline point again, to close it');
+const drawnSpline = await page.evaluate(async () => {
+  await window.__settle();
+  const { graph } = window.wirecad;
+  const node = graph.allNodes().find((n) => n.type === 'sketch.constrained');
+  return {
+    entities: graph.inputValue(node.id, 'entities') ?? [],
+    error: window.wirecad.reports().find((r) => r.nodeId === node.id)?.error ?? null,
+  };
+});
+const spline = drawnSpline.entities.find((row) => row[0] === 'spline');
+check(
+  'the Spline tool, closed on its first point, draws one closed spline through the four',
+  drawnSpline.entities.length === 1 && spline !== undefined && spline[1] === spline[2] && spline.length === 6 &&
+    drawnSpline.error === null,
+  `${JSON.stringify(drawnSpline.entities)} · ${drawnSpline.error ?? 'no error'}`,
+);
+if (shots) {
+  await page.mouse.move(5, 300);
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: `${shots}/spline-drawn.png` });
+}
+await arcPanel.getByRole('button', { name: 'Finish', exact: true }).click();
+await page.waitForTimeout(400);
+await page.evaluate(() => {
+  const node = window.wirecad.graph.allNodes().find((n) => n.type === 'sketch.constrained');
+  window.wirecad.select(node.id);
+});
+await page.getByRole('button', { name: 'Extrude', exact: true }).click();
+await page.locator('.feature-dialog').waitFor({ state: 'visible', timeout: 10_000 });
+await page.waitForTimeout(800);
+await page.locator('.feature-dialog').getByRole('button', { name: 'Create', exact: true }).click();
+const splineBody = await page.evaluate(async () => {
+  window.wirecad.select(null);
+  await window.__settle();
+  const mesh = window.wirecad.meshes().find((m) => m.kind === 'solid');
+  if (mesh === undefined) return null;
+  const p = mesh.positions;
+  const ix = mesh.indices;
+  let total = 0;
+  for (let i = 0; i < ix.length; i += 3) {
+    const a = ix[i] * 3;
+    const b = ix[i + 1] * 3;
+    const c = ix[i + 2] * 3;
+    total +=
+      p[a] * (p[b + 1] * p[c + 2] - p[b + 2] * p[c + 1]) -
+      p[a + 1] * (p[b] * p[c + 2] - p[b + 2] * p[c]) +
+      p[a + 2] * (p[b] * p[c + 1] - p[b + 1] * p[c]);
+  }
+  return Math.abs(total) / 6;
+});
+// The area inside the same curve the sketch drew, worked out here from its
+// Bézier spans: the chain the sketch hands the kernel.
+const splineArea = (() => {
+  const pts = knots.map(([u, v]) => ({ u, v }));
+  const n = pts.length;
+  const at = (i) => pts[((i % n) + n) % n];
+  let twice = 0;
+  for (let i = 0; i < n; i++) {
+    const [p0, p1, p2, p3] = [at(i - 1), at(i), at(i + 1), at(i + 2)];
+    const d = (a, b) => Math.hypot(b.u - a.u, b.v - a.v) ** 0.5;
+    const [d1, d2, d3] = [d(p0, p1), d(p1, p2), d(p2, p3)];
+    const b1 = {
+      u: (d1 * d1 * p2.u - d2 * d2 * p0.u + (2 * d1 * d1 + 3 * d1 * d2 + d2 * d2) * p1.u) / (3 * d1 * (d1 + d2)),
+      v: (d1 * d1 * p2.v - d2 * d2 * p0.v + (2 * d1 * d1 + 3 * d1 * d2 + d2 * d2) * p1.v) / (3 * d1 * (d1 + d2)),
+    };
+    const b2 = {
+      u: (d3 * d3 * p1.u - d2 * d2 * p3.u + (2 * d3 * d3 + 3 * d3 * d2 + d2 * d2) * p2.u) / (3 * d3 * (d3 + d2)),
+      v: (d3 * d3 * p1.v - d2 * d2 * p3.v + (2 * d3 * d3 + 3 * d3 * d2 + d2 * d2) * p2.v) / (3 * d3 * (d3 + d2)),
+    };
+    let prev = p1;
+    for (let k = 1; k <= 400; k++) {
+      const t = k / 400;
+      const w = [(1 - t) ** 3, 3 * t * (1 - t) ** 2, 3 * t * t * (1 - t), t ** 3];
+      const q = {
+        u: w[0] * p1.u + w[1] * b1.u + w[2] * b2.u + w[3] * p2.u,
+        v: w[0] * p1.v + w[1] * b1.v + w[2] * b2.v + w[3] * p2.v,
+      };
+      twice += prev.u * q.v - q.u * prev.v;
+      prev = q;
+    }
+  }
+  return Math.abs(twice) / 2;
+})();
+const splineWanted = splineArea * 10;
+check(
+  'and extruded it is the solid the sketch drew',
+  splineBody !== null && Math.abs(splineBody - splineWanted) / splineWanted < 0.01,
+  `${splineBody?.toFixed(0)} mm3, wanted about ${splineWanted.toFixed(0)}`,
+);
+if (shots) await page.screenshot({ path: `${shots}/spline-extruded.png` });
+
 console.log(pageErrors.length === 0 ? 'no page errors' : pageErrors.slice(0, 3));
 await browser.close();
 if (failures > 0 || pageErrors.length > 0) process.exitCode = 1;

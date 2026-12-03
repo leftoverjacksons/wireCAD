@@ -45,7 +45,55 @@ export interface Arc {
   b: number;
 }
 
-export type Entity = Line | Circle | Arc;
+/**
+ * A smooth curve through points clicked one after another: from `a`, through
+ * each of `through` in turn, to `b`. Its ends join lines and arcs as theirs do.
+ * Closed when it ends where it began, `a` and `b` the same point; then it is
+ * an outline on its own. Its shape is worked out from the points
+ * (`spline.ts`), so it adds nothing for the solver to find: the points are
+ * the unknowns.
+ */
+export interface Spline {
+  kind: 'spline';
+  a: number;
+  b: number;
+  through: number[];
+}
+
+export type Entity = Line | Circle | Arc | Spline;
+
+/** Every point an entity is drawn from: what it needs kept, moves when dragged, and loses when deleted. */
+export function pointsOf(entity: Entity): number[] {
+  switch (entity.kind) {
+    case 'circle':
+      return [entity.centre];
+    case 'arc':
+      return [entity.centre, entity.a, entity.b];
+    case 'spline':
+      return entity.a === entity.b ? [entity.a, ...entity.through] : [entity.a, ...entity.through, entity.b];
+    case 'line':
+      return [entity.a, entity.b];
+  }
+}
+
+/** The same entity with its points renumbered, after points before them were removed. */
+export function renumbered(entity: Entity, map: readonly number[]): Entity {
+  switch (entity.kind) {
+    case 'circle':
+      return { ...entity, centre: map[entity.centre]! };
+    case 'arc':
+      return { ...entity, centre: map[entity.centre]!, a: map[entity.a]!, b: map[entity.b]! };
+    case 'spline':
+      return { ...entity, a: map[entity.a]!, b: map[entity.b]!, through: entity.through.map((p) => map[p]!) };
+    case 'line':
+      return { ...entity, a: map[entity.a]!, b: map[entity.b]! };
+  }
+}
+
+/** The points a spline passes through, in order; a closed one's first is not repeated at the end. */
+export function knotsOf(spline: Spline): number[] {
+  return spline.a === spline.b ? [spline.a, ...spline.through] : [spline.a, ...spline.through, spline.b];
+}
 
 /**
  * A rule the sketch has to satisfy. Those carrying a `dimension` are driven:
@@ -155,7 +203,9 @@ export function circleOf(sketch: Sketch, index: number, role: string): Circle {
 export function roundOf(sketch: Sketch, index: number, role: string): Circle | Arc {
   const entity = sketch.entities[index];
   if (entity === undefined) throw new Error(`${role} refers to entity ${index}, which is not there`);
-  if (entity.kind === 'line') throw new Error(`${role} needs a circle or an arc, not a line`);
+  if (entity.kind !== 'circle' && entity.kind !== 'arc') {
+    throw new Error(`${role} needs a circle or an arc, not a ${entity.kind}`);
+  }
   return entity;
 }
 
@@ -227,7 +277,9 @@ export function encodeSketch(sketch: Sketch): {
           : ['line', entity.a, entity.b]
         : entity.kind === 'arc'
           ? ['arc', entity.centre, entity.a, entity.b]
-          : ['circle', entity.centre, entity.radius],
+          : entity.kind === 'spline'
+            ? ['spline', entity.a, entity.b, ...entity.through]
+            : ['circle', entity.centre, entity.radius],
     ),
     refs: refsOf(sketch).map((ref) => {
       const edge = [
@@ -309,6 +361,18 @@ export function decodeSketch(points: Raw, entities: Raw, constraints: Raw, refs:
         a: asIndex(row[2], what),
         b: asIndex(row[3], what),
       };
+    }
+    if (row[0] === 'spline') {
+      const spline: Spline = {
+        kind: 'spline',
+        a: asIndex(row[1], what),
+        b: asIndex(row[2], what),
+        through: row.slice(3).map((value) => asIndex(value, what)),
+      };
+      if (spline.through.length < (spline.a === spline.b ? 2 : 1)) {
+        throw new Error(`${what} is a spline through too few points to bend`);
+      }
+      return spline;
     }
     throw new Error(`${what} is a ${String(row[0])}, which is not a kind of entity`);
   });
