@@ -4,7 +4,6 @@ import type { Graph } from '../core/graph.js';
 import { spliceAfter } from '../core/rewire.js';
 import { piecesOf } from '../core/pieces.js';
 import type { DataType, NodeId, PortId, PortRef, Value, Vec3 } from '../core/types.js';
-import { EDGE_STRIDE } from '../nodes/edges.js';
 import { EXTRUDE_OPERATIONS } from '../nodes/solid.js';
 import { COLUMN_GAP, NODE_WIDTH, ROW_GAP, nodeHeight } from './metrics.js';
 
@@ -438,24 +437,6 @@ export function createSketchNode(graph: Graph, source: PlaneChoice): NodeId {
     for (const nodeId of created.reverse()) graph.removeNode(nodeId);
     throw thrown;
   }
-}
-
-/**
- * Put a set of picked edges into a node of their own, so the selection is
- * visible in the graph and can be re-pointed or shared later.
- */
-export function resolveEdgeSource(
-  graph: Graph,
-  refs: readonly number[],
-  created: NodeId[],
-): PortRef {
-  const node = graph.addNode('edge.selection', {
-    inputs: { refs: [...refs] },
-    label: `${refs.length / EDGE_STRIDE} edges`,
-  });
-  created.push(node.id);
-  placeDownstream(graph, node.id);
-  return { node: node.id, port: 'edges' };
 }
 
 /**

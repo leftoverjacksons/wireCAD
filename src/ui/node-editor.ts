@@ -15,7 +15,8 @@ import {
 } from '../core/groups.js';
 import { branchOf, removeAndHeal } from '../core/rewire.js';
 import { piecesOf } from '../core/pieces.js';
-import type { Edge, EdgeId, GroupId, NodeId, NodeSchema, PortRef, Value } from '../core/types.js';
+import { describeList, expandList, expandedList, foldList, foldRefusal, foldableList } from '../core/lists.js';
+import type { Edge, EdgeId, GroupId, NodeId, NodeSchema, PortRef, Value, PortId } from '../core/types.js';
 import { isPlane } from '../core/types.js';
 import type { NodeReport } from '../worker/protocol.js';
 import { nodeKind } from './kind.js';
@@ -469,6 +470,39 @@ export class NodeEditor {
   }
 
   /**
+   * A list the feature keeps — its edges, its open faces — as one row: how
+   * many, and a button that brings the list out as a node of its own or, once
+   * out, folds it back in (`src/core/lists.ts`).
+   */
+  private listControl(nodeId: NodeId, port: PortId, out: boolean): HTMLElement {
+    const holder = document.createElement('span');
+    holder.className = 'port-list';
+    const count = document.createElement('span');
+    count.className = 'port-hint';
+    count.textContent = describeList(this.graph, nodeId, port);
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'port-fold';
+    button.dataset.fold = out ? 'in' : 'out';
+    const refusal = out ? foldRefusal(this.graph, nodeId, port) : null;
+    button.textContent = out ? 'fold' : 'expand';
+    button.title =
+      refusal ?? (out ? 'Take the list back into this node' : 'Bring the list out as a node of its own');
+    button.disabled = refusal !== null;
+    button.addEventListener('pointerdown', (event) => event.stopPropagation());
+    button.addEventListener('click', (event) => {
+      event.stopPropagation();
+      this.callbacks.onBeforeChange();
+      const made = out ? null : expandList(this.graph, nodeId, port);
+      if (out) foldList(this.graph, nodeId, port);
+      this.callbacks.onDocumentChanged();
+      if (made !== null) this.reveal(made);
+    });
+    holder.append(count, button);
+    return holder;
+  }
+
+  /**
    * Takes a node out and joins what it was reading to what was reading it.
    *
    * What became of the wires is the part of a deletion nobody can see — the
@@ -685,7 +719,10 @@ export class NodeEditor {
         rowEl.append(label);
 
         const wired = this.graph.incomingEdge(nodeId, input.id) !== undefined;
-        if (!wired && input.options !== undefined) {
+        const list = foldableList(this.graph, nodeId, input.id);
+        if (list !== null && (!wired || expandedList(this.graph, nodeId, input.id) !== null)) {
+          rowEl.append(this.listControl(nodeId, input.id, wired));
+        } else if (!wired && input.options !== undefined) {
           const choice = document.createElement('select');
           choice.className = 'port-choice';
           for (const option of input.options) {

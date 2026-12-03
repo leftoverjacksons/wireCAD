@@ -16,6 +16,7 @@ const KIND_LABELS: ReadonlyArray<{ type: DataType; label: string }> = [
   { type: 'sketch', label: 'Profile' },
   { type: 'plane', label: 'Plane' },
   { type: 'edges', label: 'Edges' },
+  { type: 'faces', label: 'Faces' },
   { type: 'vector', label: 'Vector' },
   { type: 'list', label: 'List' },
   { type: 'number', label: 'Value' },
