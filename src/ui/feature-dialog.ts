@@ -1,3 +1,4 @@
+import { givenName } from '../core/bodies.js';
 import { bodyKey, bodyOf, type BodyKey } from '../core/body.js';
 import type { Graph } from '../core/graph.js';
 import { removeAndHeal } from '../core/rewire.js';
@@ -85,6 +86,7 @@ export class FeatureDialog {
    */
   private moreFaces: PickedFace[] = [];
   private readonly numbers = new Map<string, number>();
+  private readonly texts = new Map<string, string>();
   private readonly choices = new Map<string, string>();
   private armedOperand: string | null = null;
   private message: HTMLElement | null = null;
@@ -183,6 +185,7 @@ export class FeatureDialog {
     this.chosen.clear();
     this.moreFaces = [];
     this.numbers.clear();
+    this.texts.clear();
     this.choices.clear();
     this.armedOperand = null;
     this.edges = null;
@@ -191,6 +194,7 @@ export class FeatureDialog {
     this.edgeListener?.(null);
 
     for (const number of spec.numbers) this.numbers.set(number.id, number.value);
+    for (const text of spec.texts ?? []) this.texts.set(text.id, '');
     for (const choice of spec.choices ?? []) this.choices.set(choice.id, choice.value);
 
     if (preselected !== null) {
@@ -229,6 +233,7 @@ export class FeatureDialog {
     this.chosen.clear();
     this.moreFaces = [];
     this.numbers.clear();
+    this.texts.clear();
     this.choices.clear();
     this.armedOperand = null;
     this.edges = null;
@@ -248,6 +253,11 @@ export class FeatureDialog {
       const value = String(this.graph.inputValue(nodeId, choice.id) ?? choice.value);
       this.choices.set(choice.id, value);
       before.set(choice.id, value);
+    }
+    for (const text of spec.texts ?? []) {
+      const value = String(this.graph.inputValue(nodeId, text.id) ?? '');
+      this.texts.set(text.id, value);
+      before.set(text.id, value);
     }
 
     this.editing = { nodeId, before };
@@ -516,6 +526,7 @@ export class FeatureDialog {
     for (const choice of spec.choices ?? []) {
       values.push([choice.id, this.choices.get(choice.id) ?? choice.value]);
     }
+    for (const text of spec.texts ?? []) values.push([text.id, this.texts.get(text.id) ?? '']);
     return values;
   }
 
@@ -798,6 +809,8 @@ export class FeatureDialog {
   private describePort(nodeId: NodeId, port: PortId | undefined): string {
     const name = this.describeNode(nodeId);
     if (port === undefined || this.graph.getNode(nodeId) === undefined) return name;
+    const given = givenName(this.graph, bodyKey(nodeId, port));
+    if (given !== null) return given;
     const outputs = this.graph.schemaOf(nodeId).outputs.filter((entry) => entry.type === 'geometry');
     if (outputs.length < 2) return name;
     const label = outputs.find((entry) => entry.id === port)?.label ?? port;
@@ -1031,6 +1044,29 @@ export class FeatureDialog {
       this.element.append(row);
     }
 
+    for (const text of spec.texts ?? []) {
+      const row = document.createElement('div');
+      row.className = 'feature-row';
+
+      const label = document.createElement('span');
+      label.className = 'feature-label';
+      label.textContent = text.label;
+
+      const field = document.createElement('input');
+      field.type = 'text';
+      field.className = 'feature-text';
+      field.placeholder = text.placeholder ?? '';
+      field.value = this.texts.get(text.id) ?? '';
+      field.addEventListener('input', () => {
+        this.texts.set(text.id, field.value);
+        // Cosmetic on the node: the preview takes the name without a rebuild.
+        this.refreshPreview();
+      });
+
+      row.append(label, field);
+      this.element.append(row);
+    }
+
     const message = document.createElement('div');
     message.className = 'feature-message';
     if (this.autoReason !== null) message.textContent = this.autoReason;
@@ -1039,7 +1075,10 @@ export class FeatureDialog {
       if (operand?.type === 'edges') {
         message.textContent = 'Click edges in the view. Click one again to drop it.';
       } else if (operand?.type === 'face') {
-        message.textContent = 'Click the face to leave open.';
+        message.textContent =
+          operand.many === true
+            ? 'Click the faces to leave open. Click one again to drop it.'
+            : 'Click the face to leave open.';
       } else if (operand?.type === 'plane') {
         message.textContent = 'Click a flat face in the view, or a plane node below.';
       } else {

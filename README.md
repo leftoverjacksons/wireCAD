@@ -361,8 +361,12 @@ is ready, typically around two seconds.
   join keeps the base's name and the tool is used up; a cut keeps the target's.
   The list comes from the graph, not from what is on screen, so a body hidden
   with the eye is still listed, in italics. Clicking a row selects that body as
-  clicking it in the view does, and feeds a dialog waiting for one. It does not
-  edit anything yet; components, instances and joints join it as they are built
+  clicking it in the view does, and feeds a dialog waiting for one.
+  Double-clicking a row renames the body where it was born: a half of a split
+  has a name of its own, which Split Body's dialog can set as the halves are
+  made; any other body is named by the node that made it, so renaming it
+  renames that node. An empty name hands a half back to *Front* or *Back*.
+  Components, instances and joints join the panel as they are built
   (`docs/product-structure.md`).
 - **Surfaces** — a body is a solid or a *surface*: a sheet, open rather than
   closed. A sketch that does not close is no longer an error: a run of lines
@@ -1166,10 +1170,8 @@ other parts go fragile and what is built instead, and the order of the pieces.
 - A surface's back is tinted by a change to the rasteriser's shader, which the
   path tracer does not use. A traced surface is likely to show its front colour
   on both sides; this has not been checked.
-- A split names its halves by side, and so does the Structure panel. Renaming
-  the node renames both; a half has no name of its own to give it.
-- The Structure panel only lists and selects. Gathering bodies into components,
-  and reordering or renaming from the list, are still to come.
+- The Structure panel lists, selects, renames and exports. Gathering bodies
+  into components, and reordering from the list, are still to come.
 - A drag never moves a number faster than it would if its arrow were square to
   the camera. Foreshortening has already taken the one-to-one mapping away by
   then; without the floor, an arrow pointing near the camera turns a few pixels

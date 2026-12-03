@@ -27,6 +27,14 @@ export function bodyOf(key: BodyKey): BodyRef {
   return { node: key.slice(0, at), port: key.slice(at + 1) };
 }
 
+/**
+ * The input a node keeps a name for one of its bodies in, where it has one: a
+ * split names its two halves apart, which one label on the node cannot.
+ */
+export function bodyNamePort(port: PortId): PortId {
+  return `${port}Name`;
+}
+
 export function nodeOfBody(key: BodyKey): NodeId {
   return bodyOf(key).node;
 }

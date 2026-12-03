@@ -94,6 +94,14 @@ test*.
 - [ ] **Shell** with several open faces: click the top, then a side, then
       Create — a box open at both. Clicking a picked face again takes it out.
 
+### Naming bodies (this change)
+
+- [ ] Split Body's dialog has a Front name and a Back name: the halves are
+      listed in the Structure panel by those names.
+- [ ] Double-click a row in the Structure panel to rename a body; Enter keeps
+      it, Escape puts it back. For a body that is not half of a split, the node
+      that made it is renamed too.
+
 ### Spot checks after pull request 37
 
 That change touched how every body on screen is identified. The suites cover
@@ -123,7 +131,7 @@ decision.
 | A plane should be visible inside the model (an offset plane buried in a body) | feature | **Done** (this change): drawn across the bodies, and faintly through them where hidden |
 | Suppression: show which nodes it turns off downstream, and which node does it | feature | **Done** (this change): an *off* chip naming the cause, dashed wires, a count on the cause |
 | Export from a right-click menu (Structure row, node), not the buttons at the top | feature | **Done** (this change) |
-| Split Body's dialog should let the pieces be named | feature | Open; needs bodies to have names of their own, which the Structure panel's renaming needs too |
+| Split Body's dialog should let the pieces be named | feature | **Done** (this change), with renaming from the Structure panel |
 | A node at the start of a chain in a group: *Remove from group* in its menu | feature | **Done** (this change): the end of the chain can go too, never the middle |
 
 ## Confirmed by the owner

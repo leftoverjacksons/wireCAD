@@ -26,6 +26,9 @@ export const splitSchema: NodeSchema = {
     { id: 'solid', label: 'Solid', type: 'geometry' },
     { id: 'plane', label: 'Plane', type: 'plane' },
     { id: 'surface', label: 'Surface', type: 'geometry', keeps: true },
+    // What each half is called. Cosmetic: a name is no reason to cut again.
+    { id: 'frontName', label: 'Front name', type: 'string', default: '', hidden: true, cosmetic: true },
+    { id: 'backName', label: 'Back name', type: 'string', default: '', hidden: true, cosmetic: true },
   ],
   outputs: [
     { id: 'front', label: 'Front', type: 'geometry' },

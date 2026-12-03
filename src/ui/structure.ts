@@ -26,6 +26,8 @@ export class StructurePanel {
      * means the whole design.
      */
     private readonly onMenu: (body: BodyKey | null, clientX: number, clientY: number) => void,
+    /** A new name typed for the body born at `origin`; empty means its default. */
+    private readonly onRename: (origin: BodyKey, name: string) => void,
   ) {
     const card = element.closest('.side-card') ?? element;
     card.addEventListener('contextmenu', (event) => {
@@ -108,11 +110,42 @@ export class StructurePanel {
       kind.textContent = sheet ? 'Surface' : 'Body';
 
       row.append(icon, name, kind);
+      row.title = 'Double-click to rename';
       row.addEventListener('click', () => this.onPick(entry.body));
+      row.addEventListener('dblclick', (event) => {
+        event.preventDefault();
+        this.beginRename(name, entry);
+      });
       this.element.append(row);
     }
 
     this.markSelection();
+  }
+
+  /** Types over a body's name in place: Enter keeps it, Escape or leaving puts it back. */
+  private beginRename(nameEl: HTMLElement, entry: BodyEntry): void {
+    const field = document.createElement('input');
+    field.type = 'text';
+    field.className = 'structure-rename';
+    field.value = entry.name;
+    let done = false;
+    const finish = (keep: boolean): void => {
+      if (done) return;
+      done = true;
+      field.replaceWith(nameEl);
+      if (keep && field.value.trim() !== entry.name) this.onRename(entry.origin, field.value);
+    };
+    field.addEventListener('keydown', (event) => {
+      event.stopPropagation();
+      if (event.key === 'Enter') finish(true);
+      if (event.key === 'Escape') finish(false);
+    });
+    field.addEventListener('blur', () => finish(true));
+    // A click in the field is typing, not picking the row.
+    field.addEventListener('click', (event) => event.stopPropagation());
+    nameEl.replaceWith(field);
+    field.focus();
+    field.select();
   }
 
   private markSelection(): void {

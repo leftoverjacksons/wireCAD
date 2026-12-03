@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { bodyKey } from './body.js';
-import { bodiesOf, originOf } from './bodies.js';
+import { bodiesOf, originOf, renameBody } from './bodies.js';
 import { Graph } from './graph.js';
 import { NodeRegistry } from './registry.js';
 import type { NodeDefinition } from './types.js';
@@ -56,6 +56,8 @@ const nodes: NodeDefinition[] = [
     inputs: [
       { id: 'solid', label: 'Solid', type: 'geometry' },
       { id: 'plane', label: 'Plane', type: 'plane' },
+      { id: 'frontName', label: 'Front name', type: 'string', default: '', cosmetic: true },
+      { id: 'backName', label: 'Back name', type: 'string', default: '', cosmetic: true },
     ],
     outputs: [
       { id: 'front', label: 'Front', type: 'geometry' },
@@ -175,6 +177,37 @@ describe('which bodies a design has', () => {
     expect(entries.find((entry) => entry.name === 'Lid line · Front')?.body).toBe(
       bodyKey(round.id, 'result'),
     );
+  });
+
+  it('calls each half of a split by the name it was given, and the other by its side', () => {
+    const graph = setup();
+    const solid = block(graph);
+    const split = graph.addNode('test.split', { inputs: { frontName: 'Lid' } });
+    graph.connect({ node: solid, port: 'solid' }, { node: split.id, port: 'solid' });
+
+    expect(names(graph)).toEqual(['Lid', 'Split Body · Back']);
+  });
+
+  it('renames a half of a split without renaming the other', () => {
+    const graph = setup();
+    const solid = block(graph);
+    const split = graph.addNode('test.split');
+    graph.connect({ node: solid, port: 'solid' }, { node: split.id, port: 'solid' });
+    renameBody(graph, bodyKey(split.id, 'back'), 'Base');
+
+    expect(names(graph)).toEqual(['Split Body · Front', 'Base']);
+    // And an empty name hands it back to its side.
+    renameBody(graph, bodyKey(split.id, 'back'), '  ');
+    expect(names(graph)).toEqual(['Split Body · Front', 'Split Body · Back']);
+  });
+
+  it('renames a body with no name of its own by renaming the node it was born at', () => {
+    const graph = setup();
+    const solid = block(graph);
+    renameBody(graph, bodyKey(solid, 'solid'), 'Housing');
+
+    expect(graph.getNode(solid)?.label).toBe('Housing');
+    expect(names(graph)).toEqual(['Housing']);
   });
 
   it('still lists a body something only reads', () => {

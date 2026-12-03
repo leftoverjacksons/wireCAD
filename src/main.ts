@@ -1,5 +1,5 @@
 import './styles.css';
-import { bodiesOf } from './core/bodies.js';
+import { bodiesOf, renameBody } from './core/bodies.js';
 import { bodyKey, bodyOf, nodeOfBody, type BodyKey } from './core/body.js';
 import { documentToText, parseDocument } from './core/document.js';
 import { Graph } from './core/graph.js';
@@ -112,6 +112,11 @@ const structure = new StructurePanel(
     applySelection(node, true, null, port);
   },
   (body, clientX, clientY) => openStructureMenu(body, clientX, clientY),
+  (origin, name) => {
+    history.capture();
+    renameBody(graph, origin, name);
+    requestSolve();
+  },
 );
 
 /** What a right-click in the Structure panel offers: a body, or the whole design. */

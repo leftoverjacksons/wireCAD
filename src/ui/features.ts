@@ -1,3 +1,4 @@
+import { givenName } from '../core/bodies.js';
 import { bodyKey, type BodyKey } from '../core/body.js';
 import type { Graph } from '../core/graph.js';
 import { spliceAfter } from '../core/rewire.js';
@@ -47,6 +48,14 @@ export interface NumberSpec {
   value: number;
 }
 
+/** A line of text the feature keeps, such as what a split calls each half. */
+export interface TextSpec {
+  id: string;
+  label: string;
+  /** Shown while empty: what the thing is called when nothing is typed. */
+  placeholder?: string;
+}
+
 /** A fixed set of answers, such as what an extrude does to the body it meets. */
 export interface ChoiceSpec {
   id: string;
@@ -62,6 +71,7 @@ export interface FeatureSpec {
   operands: readonly OperandSpec[];
   numbers: readonly NumberSpec[];
   choices?: readonly ChoiceSpec[];
+  texts?: readonly TextSpec[];
   /**
    * 'sketch' hands off to interactive drawing instead of building a node, and
    * 'edit' reopens the sketch already selected rather than making anything.
@@ -225,6 +235,12 @@ export const tabs: readonly FeatureTab[] = [
               { id: 'surface', label: 'Surface', type: 'geometry', optional: true },
             ],
             oneOf: ['plane', 'surface'],
+            // What the two halves are called, named here so they need not be
+            // renamed one by one afterwards.
+            texts: [
+              { id: 'frontName', label: 'Front name', placeholder: 'Front' },
+              { id: 'backName', label: 'Back name', placeholder: 'Back' },
+            ],
             numbers: [],
           },
         ],
@@ -477,7 +493,8 @@ export function candidatesFor(
     const ports = schema.outputs.filter((port) => port.type === type);
     const name = node.label ?? schema.label;
     for (const port of ports) {
-      const label = ports.length > 1 ? `${name} · ${port.label}` : name;
+      const given = givenName(graph, bodyKey(node.id, port.id));
+      const label = given ?? (ports.length > 1 ? `${name} · ${port.label}` : name);
       results.push({ nodeId: node.id, port: port.id, label });
     }
   }

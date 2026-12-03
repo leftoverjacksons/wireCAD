@@ -424,7 +424,8 @@ main {
 }
 
 .feature-select,
-.feature-number {
+.feature-number,
+.feature-text {
   flex: 1;
   min-width: 0;
   background: #0a1226;
@@ -434,6 +435,10 @@ main {
   font: inherit;
   font-size: 12px;
   padding: 4px 7px;
+}
+
+.feature-text::placeholder {
+  color: var(--muted);
 }
 
 .feature-chip {
@@ -1640,7 +1645,19 @@ input[type='range'] {
   stroke: var(--evaluated);
 }
 
-.structure-sheet .structure-kind {
+.structure-sheet .structure-rename {
+  flex: 1;
+  min-width: 0;
+  background: #0a1226;
+  border: 1px solid var(--line-bright);
+  border-radius: 4px;
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  padding: 1px 4px;
+}
+
+.structure-kind {
   border-color: var(--evaluated);
   color: var(--evaluated);
 }
