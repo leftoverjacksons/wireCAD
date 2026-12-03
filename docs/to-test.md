@@ -22,7 +22,6 @@ test*.
 ### The Structure panel (pull request 37)
 
 - [ ] A block filleted and bored is still listed under its first name.
-- [ ] A body hidden with the eye stays listed, in italics.
 - [ ] With Move waiting for a body, clicking a row fills it in.
 
 ### Surfaces (pull request 40)
@@ -41,8 +40,6 @@ test*.
       flat faces have been tried.
 - [ ] STL with a surface selected refuses; STEP includes it, and opens in another
       CAD program.
-- [ ] With path tracing on, a surface's back. Not checkable here; expected to
-      show orange on both sides.
 
 ### Split Body by a surface (pull request 41)
 
@@ -171,9 +168,19 @@ decision.
 | Export from a right-click menu (Structure row, node), not the buttons at the top | feature | **Done** (this change) |
 | Split Body's dialog should let the pieces be named | feature | **Done** (this change), with renaming from the Structure panel |
 | A node at the start of a chain in a group: *Remove from group* in its menu | feature | **Done** (this change): the end of the chain can go too, never the middle |
+| A constructed plane (Offset Plane) is not seen in the view after it is made, nor when Split Body asks for one; only the list offers it | bug in the design | **Open.** Only the three origin planes are drawn for good and clickable; any other is drawn only while chosen. Next: draw every plane in the design, and make each one clickable wherever a plane is asked for |
+| Extrude Surface: the sketch could not be clicked in the view, only chosen from the list | bug in the design | **Open.** Same cause: nothing in the view stands for a sketch to click. Next: a sketch's curves and regions clickable wherever a profile is asked for |
+| A body hidden in the Structure panel: Hide and Show should be in its right-click menu there too | feature | **Open.** Small |
+| Split, Move the top half, hide the split, show it again: the unmoved top comes back | bug | **Open.** Cause found: hiding and showing is per node, and *Show* forces every body the node makes on screen, the half already replaced by the Move included. Fixed for good by the proposal below |
+| A split should make a node per piece, so each piece can be shown, hidden and worked on by itself | design proposal | **Under discussion.** Fixes the report above as well |
+| Edge-list nodes feeding Fillet and Chamfer are clutter: fold them into the feature node, with an expand button to bring them out | design proposal | **Under discussion** |
+| Tangency needs weights | feature | **Under discussion**: which tangency, and what a weight controls |
 
 ## Confirmed by the owner
 
 - Copy face as surface works.
 - Suppression works, and suppresses what is downstream.
 - Exporting one body alone works.
+- A body hidden with the eye stays listed in the Structure panel, in italics.
+- A surface's back looks right with path tracing on.
+- Arcs and splines in a sketch, extruded.
