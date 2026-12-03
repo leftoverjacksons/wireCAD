@@ -50,6 +50,68 @@ export function wireFromPoints(oc: OpenCascadeInstance, points: readonly Vec3[])
   return wire;
 }
 
+/**
+ * One edge of a wire: straight from one point to the next, or curved through a
+ * third between them, which is how an arc of a sketch is built.
+ */
+export interface Segment {
+  from: Vec3;
+  to: Vec3;
+  through?: Vec3;
+}
+
+/**
+ * A wire of straight and curved edges, end to end, in the order given. Whether
+ * it closes is the segments' to say: a loop's last one ends where its first
+ * began.
+ */
+export function wireFromSegments(oc: OpenCascadeInstance, segments: readonly Segment[]): Shape {
+  if (segments.length === 0) throw new Error('A wire needs at least one edge');
+  const wireMaker = new oc.BRepBuilderAPI_MakeWire_1();
+  const point = (p: Vec3) => new oc.gp_Pnt_3(p.x, p.y, p.z);
+
+  for (const segment of segments) {
+    const { from, to, through } = segment;
+    if (from.x === to.x && from.y === to.y && from.z === to.z) continue;
+    const p1 = point(from);
+    const p2 = point(to);
+    let edge: Shape;
+    if (through === undefined) {
+      const maker = new oc.BRepBuilderAPI_MakeEdge_3(p1, p2);
+      edge = maker.Edge();
+      maker.delete();
+    } else {
+      const pm = point(through);
+      const arc = new oc.GC_MakeArcOfCircle_4(p1, pm, p2);
+      if (!arc.IsDone()) {
+        arc.delete();
+        pm.delete();
+        p1.delete();
+        p2.delete();
+        throw new Error('An arc here solved to a straight line, which no arc runs along');
+      }
+      const curve = new oc.Handle_Geom_Curve_2(arc.Value().get());
+      const maker = new oc.BRepBuilderAPI_MakeEdge_24(curve);
+      edge = maker.Edge();
+      maker.delete();
+      curve.delete();
+      arc.delete();
+      pm.delete();
+    }
+    wireMaker.Add_1(edge);
+    p1.delete();
+    p2.delete();
+  }
+
+  if (!wireMaker.IsDone()) {
+    wireMaker.delete();
+    throw new Error('These edges do not join into one wire');
+  }
+  const wire = wireMaker.Wire();
+  wireMaker.delete();
+  return wire;
+}
+
 /** A wire through the points in order, left open: a curve, not an outline. */
 export function polylineWire(oc: OpenCascadeInstance, points: readonly Vec3[]): Shape {
   if (points.length < 2) throw new Error('A curve needs at least two points');

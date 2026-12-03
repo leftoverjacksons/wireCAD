@@ -1,5 +1,5 @@
 import type { Constraint, Point, Sketch } from './model.js';
-import { circleOf, fixedPoints, lineOf, pointIndex } from './model.js';
+import { circleOf, fixedPoints, lineOf, pointIndex, roundOf } from './model.js';
 
 /**
  * Solves a sketch by least squares.
@@ -124,6 +124,10 @@ function direction(x: readonly number[], layout: Layout, sketch: Sketch, line: n
   return { u: to.u - from.u, v: to.v - from.v };
 }
 
+function sub(a: Vec, b: Vec): Vec {
+  return { u: a.u - b.u, v: a.v - b.v };
+}
+
 function norm(v: Vec): number {
   return Math.hypot(v.u, v.v);
 }
@@ -151,8 +155,8 @@ function residualsOf(
       return;
     }
     case 'concentric': {
-      const a = at(x, layout, circleOf(sketch, constraint.a, 'Concentric').centre);
-      const b = at(x, layout, circleOf(sketch, constraint.b, 'Concentric').centre);
+      const a = at(x, layout, roundOf(sketch, constraint.a, 'Concentric').centre);
+      const b = at(x, layout, roundOf(sketch, constraint.b, 'Concentric').centre);
       out.push(a.u - b.u, a.v - b.v);
       return;
     }
@@ -237,7 +241,14 @@ function residualsOf(
       return;
     }
     case 'radius': {
-      circleOf(sketch, constraint.circle, 'Radius');
+      const round = roundOf(sketch, constraint.circle, 'Radius');
+      if (round.kind === 'arc') {
+        // An arc's radius is how far its start is from its centre; its end is
+        // held there by the arc itself.
+        const centre = at(x, layout, round.centre);
+        out.push(norm(sub(at(x, layout, round.a), centre)) - value(constraint.dimension));
+        return;
+      }
       out.push(x[layout.radiusAt.get(constraint.circle)!]! - value(constraint.dimension));
       return;
     }
@@ -260,6 +271,13 @@ function evaluate(
   const out: number[] = [];
   for (const constraint of sketch.constraints) {
     residualsOf(constraint, sketch, layout, x, dimensions, out);
+  }
+  // What makes three points an arc: its end on the circle its start is on.
+  // Not a rule anybody added, so it is held whatever else the sketch says.
+  for (const entity of sketch.entities) {
+    if (entity.kind !== 'arc') continue;
+    const centre = at(x, layout, entity.centre);
+    out.push(norm(sub(at(x, layout, entity.b), centre)) - norm(sub(at(x, layout, entity.a), centre)));
   }
   return out;
 }
@@ -379,9 +397,13 @@ export function solveSketch(
         u: x[layout.pointAt[index]!]!,
         v: x[layout.pointAt[index]! + 1]!,
       })),
-      radii: sketch.entities.map((entity, index) =>
-        entity.kind === 'circle' ? x[layout.radiusAt.get(index)!]! : 0,
-      ),
+      radii: sketch.entities.map((entity, index) => {
+        if (entity.kind === 'circle') return x[layout.radiusAt.get(index)!]!;
+        if (entity.kind === 'arc') {
+          return norm(sub(at(x, layout, entity.a), at(x, layout, entity.centre)));
+        }
+        return 0;
+      }),
       solved,
       worst,
       iterations,

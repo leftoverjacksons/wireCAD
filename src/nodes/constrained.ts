@@ -1,12 +1,13 @@
 import type { NodeDefinition, NodeSchema, PortDef, Value } from '../core/types.js';
-import { circleWire, compoundOf, faceWithHoles, polylineWire, wireFromPoints } from '../geometry/build.js';
+import { circleWire, compoundOf, faceWithHoles, wireFromSegments, type Segment } from '../geometry/build.js';
 import type { OpenCascadeInstance, Shape } from '../geometry/kernel.js';
 import { geometry, shapeOf, tessellate } from '../geometry/kernel.js';
 import { WORLD_XY, pointOnPlane } from '../geometry/plane.js';
 import { decodeSketch, dimensionsOf, refsOf } from '../sketch/model.js';
 import { placeReferences } from '../sketch/references.js';
 import type { Region } from '../sketch/regions.js';
-import { chainsOf, nestRegions, regionsOf, signedArea } from '../sketch/regions.js';
+import { chainsOf, nestRegions, outlineOf, regionsOf, signedArea, stepsOf } from '../sketch/regions.js';
+import { midpointOf } from '../sketch/arc.js';
 import { solveSketch } from '../sketch/solver.js';
 import { asPlane } from './coerce.js';
 
@@ -163,15 +164,37 @@ export function createConstrainedNodes(oc: OpenCascadeInstance): NodeDefinition[
           return hole ? oc.TopoDS.Wire_1(wire.Reversed()) : wire;
         }
 
-        const uv = region.points.map((index) => result.points[index]!);
-        if (signedArea(uv) < 0 !== hole) uv.reverse();
-        return wireFromPoints(
-          oc,
-          uv.map((point) => pointOnPlane(plane, point.u, point.v)),
-        );
+        // Which way it runs is read off its outline, arcs bulging as drawn: the
+        // corners alone could say the opposite of a loop with a large arc in it.
+        const outline = outlineOf(region, model.entities, result.points);
+        const segments = segmentsOf(region);
+        if (signedArea(outline) < 0 !== hole) {
+          segments.reverse();
+          for (const segment of segments) [segment.from, segment.to] = [segment.to, segment.from];
+        }
+        return wireFromSegments(oc, segments);
       };
 
-      const faces = nestRegions(regions, result.points, result.radii).map((face) =>
+      // A loop or a curve as edges: straight from one point to the next, or
+      // for an arc, through its middle — which does not depend on which way
+      // round it is walked.
+      const segmentsOf = (walk: { entities: number[]; points: number[] }): Segment[] =>
+        stepsOf(walk).map((step) => {
+          const at = (index: number) => {
+            const point = result.points[index]!;
+            return pointOnPlane(plane, point.u, point.v);
+          };
+          const entity = model.entities[step.entity];
+          if (entity?.kind !== 'arc') return { from: at(step.from), to: at(step.to) };
+          const middle = midpointOf(
+            result.points[entity.centre]!,
+            result.points[entity.a]!,
+            result.points[entity.b]!,
+          );
+          return { from: at(step.from), to: at(step.to), through: pointOnPlane(plane, middle.u, middle.v) };
+        });
+
+      const faces = nestRegions(regions, result.points, result.radii, model.entities).map((face) =>
         faceWithHoles(
           oc,
           wireOf(regions[face.outer]!, false),
@@ -179,15 +202,7 @@ export function createConstrainedNodes(oc: OpenCascadeInstance): NodeDefinition[
         ),
       );
 
-      const curves = chains.map((chain) =>
-        polylineWire(
-          oc,
-          chain.points.map((index) => {
-            const point = result.points[index]!;
-            return pointOnPlane(plane, point.u, point.v);
-          }),
-        ),
-      );
+      const curves = chains.map((chain) => wireFromSegments(oc, segmentsOf(chain)));
 
       return { profile: geometry(compoundOf(oc, [...faces, ...curves]), plane) };
     },

@@ -102,6 +102,17 @@ test*.
       it, Escape puts it back. For a body that is not half of a split, the node
       that made it is renamed too.
 
+### Arcs in sketches (this change)
+
+- [ ] The **Arc** tool: click where it starts, where it ends, then a point it
+      bends through. Its ends join lines already drawn.
+- [ ] A line and an arc over it, extruded: a half disc. Two lines and two arcs:
+      a slot.
+- [ ] **Dimension** an arc for its radius, and type a new number: the arc
+      follows.
+- [ ] **Concentric** with an arc and a circle, or an arc and a bore's rim.
+- [ ] Drag an arc, and delete one.
+
 ### Spot checks after pull request 37
 
 That change touched how every body on screen is identified. The suites cover
@@ -125,7 +136,7 @@ decision.
 | (found while looking) An Extrude node's Operation showed New body after the dialog chose otherwise | bug, older than surfaces | **Done** (this change) |
 | A closed rectangle extruded as a surface showed nothing | could not reproduce | Works here; to try again (above) |
 | A Surface tab in the toolbar; a closed rectangle could be a solid or a surface | feature | **Done** (this change): a Surface tab with Extrude Surface and Offset Surface; Thicken, Stitch and Trim will join it |
-| Sketches have no arcs or curves | feature | Open; planned (piece 5c, arcs, then 5d, splines) |
+| Sketches have no arcs or curves | feature | **Arcs done** (this change). Next: a tangent relation, then splines |
 | Shell should accept several faces to leave open | feature | **Done** (this change) |
 | Concentric: cannot pick existing geometry on the model to constrain a circle to | bug | **Done** (this change): a round edge comes in as its centre point, and Concentric only took two circles; it now takes a circle and a point |
 | A plane should be visible inside the model (an offset plane buried in a body) | feature | **Done** (this change): drawn across the bodies, and faintly through them where hidden |

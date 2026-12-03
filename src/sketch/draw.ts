@@ -121,6 +121,19 @@ export function addCircle(draft: Draft, centre: Point, radius: number, slack: nu
 }
 
 /**
+ * An arc from its start, its end, and its centre, running anticlockwise from
+ * `start` to `end`. The ends join what is already there, as a line's do; the
+ * centre is placed where the arc says, not snapped, since a centre snapped to
+ * the grid would bend the arc off the ends it was drawn through.
+ */
+export function addArc(draft: Draft, start: number, end: number, centre: Point): number {
+  const index = draft.sketch.points.length;
+  draft.sketch.points.push({ u: centre.u, v: centre.v });
+  draft.sketch.entities.push({ kind: 'arc', centre: index, a: start, b: end });
+  return draft.sketch.entities.length - 1;
+}
+
+/**
  * Removes entities and points, and every rule that referred to them.
  *
  * Indices shift when something is removed from the middle, and constraints hold
@@ -339,7 +352,11 @@ export function pruneReferences(draft: Draft): boolean {
   }
   for (const entity of sketch.entities) {
     if (entity.kind === 'circle') usedPoints.add(entity.centre);
-    else if (entity.reference !== true) {
+    else if (entity.kind === 'arc') {
+      usedPoints.add(entity.centre);
+      usedPoints.add(entity.a);
+      usedPoints.add(entity.b);
+    } else if (entity.reference !== true) {
       usedPoints.add(entity.a);
       usedPoints.add(entity.b);
     }

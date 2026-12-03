@@ -33,7 +33,19 @@ export interface Circle {
   radius: number;
 }
 
-export type Entity = Line | Circle;
+/**
+ * Part of a circle: its centre, and where it starts and ends, running
+ * anticlockwise from start to end. The radius is the distance to the start;
+ * the solver holds the end on the same circle, so it is not a separate unknown.
+ */
+export interface Arc {
+  kind: 'arc';
+  centre: number;
+  a: number;
+  b: number;
+}
+
+export type Entity = Line | Circle | Arc;
 
 /**
  * A rule the sketch has to satisfy. Those carrying a `dimension` are driven:
@@ -134,6 +146,22 @@ export function circleOf(sketch: Sketch, index: number, role: string): Circle {
   return entity;
 }
 
+/** A circle or an arc: anything with a centre and a radius, for Concentric and Radius. */
+export function roundOf(sketch: Sketch, index: number, role: string): Circle | Arc {
+  const entity = sketch.entities[index];
+  if (entity === undefined) throw new Error(`${role} refers to entity ${index}, which is not there`);
+  if (entity.kind === 'line') throw new Error(`${role} needs a circle or an arc, not a line`);
+  return entity;
+}
+
+/** The arc at this index, or a refusal naming what wanted one. */
+export function arcOf(sketch: Sketch, index: number, role: string): Arc {
+  const entity = sketch.entities[index];
+  if (entity === undefined) throw new Error(`${role} refers to entity ${index}, which is not there`);
+  if (entity.kind !== 'arc') throw new Error(`${role} needs an arc, not a ${entity.kind}`);
+  return entity;
+}
+
 export function pointIndex(sketch: Sketch, index: number, role: string): number {
   if (!Number.isInteger(index) || index < 0 || index >= sketch.points.length) {
     throw new Error(`${role} refers to point ${index}, which is not there`);
@@ -179,7 +207,9 @@ export function encodeSketch(sketch: Sketch): {
         ? entity.reference === true
           ? ['line', entity.a, entity.b, 'reference']
           : ['line', entity.a, entity.b]
-        : ['circle', entity.centre, entity.radius],
+        : entity.kind === 'arc'
+          ? ['arc', entity.centre, entity.a, entity.b]
+          : ['circle', entity.centre, entity.radius],
     ),
     refs: refsOf(sketch).map((ref) => {
       const edge = [
@@ -252,6 +282,14 @@ export function decodeSketch(points: Raw, entities: Raw, constraints: Raw, refs:
     }
     if (row[0] === 'circle') {
       return { kind: 'circle', centre: asIndex(row[1], what), radius: asNumber(row[2], what) };
+    }
+    if (row[0] === 'arc') {
+      return {
+        kind: 'arc',
+        centre: asIndex(row[1], what),
+        a: asIndex(row[2], what),
+        b: asIndex(row[3], what),
+      };
     }
     throw new Error(`${what} is a ${String(row[0])}, which is not a kind of entity`);
   });
