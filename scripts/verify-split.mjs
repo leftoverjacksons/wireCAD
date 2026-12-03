@@ -71,6 +71,15 @@ await page.evaluate(() => {
     }
     return out;
   };
+  /** The piece node standing for one side of the split, by that side. */
+  window.__piece = (side) => {
+    const { graph } = window.wirecad;
+    const split = graph.allNodes().find((n) => n.type === 'solid.split');
+    const wire = graph
+      .outgoingEdges(split.id)
+      .find((e) => e.from.port === side && graph.getNode(e.to.node)?.type === 'solid.piece');
+    return wire?.to.node ?? null;
+  };
   window.__error = (type) => {
     const node = window.wirecad.graph.allNodes().find((n) => n.type === type);
     return window.wirecad.reports().find((r) => r.nodeId === node?.id)?.error ?? null;
@@ -115,10 +124,15 @@ await page.waitForTimeout(500);
 const split = await page.evaluate(async () => {
   const node = window.wirecad.graph.allNodes().find((n) => n.type === 'solid.split');
   const bodies = await window.__bodies();
-  return { id: node?.id ?? null, bodies };
+  return { id: node?.id ?? null, front: window.__piece('front'), back: window.__piece('back'), bodies };
 });
-const front = split.bodies[`${split.id}/front`];
-const back = split.bodies[`${split.id}/back`];
+check(
+  'each half is handed on by a piece node of its own',
+  split.front !== null && split.back !== null,
+  `${split.front} · ${split.back}`,
+);
+const front = split.bodies[`${split.front}/solid`];
+const back = split.bodies[`${split.back}/solid`];
 check(
   'the front is the side the plane faces',
   front !== undefined && front.volume === 28800 && front.z > 8,
@@ -170,12 +184,12 @@ async function clickBody(body) {
 }
 
 await page.evaluate(() => window.wirecad.select(null));
-await clickBody(`${split.id}/back`);
+await clickBody(`${split.back}/solid`);
 const pickedBack = await page.evaluate(() => {
   const highlighted = window.wirecad.viewport.highlighted;
   return highlighted === null ? null : `${highlighted.node}/${highlighted.port ?? '*'}`;
 });
-check('clicking the back selects the back alone', pickedBack === `${split.id}/back`, String(pickedBack));
+check('clicking the back selects the back alone', pickedBack === `${split.back}/solid`, String(pickedBack));
 
 // Move the back half down: the move must be wired from the back, not the
 // first output of the node, and the front must not go with it.
@@ -195,9 +209,9 @@ const moved = await page.evaluate(async () => {
   const bodies = await window.__bodies();
   return { from: wire === undefined ? null : `${wire.from.node}/${wire.from.port}`, move: move?.id, bodies };
 });
-check('a move is wired from the half it was given', moved.from === `${split.id}/back`, String(moved.from));
+check('a move is wired from the piece it was given', moved.from === `${split.back}/solid`, String(moved.from));
 const movedBack = moved.bodies[`${moved.move}/result`];
-const stayedFront = moved.bodies[`${split.id}/front`];
+const stayedFront = moved.bodies[`${split.front}/solid`];
 check(
   'and moves only that half',
   movedBack !== undefined &&
@@ -216,13 +230,13 @@ const rows = await page.evaluate(() =>
 );
 check(
   'lists each half by where it was born',
-  rows.map((r) => r.name).join(',') === 'Split Body · Front,Split Body · Back',
+  rows.map((r) => r.name).join(',') === 'Front,Back',
   rows.map((r) => r.name).join(','),
 );
 check(
   'and finds the back where it is now',
-  rows.find((r) => r.name === 'Split Body · Back')?.body === `${moved.move}/result`,
-  String(rows.find((r) => r.name === 'Split Body · Back')?.body),
+  rows.find((r) => r.name === 'Back')?.body === `${moved.move}/result`,
+  String(rows.find((r) => r.name === 'Back')?.body),
 );
 
 await page.evaluate(() => window.wirecad.select(null));
@@ -232,7 +246,7 @@ const fromPanel = await page.evaluate(() => {
   const highlighted = window.wirecad.viewport.highlighted;
   return highlighted === null ? null : `${highlighted.node}/${highlighted.port ?? '*'}`;
 });
-check('clicking a row selects that body', fromPanel === `${split.id}/front`, String(fromPanel));
+check('clicking a row selects that body', fromPanel === `${split.front}/solid`, String(fromPanel));
 const ghostsAfterRow = await page.evaluate(async () => {
   await window.__settle();
   return [...(window.wirecad.viewport.ghosts ?? new Map()).keys()];
@@ -244,6 +258,37 @@ check(
   ghostsAfterRow.length === 0,
   ghostsAfterRow.join(',') || 'no ghosts',
 );
+
+// The owner's report: hide a split whose half was moved, show it again, and
+// the half from before the move came back. Each piece is hidden by itself
+// now, and the split has nothing of its own to show.
+console.log('hiding and showing a piece:');
+await page.evaluate(() => window.wirecad.select(null));
+const menuOf = async (row, entry) => {
+  await page.locator('#structure .structure-row', { hasText: row }).click({ button: 'right' });
+  const item = page.locator('.menu .menu-item', { hasText: entry }).first();
+  await item.click();
+  await page.evaluate(() => window.__settle());
+};
+await menuOf('Back', 'Hide');
+let shown = await page.evaluate(() => window.__bodies());
+check(
+  'hiding the moved back leaves the front alone on screen',
+  Object.keys(shown).join(',') === `${split.front}/solid`,
+  Object.keys(shown).join(','),
+);
+await menuOf('Back', 'Show');
+shown = await page.evaluate(() => window.__bodies());
+check(
+  'showing it again brings back the moved back, and not the one from before the move',
+  Object.keys(shown).sort().join(',') === [`${split.front}/solid`, `${moved.move}/result`].sort().join(','),
+  Object.keys(shown).join(','),
+);
+const splitEye = await page.evaluate(
+  (id) => document.querySelector(`.node[data-node-id="${id}"] .node-eye`) !== null,
+  split.id,
+);
+check('the split node has no eye: its pieces have one each', splitEye === false, String(splitEye));
 
 if (shots !== null) {
   await page.screenshot({ path: `${shots}/split-structure.png` });
@@ -273,9 +318,11 @@ const suppressed = await page.evaluate(() => window.__bodies());
 const whole = Object.values(suppressed).map((b) => b.volume);
 check('hands the whole body on through the front', whole.join(',') === '48000', whole.join(','));
 check(
-  'and leaves what read the back saying so',
-  (await page.evaluate(() => window.__error('solid.move'))) !== null,
-  String(await page.evaluate(() => window.__error('solid.move'))),
+  'and leaves the back\u2019s piece saying so',
+  /nothing on this side/.test(
+    (await page.evaluate(() => window.wirecad.reports().find((r) => r.nodeId === window.__piece('back'))?.error)) ?? '',
+  ),
+  String(await page.evaluate(() => window.wirecad.reports().find((r) => r.nodeId === window.__piece('back'))?.error)),
 );
 
 console.log('splitting by a surface:');
@@ -337,15 +384,17 @@ const bySurface = await page.evaluate(async () => {
     from: node === undefined ? null : window.wirecad.graph.incomingEdge(node.id, 'surface')?.from.node ?? null,
     bodies: await window.__bodies(),
     kinds,
-    front: ys(`${node?.id}/front`),
-    back: ys(`${node?.id}/back`),
+    frontKey: `${window.__piece('front')}/solid`,
+    backKey: `${window.__piece('back')}/solid`,
+    front: ys(`${window.__piece('front')}/solid`),
+    back: ys(`${window.__piece('back')}/solid`),
   };
 });
 check('the split is wired to the wall as its surface', bySurface.from === 'wall', String(bySurface.from));
 check(
   'it cuts the block in two along the wall, the front on the side it faces',
-  bySurface.bodies[`${bySurface.id}/front`]?.volume === 24000 &&
-    bySurface.bodies[`${bySurface.id}/back`]?.volume === 24000 &&
+  bySurface.bodies[bySurface.frontKey]?.volume === 24000 &&
+    bySurface.bodies[bySurface.backKey]?.volume === 24000 &&
     Math.abs(bySurface.front[0] - 20) < 1e-3 &&
     Math.abs(bySurface.back[1] - 20) < 1e-3,
   `front Y ${bySurface.front.map((v) => v.toFixed(2)).join('–')} · back Y ${bySurface.back.map((v) => v.toFixed(2)).join('–')}`,
@@ -393,12 +442,9 @@ await renameField.fill('Tray');
 await renameField.press('Enter');
 await page.waitForTimeout(400);
 listed = await rowNames();
-const stored = await page.evaluate(() => {
-  const split = window.wirecad.graph.allNodes().find((n) => n.type === 'solid.split');
-  return window.wirecad.graph.inputValue(split.id, 'backName');
-});
+const stored = await page.evaluate(() => window.wirecad.graph.getNode(window.__piece('back'))?.label ?? null);
 check(
-  'and a half is renamed by double-clicking its row',
+  'and a half is renamed by double-clicking its row, on its piece',
   listed.join(',') === 'Lid,Tray' && stored === 'Tray',
   `${listed.join(',')} · stored ${stored}`,
 );

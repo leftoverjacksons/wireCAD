@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { addPieces, piecesOf } from '../core/pieces.js';
 import { kernelModel } from '../testing/model.js';
 
 /** A 60 × 40 × 20 block on the XY plane, and a plane `cutAt` above it, split. */
@@ -32,6 +33,49 @@ describe('Split Body, on the real kernel', () => {
     const model = await splitBlock(30);
     expect(model.result('split').status).toBe('error');
     expect(model.error('split')).toMatch(/does not cross/);
+  });
+});
+
+describe('a split\u2019s pieces, on the real kernel', () => {
+  it('hand on each half unchanged, under a node of its own', async () => {
+    const model = await splitBlock(8);
+    addPieces(model.graph, 'split');
+    const pieces = piecesOf(model.graph, 'split');
+    expect(model.volume(pieces.get('front')!)).toBeCloseTo(28800, 6);
+    expect(model.volume(pieces.get('back')!)).toBeCloseTo(19200, 6);
+    expect(model.extent(pieces.get('front')!).min.z).toBeCloseTo(8, 9);
+  });
+
+  it('hold a handle of their own, which outlives the split\u2019s', async () => {
+    const model = await splitBlock(8);
+    addPieces(model.graph, 'split');
+    const front = piecesOf(model.graph, 'split').get('front')!;
+    const mine = model.shape(front);
+    const theirs = model.shape('split', 'front');
+    expect(mine).not.toBe(theirs);
+    // Freed as the cache would free it. Were the piece handing on this very
+    // handle, the next read would be of freed memory.
+    theirs.delete!();
+    expect(model.volume(front)).toBeCloseTo(28800, 6);
+  });
+
+  it('can be moved one at a time', async () => {
+    const model = await splitBlock(8);
+    addPieces(model.graph, 'split');
+    const front = piecesOf(model.graph, 'split').get('front')!;
+    model.graph.addNode('solid.move', { id: 'move', inputs: { dz: 5 } });
+    model.graph.connect({ node: front, port: 'solid' }, { node: 'move', port: 'solid' });
+    expect(model.extent('move').min.z).toBeCloseTo(13, 9);
+    expect(model.extent(piecesOf(model.graph, 'split').get('back')!).max.z).toBeCloseTo(8, 9);
+  });
+
+  it('say plainly that nothing reaches the back when the split is suppressed', async () => {
+    const model = await splitBlock(8);
+    addPieces(model.graph, 'split');
+    model.graph.setSuppressed('split', true);
+    const pieces = piecesOf(model.graph, 'split');
+    expect(model.volume(pieces.get('front')!)).toBeCloseTo(48000, 6);
+    expect(model.error(pieces.get('back')!)).toMatch(/made nothing on this side/);
   });
 });
 

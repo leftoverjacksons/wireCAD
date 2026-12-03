@@ -48,6 +48,7 @@ import type { NodeMenuAction } from './ui/node-menu.js';
 import { nodeMenu } from './ui/node-menu.js';
 import { SketchSession } from './ui/sketch-session.js';
 import { StructurePanel } from './ui/structure.js';
+import { ensurePieces } from './core/pieces.js';
 import { LiveLayout } from './ui/live-layout.js';
 import { unitOfGroup } from './ui/rollup.js';
 import { actionGlyph, brandMark } from './ui/icons.js';
@@ -85,6 +86,8 @@ let autosaveProblem: string | null = null;
 if (autosaved !== null) {
   try {
     graph.restore(parseDocument(autosaved));
+    // Saved before a split's halves were pieces of their own: they become so.
+    ensurePieces(graph);
     restoredFromAutosave = true;
   } catch (thrown) {
     // Say why, and keep the document: the next autosave is moments away and
@@ -746,6 +749,7 @@ async function openDocument(): Promise<void> {
     const restored = parseDocument(await file.text());
     history.capture();
     graph.restore(restored);
+    ensurePieces(graph);
     applySelection(null, true);
     editor.frame();
     requestSolve();

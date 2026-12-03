@@ -14,6 +14,7 @@ import {
   unitWithin,
 } from '../core/groups.js';
 import { branchOf, removeAndHeal } from '../core/rewire.js';
+import { piecesOf } from '../core/pieces.js';
 import type { Edge, EdgeId, GroupId, NodeId, NodeSchema, PortRef, Value } from '../core/types.js';
 import { isPlane } from '../core/types.js';
 import type { NodeReport } from '../worker/protocol.js';
@@ -475,6 +476,10 @@ export class NodeEditor {
    */
   private deleteNode(nodeId: NodeId): void {
     this.callbacks.onBeforeChange();
+    // A split's pieces stand for what it made, and go with it. Healed out
+    // first, so what was built on the front is built on the whole body after,
+    // as it would be with the split suppressed.
+    for (const piece of piecesOf(this.graph, nodeId).values()) removeAndHeal(this.graph, piece);
     const { healed, stranded } = removeAndHeal(this.graph, nodeId);
     if (this.selected === nodeId) this.select(null);
     this.callbacks.onDocumentChanged();
@@ -601,9 +606,11 @@ export class NodeEditor {
     });
 
     // Only a node that can put something on screen gets the control.
-    const drawable = schema.outputs.some(
-      (port) => port.type === 'geometry' || port.type === 'sketch',
-    );
+    // A node whose bodies are handed on by pieces has none of its own to show:
+    // each piece has the eye.
+    const drawable =
+      schema.outputs.some((port) => port.type === 'geometry' || port.type === 'sketch') &&
+      piecesOf(this.graph, nodeId).size === 0;
     let eye: HTMLElement | null = null;
     if (drawable) {
       const button = document.createElement('button');

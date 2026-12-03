@@ -374,7 +374,11 @@ is ready, typically around two seconds.
   the surface, not by where the piece's middle is, so the L-shaped piece left
   outside a bend is placed as surely as a block. A name by side stays right
   however the body changes, so a fillet on the front half keeps meaning the
-  front half. Each half is a body of its own everywhere else: click it to
+  front half. Each half is handed on by a node of its own, a *piece* named
+  Front or Back, with its own eye: that is what is hidden, renamed, moved and
+  filleted, and the Split Body node itself shows nothing. Deleting the split
+  takes its pieces with it. A file saved before pieces existed gains them when
+  it is opened. Each half is a body of its own everywhere else: click it to
   select it alone, fillet it, move it, export it. A side that comes out in
   several pieces — a plane through both legs of a U — stays one body. A plane
   that misses the body, or only touches a face of it, is refused with a reason
@@ -392,10 +396,10 @@ is ready, typically around two seconds.
   with the eye is still listed, in italics. Clicking a row selects that body as
   clicking it in the view does, and feeds a dialog waiting for one. Its
   right-click menu hides and shows it, as the eye on its node does.
-  Double-clicking a row renames the body where it was born: a half of a split
-  has a name of its own, which Split Body's dialog can set as the halves are
-  made; any other body is named by the node that made it, so renaming it
-  renames that node. An empty name hands a half back to *Front* or *Back*.
+  Double-clicking a row renames the body where it was born, which is the node
+  that made it: for a half of a split, its piece node, which Split Body's
+  dialog names as the halves are made. An empty name hands a piece back to
+  *Front* or *Back*.
   Components, instances and joints join the panel as they are built
   (`docs/product-structure.md`).
 - **Surfaces** — a body is a solid or a *surface*: a sheet, open rather than

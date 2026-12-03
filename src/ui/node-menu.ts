@@ -1,3 +1,4 @@
+import { piecesOf } from '../core/pieces.js';
 import type { Graph } from '../core/graph.js';
 import { betweenNode, canGroup, canLeaveGroup, groupName } from '../core/groups.js';
 import { branchOf, passThroughOf } from '../core/rewire.js';
@@ -150,6 +151,10 @@ export function nodeMenu(graph: Graph, nodeId: NodeId, state: NodeMenuState): No
   const drawn = node.visible ?? state.shown;
   if (!drawable) {
     items.push({ action: 'hide', label: 'Hide', refusal: 'This node makes nothing to draw' });
+  } else if (piecesOf(graph, nodeId).size > 0) {
+    // What it made is on screen as its pieces, each hidden by itself. Showing
+    // the node would force on screen what a later feature has replaced.
+    items.push({ action: 'hide', label: 'Hide', refusal: 'Its pieces are hidden and shown, each by itself' });
   } else if (drawn) {
     items.push({ action: 'hide', label: 'Hide' });
   } else {
@@ -158,7 +163,7 @@ export function nodeMenu(graph: Graph, nodeId: NodeId, state: NodeMenuState): No
 
   // Only worth offering once the answer has been pinned, since that is the only
   // state the automatic rule is not already in.
-  if (drawable && node.visible !== undefined) {
+  if (drawable && node.visible !== undefined && piecesOf(graph, nodeId).size === 0) {
     items.push({ action: 'auto', label: 'Draw automatically', detail: 'as the model decides' });
   }
 
