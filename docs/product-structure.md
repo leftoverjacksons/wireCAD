@@ -115,6 +115,28 @@ volumes of the pieces must add up to the original's. A surface that does not
 fully cross the body notches it instead of dividing it, and the node must say so
 rather than hand on an uncut body.
 
+### Each piece is a node of its own (decided, not built)
+
+Testing found that a split making two bodies from one node fights everything
+that is per node. The eye is per node, so hiding and showing a split hides and
+shows both halves, and *Show* forces on screen a half that a later Move has
+already replaced. The owner's answer, agreed: **a split makes a node per
+piece.**
+
+- Split Body does the cutting and shows nothing of its own.
+- Creating it also creates one piece node per side — *Front* and *Back*, named
+  as the dialog names them — wired from its outputs. A piece node is a plain
+  pass-through that stands for one body.
+- Hiding, renaming, the Structure panel's rows, Move, Fillet and everything
+  else attach to the piece nodes. Each piece has its own eye.
+- What stays per port underneath (`BodyKey`) stays: a node may still make two
+  bodies, and the viewport still keys by port. This is about what the person
+  handles, not about the plumbing.
+
+Open while building it: what the piece nodes are when the split is deleted
+(deleted with it, most likely), and whether a surface split's pieces are made
+the same way (yes, unless a reason turns up).
+
 ## Surface modelling
 
 Splitting by a surface needs surfaces, and surfaces are worth having for their
@@ -221,8 +243,10 @@ split needs. Beyond that the order follows what each makes possible:
    split by a surface.
 2. Thicken and Stitch: the ways out of surfaces and back into solids.
 3. Trim, Extend, Reverse normal, Delete face on sheets.
-4. Revolve, Ruled, Loft, Patch, with arcs in sketches.
-5. Sweep and Replace face; splines in sketches.
+4. Revolve, Ruled, Loft, Patch, with arcs in sketches. (Arcs and a Tangent
+   relation are built.)
+5. Sweep and Replace face; splines in sketches. (Splines are built; a
+   spline's ends cannot yet be made tangent — see below.)
 6. Boundary fill.
 
 ## Components in the graph
@@ -530,8 +554,8 @@ read-only stage is where it can be judged before the work of editing is spent.
 | 5 | Split Body by a surface; refusing a surface that does not cross | 3, 4 | **done** |
 | 5a | Thicken and Stitch | 4 | not started |
 | 5b | Trim, Extend, Reverse normal, Delete face on sheets | 4, 5 | not started |
-| 5c | Arcs in sketches; Revolve (solid and surface), Ruled, Loft, Patch | 4 | not started |
-| 5d | Splines in sketches; Sweep; Replace face | 5c | not started |
+| 5c | Arcs in sketches; Revolve (solid and surface), Ruled, Loft, Patch | 4 | arcs and Tangent **done** (pull requests 47, 48); the rest not started |
+| 5d | Splines in sketches; Sweep; Replace face | 5c | splines **done** (pull request 49); spline end tangency with a weight next; the rest not started |
 | 5e | Boundary fill | 5a | not started |
 | 6 | Components: promote a group; local origin; interface; multi-body; tool-only flag | 2 | not started |
 | 7 | The Structure tree as an editor | 2, 6 | not started |
@@ -635,6 +659,39 @@ exactly one of them wired. What it needed:
   with only the body chosen, the preview failed and, since a split replaces its
   body, took the body off screen while it waited. A spec can now say `oneOf`:
   of these optional operands, at least one before anything is built.
+
+## The owner's second round of testing
+
+Reported after pieces 1 to 5, arcs and splines, with the order agreed. Each is
+a row in `docs/to-test.md` until it merges.
+
+1. **Small fixes and picking in the view.**
+   - Hide and Show in a Structure panel row's right-click menu.
+   - Every plane in the design drawn in the view, not only the three at the
+     origin, and clickable wherever a plane is asked for (Split Body, Create
+     Sketch, Offset Plane). Today only the origin planes are drawn for good
+     and clickable; any other is drawn only while it is the one chosen.
+   - A sketch's curves and regions clickable wherever a profile is asked for
+     (Extrude, Extrude Surface). Today nothing in the view stands for a
+     sketch, so it is chosen from the list.
+   - The Tangent button refuses a spline with a message in the sketch panel's
+     hint line, which is easy to miss; it should say that splines are not
+     supported yet, until 4 lands.
+2. **Split pieces as nodes** (above, under *Splitting*). Fixes the report that
+   showing a split again brought back a half a Move had replaced.
+3. **Edge and face lists folded into their feature nodes.** The `edges` node
+   feeding Fillet and Chamfer, and Shell's open-face list, are clutter. The
+   list lives on the feature node; an expand button on it brings the list out
+   as its own node, for wiring it elsewhere, and folds it back.
+4. **Spline end tangency with a weight.** Tangent accepts a spline and a line
+   or arc that share an end. The spline leaves the shared point along the
+   other's direction there. A weight per end, 1 by default, scales how long
+   its handle is: larger holds the direction longer before turning to the
+   next point. The weight is a driven number, so it becomes a port like a
+   dimension. Built into the spline's poles (`polesOf` in
+   `src/sketch/spline.ts`) rather than solved for, so it is exact and cannot
+   fight other rules; each end has its own, so a spline can run smoothly
+   between two arcs.
 
 ## Open questions
 
