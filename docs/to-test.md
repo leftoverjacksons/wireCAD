@@ -172,9 +172,9 @@ decision.
 | Extrude Surface: the sketch could not be clicked in the view, only chosen from the list | bug in the design | **Open.** Same cause: nothing in the view stands for a sketch to click. Next: a sketch's curves and regions clickable wherever a profile is asked for |
 | A body hidden in the Structure panel: Hide and Show should be in its right-click menu there too | feature | **Open.** Small |
 | Split, Move the top half, hide the split, show it again: the unmoved top comes back | bug | **Open.** Cause found: hiding and showing is per node, and *Show* forces every body the node makes on screen, the half already replaced by the Move included. Fixed for good by the proposal below |
-| A split should make a node per piece, so each piece can be shown, hidden and worked on by itself | design proposal | **Under discussion.** Fixes the report above as well |
-| Edge-list nodes feeding Fillet and Chamfer are clutter: fold them into the feature node, with an expand button to bring them out | design proposal | **Under discussion** |
-| Tangency needs weights | feature | **Under discussion**: which tangency, and what a weight controls |
+| A split should make a node per piece, so each piece can be shown, hidden and worked on by itself | design | **Agreed**, second in line (`docs/product-structure.md`, *Each piece is a node of its own*). Fixes the report above as well |
+| Edge-list nodes feeding Fillet and Chamfer are clutter: fold them into the feature node, with an expand button to bring them out | design | **Agreed**, third in line; Shell's face list too |
+| A spline made tangent to an arc did not become tangent | not built yet | **Next, after the others.** Tangent refuses a spline (the message in the sketch panel's hint is easy to miss); the spline only shares the arc's end point. Planned: a spline's end tangent to a line or arc, with a weight for how far it holds that direction |
 
 ## Confirmed by the owner
 
