@@ -312,7 +312,10 @@ export function annotateOne(
   centre: Point,
 ): Annotation | null {
   if (!('dimension' in constraint)) return null;
-  if (constraint.kind === 'lockU' || constraint.kind === 'lockV') return null;
+  // A weight is not a length: it is typed in the rule's row, not drawn.
+  if (constraint.kind === 'lockU' || constraint.kind === 'lockV' || constraint.kind === 'splineTangent') {
+    return null;
+  }
 
   const key = index < 0 ? constraint.dimension : keyOfRule(sketch, index);
   const base = {

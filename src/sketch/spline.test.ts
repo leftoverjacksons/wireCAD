@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { polesOf, splineSamples } from './spline.js';
+import { endHolds, polesOf, splineSamples } from './spline.js';
 
 const near = (a: { u: number; v: number }, b: { u: number; v: number }) => Math.hypot(a.u - b.u, a.v - b.v);
 
@@ -136,5 +136,107 @@ describe('a spline in a sketch', () => {
     removeParts(draft, [], [0, 2, 3]);
     expect(draft.sketch.points).toHaveLength(4);
     expect(draft.sketch.entities).toEqual([{ kind: 'spline', a: 0, b: 0, through: [1, 2, 3] }]);
+  });
+});
+
+describe('a spline end held tangent', () => {
+  const through = [
+    { u: 10, v: 0 },
+    { u: 20, v: 8 },
+    { u: 30, v: 0 },
+  ];
+  const along = (from: { u: number; v: number }, to: { u: number; v: number }) => {
+    const length = Math.hypot(to.u - from.u, to.v - from.v);
+    return { u: (to.u - from.u) / length, v: (to.v - from.v) / length, length };
+  };
+
+  it('leaves its start along the direction it is held to, a third of the way to the next point at weight 1', () => {
+    const poles = polesOf(through, false, { start: { away: { u: 1, v: 0 }, weight: 1 } });
+    const handle = along(poles[0]!, poles[1]!);
+    expect(handle.u).toBeCloseTo(1, 12);
+    expect(handle.v).toBeCloseTo(0, 12);
+    expect(handle.length).toBeCloseTo(Math.hypot(10, 8) / 3, 12);
+  });
+
+  it('reaches further the heavier it is, and moves no pole but the one beside the end', () => {
+    const free = polesOf(through, false);
+    const light = polesOf(through, false, { end: { away: { u: 0, v: -1 }, weight: 1 } });
+    const heavy = polesOf(through, false, { end: { away: { u: 0, v: -1 }, weight: 3 } });
+    const last = free.length - 1;
+    expect(near(heavy[last - 1]!, heavy[last]!)).toBeCloseTo(3 * near(light[last - 1]!, light[last]!), 12);
+    for (const poles of [light, heavy]) {
+      for (const [i, pole] of poles.entries()) if (i !== last - 1) expect(pole).toEqual(free[i]);
+    }
+    // Arriving at its end it runs against `away`, which is the way the line
+    // it is held to goes on from there.
+    expect(heavy[last - 1]!.v).toBeLessThan(heavy[last]!.v);
+  });
+
+  it('ignores a weight of zero or less rather than folding the end back', () => {
+    expect(polesOf(through, false, { start: { away: { u: 1, v: 0 }, weight: 0 } })).toEqual(polesOf(through, false));
+  });
+});
+
+describe('which way a held end goes', () => {
+  // Points: a line from (0,0) to (10,0); a spline from (10,0) through (20,8) to (30,0);
+  // an arc about (30,10) from (30,0) anticlockwise round to (40,10).
+  const points = [
+    { u: 0, v: 0 },
+    { u: 10, v: 0 },
+    { u: 20, v: 8 },
+    { u: 30, v: 0 },
+    { u: 30, v: 10 },
+    { u: 40, v: 10 },
+  ];
+  const sketch = (constraints: Sketch['constraints']): Sketch => ({
+    points,
+    entities: [
+      { kind: 'line', a: 0, b: 1 },
+      { kind: 'spline', a: 1, b: 3, through: [2] },
+      { kind: 'arc', centre: 4, a: 3, b: 5 },
+    ],
+    constraints,
+  });
+
+  it('goes straight on past the end of a line', () => {
+    const ends = endHolds(sketch([{ kind: 'splineTangent', a: 1, b: 0, point: 1, dimension: 'weight1' }]), 1, points, new Map([['weight1', 2]]));
+    expect(ends.start).toEqual({ away: { u: 1, v: 0 }, weight: 2 });
+    expect(ends.end).toBeUndefined();
+  });
+
+  it('goes back the way an arc came, past the start it shares', () => {
+    // The arc leaves (30,0) heading +u, anticlockwise about (30,10); the spline
+    // arriving there carries on into it, so `away` from the arc points -u.
+    const ends = endHolds(sketch([{ kind: 'splineTangent', a: 1, b: 2, point: 3, dimension: 'weight1' }]), 1, points, new Map([['weight1', 1]]));
+    expect(ends.end?.away.u).toBeCloseTo(-1, 12);
+    expect(ends.end?.away.v).toBeCloseTo(0, 12);
+  });
+
+  it('holds nothing for a rule whose two no longer share an end', () => {
+    const apart = sketch([{ kind: 'splineTangent', a: 1, b: 0, point: 1, dimension: 'weight1' }]);
+    apart.entities[0] = { kind: 'line', a: 0, b: 4 };
+    expect(endHolds(apart, 1, points, new Map([['weight1', 1]]))).toEqual({});
+  });
+});
+
+describe('a held end, stored', () => {
+  it('keeps which end it holds and the name of its weight through saving and opening', () => {
+    const sketch: Sketch = {
+      points: [
+        { u: 0, v: 0 },
+        { u: 30, v: 0 },
+        { u: 20, v: 12 },
+      ],
+      entities: [
+        { kind: 'line', a: 0, b: 1 },
+        { kind: 'spline', a: 1, b: 0, through: [2] },
+      ],
+      constraints: [
+        { kind: 'splineTangent', a: 1, b: 0, point: 1, dimension: 'weight1' },
+        { kind: 'splineTangent', a: 1, b: 0, point: 0, dimension: 'weight2' },
+      ],
+    };
+    const { points, entities, constraints } = encodeSketch(sketch);
+    expect(decodeSketch(points, entities, constraints)).toEqual(sketch);
   });
 });

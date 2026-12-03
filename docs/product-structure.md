@@ -718,7 +718,11 @@ a row in `docs/to-test.md` until it merges.
    dimension. Built into the spline's poles (`polesOf` in
    `src/sketch/spline.ts`) rather than solved for, so it is exact and cannot
    fight other rules; each end has its own, so a spline can run smoothly
-   between two arcs.
+   between two arcs. Built: a `splineTangent` rule names the spline, the
+   other, the end, and its weight's dimension (`weight1`, ...). The rule names
+   the end because a spline closed by one line shares both with it; Tangent
+   picked again holds the second. At weight 1 the handle reaches a third of
+   the way to the next point.
 
 ## Open questions
 

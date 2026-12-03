@@ -33,8 +33,17 @@ import {
   uniqueName,
 } from '../sketch/draw.js';
 import type { Constraint, Point, Sketch } from '../sketch/model.js';
-import { decodeSketch, dimensionsOf, encodeSketch, fixedPoints, knotsOf, pointsOf, refsOf } from '../sketch/model.js';
-import { splineSamples } from '../sketch/spline.js';
+import {
+  decodeSketch,
+  dimensionsOf,
+  encodeSketch,
+  fixedPoints,
+  knotsOf,
+  pointsOf,
+  refsOf,
+  sharedEnds,
+} from '../sketch/model.js';
+import { endHolds, splineSamples } from '../sketch/spline.js';
 import type { ReferenceHit } from '../sketch/references.js';
 import { addReference, outlineOf, placeReferences, referenceAt } from '../sketch/references.js';
 import { arcThrough, samplesOf, sweepOf } from '../sketch/arc.js';
@@ -131,7 +140,7 @@ interface Relation {
   label: string;
   /** Null when the current selection suits it, otherwise why it does not. */
   check: (picked: Selection[], sketch: Sketch) => string | null;
-  apply: (picked: Selection[], sketch: Sketch) => Constraint[];
+  apply: (picked: Selection[], sketch: Sketch, dimensions: ReadonlyMap<string, number>) => Constraint[];
 }
 
 const DRAW_TOOLS: DrawTool[] = [
@@ -198,6 +207,44 @@ function needs(
   message: string,
 ): (picked: Selection[], sketch: Sketch) => string | null {
   return (picked, sketch) => (test(picked, sketch) ? null : message);
+}
+
+/**
+ * Why a spline and what else is picked cannot be made tangent, or null when
+ * they can: a spline and a line or arc, sharing an end of the spline that is
+ * not held already.
+ */
+function splineTangentRefusal(picked: Selection[], sketch: Sketch): string | null {
+  const chosen = lines(picked);
+  if (chosen.length !== 2 || points(picked).length > 0) {
+    return 'Pick a spline and a line or arc that shares an end with it';
+  }
+  const splines = chosen.filter((i) => sketch.entities[i]?.kind === 'spline');
+  if (splines.length === 2) return 'two splines cannot be held to each other yet. Pick a spline and a line or arc';
+  const spline = splines[0]!;
+  const other = chosen.find((i) => i !== spline)!;
+  const entity = sketch.entities[spline];
+  if (entity?.kind !== 'spline') return 'Pick a spline and a line or arc';
+  if (!isLine(sketch, other) && sketch.entities[other]?.kind !== 'arc') {
+    return 'a circle has no end for the spline to leave from. Pick a line or an arc';
+  }
+  if (entity.a === entity.b) return 'a closed spline has no end to hold';
+  if (sharedEnds(sketch, spline, other).length === 0) return 'the spline and the line or arc have to share an end';
+  if (freeEnd(sketch, spline, other) !== null) return null;
+  return sharedEnds(sketch, spline, other).length > 1
+    ? 'both ends the spline shares with that are held already'
+    : 'that end of the spline is held already';
+}
+
+/**
+ * The end a spline and a line or arc share that is not held yet: the first,
+ * then, picked again, the second, for a spline closed by one line.
+ */
+function freeEnd(sketch: Sketch, spline: number, other: number): number | null {
+  const held = new Set(
+    sketch.constraints.flatMap((rule) => (rule.kind === 'splineTangent' && rule.a === spline ? [rule.point] : [])),
+  );
+  return sharedEnds(sketch, spline, other).find((point) => !held.has(point)) ?? null;
 }
 
 const RELATIONS: Relation[] = [
@@ -273,12 +320,14 @@ const RELATIONS: Relation[] = [
   },
   {
     // A line and a round, or two rounds. Drawn ends they share are where they
-    // touch; otherwise they touch wherever the solver finds nearest.
+    // touch; otherwise they touch wherever the solver finds nearest. A spline
+    // and a line or arc sharing an end: the spline leaves that end along the
+    // other's direction, with a weight for how far it holds it.
     id: 'tangent',
     label: 'Tangent',
     check: (p, s) =>
       lines(p).some((i) => s.entities[i]?.kind === 'spline')
-        ? 'splines are not supported yet. A spline\u2019s end held tangent to a line or arc is coming next'
+        ? splineTangentRefusal(p, s)
         : needs(
             (picked, sketch) =>
               lines(picked).length === 2 &&
@@ -287,7 +336,16 @@ const RELATIONS: Relation[] = [
               lines(picked).every((i) => isRound(sketch, i) || isLine(sketch, i)),
             'Pick a line and a circle or arc, or two circles or arcs',
           )(p, s),
-    apply: (p) => [{ kind: 'tangent', a: lines(p)[0]!, b: lines(p)[1]! }],
+    apply: (p, s, dimensions) => {
+      const [first, second] = lines(p) as [number, number];
+      if (s.entities[first]?.kind !== 'spline' && s.entities[second]?.kind !== 'spline') {
+        return [{ kind: 'tangent', a: first, b: second }];
+      }
+      const [spline, other] = s.entities[first]?.kind === 'spline' ? [first, second] : [second, first];
+      const point = freeEnd(s, spline, other);
+      if (point === null) return [];
+      return [{ kind: 'splineTangent', a: spline, b: other, point, dimension: uniqueName(dimensions, 'weight') }];
+    },
   },
   {
     id: 'pointOnLine',
@@ -915,13 +973,23 @@ export class SketchSession {
       return;
     }
 
-    const added = relation.apply(this.picked, draft.sketch);
+    const added = relation.apply(this.picked, draft.sketch, draft.dimensions);
     if (added.every((rule) => onlyAboutTheBody(draft.sketch, rule))) {
       this.hintEl.textContent = `${relation.label}: that is all the body\u2019s, and the body already says how it lies. Pick something drawn as well.`;
       return;
     }
 
-    this.tryAdding(added, relation.label);
+    // A held spline end brings its weight, a number the rule needs before it
+    // can be tried. It starts at 1, the spline's own handle length.
+    const weights = added.flatMap((rule) => (rule.kind === 'splineTangent' ? [rule.dimension] : []));
+    for (const name of weights) draft.dimensions.set(name, 1);
+    if (!this.tryAdding(added, relation.label)) {
+      for (const name of weights) draft.dimensions.delete(name);
+      return;
+    }
+    if (weights.length > 0) {
+      this.hintEl.textContent += ` Its weight, ${weights[0]}, is 1: larger holds the direction longer. Change it in the rule\u2019s row, or on the node.`;
+    }
   }
 
   // ----------------------------------------------------------- dimensions
@@ -1864,7 +1932,11 @@ export class SketchSession {
             : entity.kind === 'spline'
               ? distanceToPath(
                   at,
-                  splineSamples(knotsOf(entity).map((point) => solved.points[point]!), entity.a === entity.b),
+                  splineSamples(
+                    knotsOf(entity).map((point) => solved.points[point]!),
+                    entity.a === entity.b,
+                    endHolds(sketch, index, solved.points, this.draft!.dimensions),
+                  ),
                 )
               : Math.abs(
               Math.hypot(
@@ -1972,6 +2044,7 @@ export class SketchSession {
         const path = splineSamples(
           knotsOf(entity).map((point) => solved.points[point]!),
           entity.a === entity.b,
+          endHolds(sketch, index, solved.points, draft.dimensions),
         );
         segments.push({ points: path.map((point) => pointOnPlane(plane, point.u, point.v)), selected });
         continue;
@@ -2545,6 +2618,8 @@ function describe(constraint: Constraint): string {
       return `P${constraint.a + 1} = P${constraint.b + 1}`;
     case 'concentric':
       return `Concentric E${constraint.a + 1}–E${constraint.b + 1}`;
+    case 'splineTangent':
+      return `Tangent E${constraint.a + 1}–E${constraint.b + 1}, weight`;
     default:
       return `${constraint.kind[0]!.toUpperCase()}${constraint.kind.slice(1)} E${constraint.a + 1}–E${constraint.b + 1}`;
   }

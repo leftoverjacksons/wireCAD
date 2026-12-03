@@ -136,7 +136,26 @@ test*.
       across it.
 - [ ] Shell a body extruded from a closed spline.
 
-### Edge and face lists kept on the feature (this change)
+### A spline's end held tangent (this change)
+
+- [ ] Draw an arc, then a spline starting on one of its ends. Pick both,
+      **Tangent**: the spline leaves the arc carrying on round it, with no
+      corner. Your report, from before: it now becomes tangent.
+- [ ] The rule's row reads *Tangent E…–E…, weight* with a box holding 1, and
+      the sketch node has a **weight1** port. Make it 3: the spline holds the
+      arc's direction further before turning. Wire a Number into the port; it
+      follows that too.
+- [ ] A line along the bottom and a spline over the top from one end to the
+      other. Pick both, **Tangent**: one end is held. Pick both and
+      **Tangent** again: the other end, with its own weight. A third time:
+      "both ends … held already".
+- [ ] Drag a point of the spline, or the far end of the line: the held end
+      stays smooth.
+- [ ] A weight of 0 turns the sketch red, saying the weight has to be more
+      than 0.
+- [ ] Delete the line: the rule goes with it, and so does its port.
+
+### Edge and face lists kept on the feature (pull request 54)
 
 - [ ] **Fillet** or **Chamfer** some edges: no *Edge Selection* node appears.
       The fillet's node has an *Edges* row reading "3 edges" (or however many)
@@ -186,8 +205,9 @@ test*.
       They go again when the dialog closes.
 - [ ] Right-click a row in the **Structure panel**: Hide, then right-click it
       again: Show.
-- [ ] In a sketch, pick a spline and an arc, then **Tangent**: the hint says
-      splines are not supported yet, and flashes so it is seen.
+- [ ] In a sketch, pick a spline and a **circle**, then **Tangent**: the hint
+      says why not, and flashes so it is seen. (A spline and an arc now work;
+      see below.)
 
 ### Spot checks after pull request 37
 
@@ -226,8 +246,8 @@ decision.
 | A body hidden in the Structure panel: Hide and Show should be in its right-click menu there too | feature | **Done** (pull request 52) |
 | Split, Move the top half, hide the split, show it again: the unmoved top comes back | bug | **Done** (pull request 53): each piece is hidden and shown by itself, and the split has nothing of its own to show |
 | A split should make a node per piece, so each piece can be shown, hidden and worked on by itself | design | **Done** (pull request 53) |
-| Edge-list nodes feeding Fillet and Chamfer are clutter: fold them into the feature node, with an expand button to bring them out | design | **Done** (this change): the list is a row on the feature node, with *expand* and *fold*; Shell's open faces too |
-| A spline made tangent to an arc did not become tangent | not built yet | **Next, after the others.** Tangent now says plainly that splines are not supported yet, and the refusal flashes (pull request 52). Planned: a spline's end tangent to a line or arc, with a weight for how far it holds that direction |
+| Edge-list nodes feeding Fillet and Chamfer are clutter: fold them into the feature node, with an expand button to bring them out | design | **Done** (pull request 54): the list is a row on the feature node, with *expand* and *fold*; Shell's open faces too |
+| A spline made tangent to an arc did not become tangent | feature | **Done** (this change): a spline's end held tangent to a line or arc it shares the end with, with a weight per end for how far it holds that direction |
 
 ## Confirmed by the owner
 

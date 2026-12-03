@@ -838,6 +838,131 @@ check(
 );
 if (shots) await page.screenshot({ path: `${shots}/spline-extruded.png` });
 
+// ------------------------------------------------- a spline held tangent
+
+// A line along the bottom and a spline over the top from one end of it to the
+// other. Tangent on the two holds the first end they share, and again the
+// second; each end's weight is a port on the node, and the solid follows it.
+console.log('holding a spline tangent:');
+if (await arcPanel.isVisible()) await arcPanel.getByRole('button', { name: 'Finish', exact: true }).click();
+await page.waitForTimeout(400);
+await page.evaluate(async () => {
+  window.wirecad.graph.restore({ version: 1, nodes: [], edges: [] });
+  window.wirecad.graph.addNode('plane.xy', { id: 'xy', label: 'XY Plane' });
+  await window.__settle();
+});
+await page.getByRole('button', { name: 'Solid', exact: true }).click();
+await page.getByRole('button', { name: 'Create Sketch', exact: true }).click();
+await page.locator('.feature-dialog select').first().selectOption({ label: 'XY Plane' });
+await page.getByRole('button', { name: 'Create', exact: true }).click();
+await arcPanel.waitFor({ state: 'visible', timeout: 10_000 });
+await page.waitForTimeout(800);
+await sketchTool('Line');
+await clickUV(-20, 0, 'the line start');
+await clickUV(20, 0, 'the line end');
+await page.keyboard.press('Escape');
+await sketchTool('Spline');
+await clickUV(20, 0, 'the spline start, on the end of the line');
+await clickUV(6, 14, 'a spline point');
+await clickUV(-12, 10, 'a spline point');
+await clickUV(-20, 0, 'the spline end, on the start of the line');
+await page.keyboard.press('Enter');
+await sketchTool('Select');
+const hint = () => page.locator('.sketch-hint').innerText();
+// A click on one of the spline's own points picks the point, so the spline is
+// clicked partway between two of them, where the sketch draws it.
+const onSpline = await page.evaluate(async () => {
+  const { splineSamples } = await import('/src/sketch/spline.ts');
+  const knots = [
+    { u: 20, v: 0 },
+    { u: 6, v: 14 },
+    { u: -12, v: 10 },
+    { u: -20, v: 0 },
+  ];
+  return splineSamples(knots, false)[24];
+});
+const pickBoth = async () => {
+  await clickUV(0, 0, 'the line');
+  await clickUV(onSpline.u, onSpline.v, 'the spline, between its points');
+};
+await pickBoth();
+await sketchTool('Tangent');
+await page.waitForTimeout(400);
+const firstHint = await hint();
+await pickBoth();
+await sketchTool('Tangent');
+await page.waitForTimeout(400);
+await pickBoth();
+await sketchTool('Tangent');
+await page.waitForTimeout(400);
+const thirdHint = await hint();
+const held = await page.evaluate(async () => {
+  await window.__settle();
+  const { graph } = window.wirecad;
+  const node = graph.allNodes().find((n) => n.type === 'sketch.constrained');
+  return {
+    constraints: graph.inputValue(node.id, 'constraints'),
+    weights: [graph.inputValue(node.id, 'd_weight1'), graph.inputValue(node.id, 'd_weight2')],
+    glyphs: window.wirecad.sketch.drawnRules().filter((g) => g.kind === 'tangent').length,
+    error: window.wirecad.reports().find((r) => r.nodeId === node.id)?.error ?? null,
+  };
+});
+const rules = held.constraints.filter((row) => row[0] === 'splineTangent');
+check(
+  'Tangent on a spline and a line holds one shared end, and picked again the other',
+  rules.length === 2 && rules[0][3] !== rules[1][3] && held.error === null && held.glyphs === 2,
+  `${JSON.stringify(rules)} · ${held.glyphs} marks · ${held.error ?? 'no error'}`,
+);
+check('each end comes with a weight of 1, a port on the node', held.weights.join(',') === '1,1', held.weights.join(','));
+check('the hint says where the weight is', /weight1, is 1/.test(firstHint), firstHint);
+check('a third time, it says both ends are held', /both ends .* held already/.test(thirdHint), thirdHint);
+if (shots) await page.screenshot({ path: `${shots}/spline-tangent.png` });
+
+await arcPanel.getByRole('button', { name: 'Finish', exact: true }).click();
+await page.waitForTimeout(400);
+await page.evaluate(() => {
+  const node = window.wirecad.graph.allNodes().find((n) => n.type === 'sketch.constrained');
+  window.wirecad.select(node.id);
+});
+await page.getByRole('button', { name: 'Extrude', exact: true }).click();
+await page.locator('.feature-dialog').waitFor({ state: 'visible', timeout: 10_000 });
+await page.waitForTimeout(800);
+await page.locator('.feature-dialog').getByRole('button', { name: 'Create', exact: true }).click();
+const volumeAt = (weight) =>
+  page.evaluate(async (weight) => {
+    const { graph } = window.wirecad;
+    const node = graph.allNodes().find((n) => n.type === 'sketch.constrained');
+    window.wirecad.select(null);
+    if (weight !== null) graph.setInput(node.id, 'd_weight1', weight);
+    await window.__settle();
+    const error = window.wirecad.reports().find((r) => r.nodeId === node.id)?.error ?? null;
+    const mesh = window.wirecad.meshes().find((m) => m.kind === 'solid');
+    if (mesh === undefined) return { volume: null, error };
+    const p = mesh.positions;
+    const ix = mesh.indices;
+    let total = 0;
+    for (let i = 0; i < ix.length; i += 3) {
+      const a = ix[i] * 3;
+      const b = ix[i + 1] * 3;
+      const c = ix[i + 2] * 3;
+      total +=
+        p[a] * (p[b + 1] * p[c + 2] - p[b + 2] * p[c + 1]) -
+        p[a + 1] * (p[b] * p[c + 2] - p[b + 2] * p[c]) +
+        p[a + 2] * (p[b] * p[c + 1] - p[b + 1] * p[c]);
+    }
+    return { volume: Math.abs(total) / 6, error };
+  }, weight);
+const atOne = await volumeAt(null);
+const atThree = await volumeAt(3);
+check(
+  'a heavier weight swells the end out further, and the solid grows',
+  atOne.volume !== null && atThree.volume !== null && atThree.volume > atOne.volume * 1.02 && atThree.error === null,
+  `${atOne.volume?.toFixed(0)} mm3 at 1, ${atThree.volume?.toFixed(0)} at 3 · ${atThree.error ?? 'no error'}`,
+);
+if (shots) await page.screenshot({ path: `${shots}/spline-tangent-extruded.png` });
+const atZero = await volumeAt(0);
+check('a weight of 0 is refused, saying what it is for', /must be more than 0/.test(atZero.error ?? ''), atZero.error ?? 'no error');
+
 console.log(pageErrors.length === 0 ? 'no page errors' : pageErrors.slice(0, 3));
 await browser.close();
 if (failures > 0 || pageErrors.length > 0) process.exitCode = 1;

@@ -299,14 +299,22 @@ function placementsOf(
       if (circle === undefined || (circle.kind !== 'circle' && circle.kind !== 'arc')) return [];
       return kept([onPoint(circle.centre, 'concentric')]);
     }
-    case 'tangent': {
-      const touch = touchOf(sketch, points, constraint.a, constraint.b, radii);
+    case 'tangent':
+    case 'splineTangent': {
+      const touch =
+        constraint.kind === 'splineTangent'
+          ? (points[constraint.point] ?? null)
+          : touchOf(sketch, points, constraint.a, constraint.b, radii);
       if (touch === null) return [];
       return [
         {
           constraint: index,
           kind: 'tangent',
-          key: `touch${constraint.a}-${constraint.b}`,
+          // A spline closed by one line can be held at both ends: two marks, apart.
+          key:
+            constraint.kind === 'splineTangent'
+              ? `hold${constraint.point}`
+              : `touch${constraint.a}-${constraint.b}`,
           at: { u: touch.u + STANDOFF * scale * 0.8, v: touch.v - STANDOFF * scale * 0.8 },
           spread: { u: 1, v: 0 },
         },

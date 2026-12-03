@@ -3,12 +3,12 @@ import { circleWire, compoundOf, faceWithHoles, wireFromSegments, type Segment }
 import type { OpenCascadeInstance, Shape } from '../geometry/kernel.js';
 import { geometry, shapeOf, tessellate } from '../geometry/kernel.js';
 import { WORLD_XY, pointOnPlane } from '../geometry/plane.js';
-import { decodeSketch, dimensionsOf, knotsOf, refsOf } from '../sketch/model.js';
+import { decodeSketch, dimensionsOf, knotsOf, refsOf, sharedEnds } from '../sketch/model.js';
 import { placeReferences } from '../sketch/references.js';
 import type { Region } from '../sketch/regions.js';
 import { chainsOf, nestRegions, outlineOf, regionsOf, signedArea, stepsOf } from '../sketch/regions.js';
 import { midpointOf } from '../sketch/arc.js';
-import { polesOf } from '../sketch/spline.js';
+import { endHolds, polesOf } from '../sketch/spline.js';
 import { solveSketch } from '../sketch/solver.js';
 import { asPlane } from './coerce.js';
 
@@ -134,6 +134,26 @@ export function createConstrainedNodes(oc: OpenCascadeInstance): NodeDefinition[
         dimensions.set(name, value);
       }
 
+      // A held end that holds nothing would leave the spline free there with
+      // nothing said, so each one is checked before anything is built.
+      for (const rule of model.constraints) {
+        if (rule.kind !== 'splineTangent') continue;
+        const spline = model.entities[rule.a];
+        const other = model.entities[rule.b];
+        if (spline?.kind !== 'spline' || (other?.kind !== 'line' && other?.kind !== 'arc')) {
+          throw new Error('A spline tangent needs a spline and a line or an arc');
+        }
+        if (spline.a === spline.b) throw new Error('A closed spline has no end to hold tangent');
+        if (!sharedEnds(model, rule.a, rule.b).includes(rule.point)) {
+          throw new Error('A spline held tangent to a line or arc no longer shares an end with it');
+        }
+        if (!(dimensions.get(rule.dimension)! > 0)) {
+          throw new Error(
+            `Weight "${rule.dimension}" must be more than 0: it is how far the spline holds the direction`,
+          );
+        }
+      }
+
       const result = solveSketch(model, dimensions);
       if (!result.solved) {
         throw new Error(
@@ -147,6 +167,7 @@ export function createConstrainedNodes(oc: OpenCascadeInstance): NodeDefinition[
       // both as it likes; nesting decides which is which, not drawing order.
       // What it does not close is a curve, carried alongside the faces for
       // whatever wants one — a surface extruded from it.
+      const holds = (entity: number) => endHolds(model, entity, result.points, dimensions);
       const regions = regionsOf(model);
       const chains = chainsOf(model);
       if (regions.length === 0 && chains.length === 0) {
@@ -167,7 +188,7 @@ export function createConstrainedNodes(oc: OpenCascadeInstance): NodeDefinition[
 
         // Which way it runs is read off its outline, arcs bulging as drawn: the
         // corners alone could say the opposite of a loop with a large arc in it.
-        const outline = outlineOf(region, model.entities, result.points);
+        const outline = outlineOf(region, model.entities, result.points, holds);
         const segments = segmentsOf(region);
         if (signedArea(outline) < 0 !== hole) {
           segments.reverse();
@@ -193,6 +214,7 @@ export function createConstrainedNodes(oc: OpenCascadeInstance): NodeDefinition[
             const poles = polesOf(
               knotsOf(entity).map((index) => result.points[index]!),
               entity.a === entity.b,
+              holds(step.entity),
             ).map((pole) => pointOnPlane(plane, pole.u, pole.v));
             // Walked from its far end, its poles run the other way.
             if (step.from !== entity.a) poles.reverse();

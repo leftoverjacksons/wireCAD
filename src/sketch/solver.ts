@@ -163,6 +163,9 @@ function residualsOf(
     case 'tangent':
       tangentResidual(constraint.a, constraint.b, sketch, layout, x, out);
       return;
+    case 'splineTangent':
+      // Shapes the spline's poles, and places no point: nothing to solve.
+      return;
     case 'horizontal':
       out.push(direction(x, layout, sketch, constraint.line).v);
       return;

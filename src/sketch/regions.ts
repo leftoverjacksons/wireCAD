@@ -1,7 +1,7 @@
 import { samplesOf } from './arc.js';
 import type { Entity, Line, Point, Sketch } from './model.js';
 import { knotsOf } from './model.js';
-import { splineSamples } from './spline.js';
+import { splineSamples, type SplineEnds } from './spline.js';
 
 /**
  * A closed area a sketch's entities bound. A sketch is no longer one profile:
@@ -188,6 +188,8 @@ export function outlineOf(
   walk: { entities: readonly number[]; points: readonly number[] },
   entities: readonly Entity[],
   points: readonly Point[],
+  /** What holds a spline's ends, by entity; left out, its ends are free. */
+  holds: (entity: number) => SplineEnds = () => ({}),
 ): Point[] {
   const out: Point[] = [];
   for (const step of stepsOf(walk)) {
@@ -201,6 +203,7 @@ export function outlineOf(
       const curve = splineSamples(
         knotsOf(entity).map((point) => points[point]!),
         entity.a === entity.b,
+        holds(step.entity),
       );
       if (step.from !== entity.a) curve.reverse();
       out.push(...curve.slice(0, -1));
