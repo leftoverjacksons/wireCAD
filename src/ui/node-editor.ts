@@ -1,4 +1,5 @@
 import { heldBack } from '../core/suppression.js';
+import { visibilityFor } from '../core/display.js';
 import type { NodeStatus } from '../core/evaluator.js';
 import type { Graph, GraphChange } from '../core/graph.js';
 import type { GroupDisplay } from '../core/groups.js';
@@ -424,7 +425,10 @@ export class NodeEditor {
       case 'hide':
       case 'show':
         this.callbacks.onBeforeChange();
-        this.graph.setVisibility(nodeId, action === 'show');
+        this.graph.setVisibility(
+          nodeId,
+          visibilityFor(this.graph, nodeId, action === 'show', this.marker),
+        );
         this.callbacks.onDocumentChanged();
         return;
       case 'auto':

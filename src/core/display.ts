@@ -104,6 +104,31 @@ function absentAt(graph: Graph, marker: NodeId): Set<NodeId> {
 }
 
 export function planDisplay(graph: Graph, options: DisplayOptions = {}): Map<BodyKey, Shown> {
+  return plan(graph, options, null);
+}
+
+/**
+ * What a node's flag should become for it to be drawn or not: no flag at all
+ * when that is what the automatic rule would do anyway.
+ *
+ * A flag that only repeats the rule is not harmless. Hidden and shown again,
+ * a body pinned "shown" stays on screen after a later Move has replaced it,
+ * and then there are two of it with nothing to say why.
+ */
+export function visibilityFor(
+  graph: Graph,
+  nodeId: NodeId,
+  drawn: boolean,
+  rolledBackTo: NodeId | null = null,
+): boolean | undefined {
+  const byRule = [...plan(graph, { rolledBackTo }, nodeId).values()].some(
+    (shown) => shown.nodeId === nodeId && shown.mode === 'model',
+  );
+  return byRule === drawn ? undefined : drawn;
+}
+
+/** `unflagged` is drawn as if nothing had been said about it. */
+function plan(graph: Graph, options: DisplayOptions, unflagged: NodeId | null): Map<BodyKey, Shown> {
   const pinned = options.pinned ?? new Set<NodeId>();
   const marker = options.rolledBackTo ?? null;
 
@@ -124,8 +149,9 @@ export function planDisplay(graph: Graph, options: DisplayOptions = {}): Map<Bod
         .filter((edge) => replaces(graph, edge.to.node, edge.to.port));
 
       // An explicit flag on the node overrides the guess in either direction.
+      const flag = node.id === unflagged ? undefined : node.visible;
       const wanted = (replaced: boolean): boolean =>
-        node.visible !== false && (node.visible === true || !replaced);
+        flag !== false && (flag === true || !replaced);
 
       const beyond = absent.has(node.id);
       // The node being looked at is drawn whatever its own flag says. Hiding a

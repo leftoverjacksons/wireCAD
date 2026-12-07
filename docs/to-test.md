@@ -9,6 +9,13 @@ test*.
 
 ## To test
 
+### Hide, then Show, no longer pins a body (this change)
+
+- [ ] Hide a body from its right-click menu (node or Structure panel), Show it
+      again, then Move it: only the moved body is on screen. A file saved
+      before this change may still have a body pinned "shown"; its menu's
+      *Draw automatically* hands it back.
+
 ### The pop-out floats (this change)
 
 - [ ] In Edge, **Pop out** opens a floating window: a thin title bar, no
@@ -283,6 +290,7 @@ decision.
 | A split should make a node per piece, so each piece can be shown, hidden and worked on by itself | design | **Done** (pull request 53) |
 | Edge-list nodes feeding Fillet and Chamfer are clutter: fold them into the feature node, with an expand button to bring them out | design | **Done** (pull request 54): the list is a row on the feature node, with *expand* and *fold*; Shell's open faces too |
 | A spline made tangent to an arc did not become tangent | feature | **Done** (pull request 55): a spline's end held tangent to a line or arc it shares the end with, with a weight per end for how far it holds that direction |
+| A Move worked, but the body as it was before stayed on screen | bug | **Done** (this change): Hide then Show from a menu had pinned the body "shown", which a later feature cannot replace; a menu now pins only what goes against the automatic rule |
 
 ## Confirmed by the owner
 
