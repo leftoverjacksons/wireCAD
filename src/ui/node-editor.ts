@@ -21,6 +21,7 @@ import type { Edge, EdgeId, GroupId, NodeId, NodeSchema, PortRef, Value, PortId 
 import { isPlane } from '../core/types.js';
 import type { NodeReport } from '../worker/protocol.js';
 import { nodeKind } from './kind.js';
+import { addMenu } from './add-menu.js';
 import { showMenu } from './menu.js';
 import type { GroupMenuAction, NodeMenuAction } from './node-menu.js';
 import { drawsPlane, groupMenu, nodeMenu } from './node-menu.js';
@@ -297,7 +298,7 @@ export class NodeEditor {
     const title = view?.element.querySelector<HTMLElement>('.node-title');
     if (view === undefined || title === null || title === undefined) return;
 
-    const field = document.createElement('input');
+    const field = this.container.ownerDocument.createElement('input');
     field.type = 'text';
     field.className = 'node-rename';
     field.value = this.graph.requireNode(nodeId).label ?? '';
@@ -356,7 +357,10 @@ export class NodeEditor {
     const nodeEl = (event.target as HTMLElement).closest<HTMLElement>('.node');
     const nodeId = nodeEl?.dataset.nodeId;
     if (nodeId === undefined || this.graph.getNode(nodeId) === undefined) {
-      this.closeMenu();
+      // The empty background is where new nodes come from.
+      event.preventDefault();
+      this.container.focus();
+      this.openAddMenu(event);
       return;
     }
 
@@ -367,6 +371,33 @@ export class NodeEditor {
     if (this.picked.has(nodeId)) this.setPrimary(nodeId);
     else this.select(nodeId);
     this.openMenu(nodeId, event.clientX, event.clientY);
+  }
+
+  private openAddMenu(event: MouseEvent): void {
+    const at = this.toGraphPoint(event);
+    this.closeMenu();
+    this.closeMenu = showMenu(this.container, {
+      title: 'Add node',
+      items: addMenu(),
+      clientX: event.clientX,
+      clientY: event.clientY,
+      onChoose: (type) => this.addNodeAt(type, at),
+    });
+  }
+
+  /**
+   * Puts a node where the menu was opened, and pinned there: the place was
+   * chosen, as surely as one dragged to. A Number opens straight into its name,
+   * since naming it is what makes it a parameter.
+   */
+  addNodeAt(type: string, at: { x: number; y: number }): NodeId {
+    this.closeMenu();
+    this.callbacks.onBeforeChange();
+    const node = this.graph.addNode(type, { position: at, pinned: true });
+    this.callbacks.onDocumentChanged();
+    this.select(node.id);
+    if (type === 'math.number') this.beginRename(node.id);
+    return node.id;
   }
 
   private openGroupMenu(groupId: GroupId, clientX: number, clientY: number): void {
@@ -1222,7 +1253,7 @@ export class NodeEditor {
 
   // -------------------------------------------------------------- interaction
 
-  private toGraphPoint(event: PointerEvent): { x: number; y: number } {
+  private toGraphPoint(event: MouseEvent): { x: number; y: number } {
     const rect = this.container.getBoundingClientRect();
     return {
       x: (event.clientX - rect.left - this.pan.x) / this.zoom,

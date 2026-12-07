@@ -324,6 +324,58 @@ await page.keyboard.press('Escape');
 const closed = await page.locator('.menu').count();
 check('escape closes the menu    ', closed === 0, `${closed} menus open`);
 
+// --------------------------------------------------- adding from the background
+
+// Somewhere in the graph with nothing on it, found by asking what a click there
+// would land on rather than trusting the layout to leave a gap.
+const empty = await page.evaluate(() => {
+  const editor = document.getElementById('node-editor');
+  const rect = editor.getBoundingClientRect();
+  for (let y = rect.bottom - 30; y > rect.top + 30; y -= 20) {
+    for (let x = rect.right - 30; x > rect.left + 30; x -= 20) {
+      const hit = document.elementFromPoint(x, y);
+      if (hit === null || !editor.contains(hit)) continue;
+      if (hit.closest('.node, [data-group-id], .editor-hud') !== null) continue;
+      if (hit.tagName === 'path') continue;
+      return { x, y };
+    }
+  }
+  return null;
+});
+if (empty === null) throw new Error('no empty background in the node editor to right-click');
+await page.mouse.click(empty.x, empty.y, { button: 'right' });
+await page.locator('.menu').waitFor({ state: 'visible' });
+const adding = await page.evaluate(() => ({
+  title: document.querySelector('.menu .menu-title')?.textContent ?? '',
+  actions: [...document.querySelectorAll('.menu .menu-item')].map((i) => i.dataset.action),
+}));
+check(
+  'the background offers nodes',
+  adding.title === 'Add node' && adding.actions[0] === 'math.number',
+  `${adding.title} · ${adding.actions.join(',')}`,
+);
+const numbersBefore = await page.evaluate(
+  () => window.wirecad.graph.allNodes().filter((n) => n.type === 'math.number').length,
+);
+await choose('math.number');
+await page.locator('.node-rename').waitFor({ state: 'visible' });
+await page.keyboard.type('Wall');
+await page.keyboard.press('Enter');
+const added = await page.evaluate(() => {
+  const numbers = window.wirecad.graph.allNodes().filter((n) => n.type === 'math.number');
+  const wall = numbers.find((n) => n.label === 'Wall');
+  const slider = [...document.querySelectorAll('#controls .control')].some((c) =>
+    c.textContent.includes('Wall'),
+  );
+  return { count: numbers.length, pinned: wall?.pinned === true, slider };
+});
+check(
+  'a named Number is a parameter',
+  added.count === numbersBefore + 1 && added.pinned && added.slider,
+  JSON.stringify(added),
+);
+await page.screenshot({ path: process.env.SHOT ?? '/tmp/verify-menu-add.png' });
+
 console.log(pageErrors.length === 0 ? 'no page errors' : pageErrors.slice(0, 3));
 await browser.close();
 if (failures > 0 || pageErrors.length > 0) process.exitCode = 1;

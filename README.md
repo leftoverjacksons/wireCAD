@@ -338,6 +338,10 @@ is ready, typically around two seconds.
   is offered as an output too, so a bore's radius can drive the fillet that
   breaks its edge without a parameter node standing in between. Drag from the
   dimension on the right of one node to the dimension on the left of another.
+- **Adding nodes** — right-click empty space in the graph for Number and the
+  arithmetic nodes, placed where you clicked. A Number asks for its name at
+  once: a named Number is a parameter, with a slider in the sidebar. Features
+  are not offered there; their toolbar dialogs make them with what they need.
 - **Renaming** — double-click a node's name to change it. Clearing the field
   puts the type's own name back.
 - **Dimensions live on their node** by default, in a field you can type into.
