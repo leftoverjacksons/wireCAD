@@ -9,7 +9,18 @@ test*.
 
 ## To test
 
-### Stitch (this change)
+### Adding a Number from the graph (this change)
+
+- [ ] Right-click empty space in the node editor: an *Add node* menu offers
+      Number and the arithmetic nodes. Choosing one puts it where you clicked.
+- [ ] A Number opens straight into its name; type one and press Enter, and
+      it appears under *Parameters* with a slider. Escape leaves it unnamed,
+      which is not a parameter.
+- [ ] Wire its *Result* into a dimension (an extrude's *Distance*), then drag
+      the slider: the model follows.
+- [ ] The same in a popped-out editor (*Pop out* / *Window*).
+
+### Stitch (pull request 67)
 
 - [ ] **Surface → Stitch**, then click surfaces in the view one after
       another: each is listed in the dialog with a × to drop it. Clicking a
