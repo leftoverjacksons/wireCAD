@@ -842,6 +842,41 @@ function setEdgesShown(shown: boolean): void {
   setEdgesShown(stored !== 'off');
 }
 
+// --------------------------------------------------------------------- grid
+
+const GRID_KEY = 'wirecad.grid';
+
+const gridButton = actionButton(
+  '',
+  'Show the grid on the ground plane',
+  () => setGridShown(!viewport.gridShown()),
+  'grid',
+);
+gridButton.setAttribute('aria-label', 'Grid');
+gridButton.classList.add('tool-button-glyph');
+toolbar.appendAction(gridButton);
+
+function setGridShown(shown: boolean): void {
+  viewport.setGridShown(shown);
+  gridButton.classList.toggle('is-on', shown);
+  gridButton.setAttribute('aria-pressed', String(shown));
+  try {
+    localStorage.setItem(GRID_KEY, shown ? 'on' : 'off');
+  } catch {
+    // A browser that keeps nothing still has the toggle; it just forgets it.
+  }
+}
+
+{
+  let stored: string | null = null;
+  try {
+    stored = localStorage.getItem(GRID_KEY);
+  } catch {
+    stored = null;
+  }
+  setGridShown(stored !== 'off');
+}
+
 // ------------------------------------------------------------- path tracing
 
 const TRACE_KEY = 'wirecad.trace';

@@ -68,6 +68,36 @@ console.log('canvas      :', rendered ?? 'MISSING');
 console.log('console     :', errors.length === 0 ? 'no errors' : errors.slice(0, 5));
 
 // On a display with two device pixels to the pixel, the drawing buffer is
+// The grid's toggle: a click takes the grid off the ground, a second puts
+// it back, and a reload remembers the choice. Read from the pixels of open
+// ground below the toolbar, where nothing but the grid is drawn.
+const ground = { x: 320, y: 180, width: 220, height: 140 };
+const gridButton = page.getByRole('button', { name: 'Grid', exact: true });
+const groundShot = () => page.screenshot({ clip: ground });
+const gridOn = () => page.evaluate(() => window.wirecad.viewport.gridShown());
+const withGrid = await groundShot();
+await gridButton.click();
+await page.waitForTimeout(300);
+const withoutGrid = await groundShot();
+const hidden = (await gridOn()) === false && !withGrid.equals(withoutGrid);
+await page.reload({ waitUntil: 'domcontentloaded' });
+await page.locator('#kernel-status').filter({ hasText: 'kernel ready' }).waitFor({ timeout: 180_000 });
+const remembered = (await gridOn()) === false && (await gridButton.getAttribute('aria-pressed')) === 'false';
+await gridButton.click();
+await page.waitForTimeout(300);
+const back = (await gridOn()) === true && (await gridButton.getAttribute('aria-pressed')) === 'true';
+const gridOk = hidden && remembered && back;
+console.log(
+  'grid toggle :',
+  gridOk ? 'hides, is remembered across a reload, and comes back' : `WRONG — hidden ${hidden}, remembered ${remembered}, back ${back}`,
+);
+if (process.env.SHOTS_DIR !== undefined) {
+  const { writeFileSync } = await import('node:fs');
+  writeFileSync(`${process.env.SHOTS_DIR}/grid-on.png`, withGrid);
+  writeFileSync(`${process.env.SHOTS_DIR}/grid-off.png`, withoutGrid);
+  await page.screenshot({ path: `${process.env.SHOTS_DIR}/grid-back.png` });
+}
+
 // twice the canvas — but the canvas itself must still be the size of what
 // holds it. Left to take its layout size from the buffer it is twice that, and
 // the view is drawn at double size with half of it clipped away, which is
@@ -97,4 +127,4 @@ console.log(
 );
 
 await browser.close();
-if (errors.length > 0 || rendered === null || !fitted) process.exitCode = 1;
+if (errors.length > 0 || rendered === null || !fitted || !gridOk) process.exitCode = 1;

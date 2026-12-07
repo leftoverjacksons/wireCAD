@@ -9,6 +9,11 @@ test*.
 
 ## To test
 
+### Grid toggle (this change)
+
+- [ ] The grid button (top right, between Edges and Path tracing) takes the
+      ground grid away and brings it back; a reload remembers which.
+
 ### Hiding a plane (this change)
 
 - [ ] An **Offset Plane** (or any plane the design makes) has an eye in its

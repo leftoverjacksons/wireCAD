@@ -296,6 +296,7 @@ export class Viewport {
    * selected plane is.
    */
   private readonly designPlanes = new THREE.Group();
+  private readonly grid = new THREE.GridHelper(400, 40, 0x3f6f9c, 0x232a52);
   private designPlaneValues: ReadonlyArray<{ nodeId: NodeId; plane: PlaneValue }> = [];
   private readonly designPlaneFaces: THREE.Mesh[] = [];
   /** A square standing in for a plane that is not one of the three. */
@@ -602,9 +603,8 @@ export class Viewport {
     this.scene.add(fill);
     this.directionalLights.push(fill);
 
-    const grid = new THREE.GridHelper(400, 40, 0x3f6f9c, 0x232a52);
-    grid.rotation.x = Math.PI / 2;
-    this.scene.add(grid);
+    this.grid.rotation.x = Math.PI / 2;
+    this.scene.add(this.grid);
 
     this.buildDatums();
     this.installPicking();
@@ -804,6 +804,15 @@ export class Viewport {
   /** Whether the bodies' edges are drawn over them. */
   edgesShown(): boolean {
     return this.showEdges;
+  }
+
+  gridShown(): boolean {
+    return this.grid.visible;
+  }
+
+  /** The grid is an overlay, drawn after occlusion and tracing, so nothing under it needs redoing. */
+  setGridShown(shown: boolean): void {
+    this.grid.visible = shown;
   }
 
   /**
