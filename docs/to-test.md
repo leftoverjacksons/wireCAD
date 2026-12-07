@@ -9,7 +9,7 @@ test*.
 
 ## To test
 
-### The node editor in its own window (this change)
+### The node editor in its own window (pull request 57)
 
 - [ ] **Pop out**, top right of the node editor: it opens in a window of its
       own, the view takes the whole height, and **Dock** (or closing the
