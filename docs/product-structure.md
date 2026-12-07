@@ -257,7 +257,7 @@ split needs. Beyond that the order follows what each makes possible:
 
 1. Open curves; Extrude (surface); Copy face; Offset surface. That is enough to
    split by a surface.
-2. Thicken and Stitch: the ways out of surfaces and back into solids.
+2. Thicken and Stitch: the ways out of surfaces and back into solids. (Built.)
 3. Trim, Extend, Reverse normal, Delete face on sheets.
 4. Revolve, Ruled, Loft, Patch, with arcs in sketches. (Arcs and a Tangent
    relation are built.)
@@ -568,7 +568,7 @@ read-only stage is where it can be judged before the work of editing is spent.
 | 3 | Split Body by a plane: Front and Back, volumes checked | 1 | **done** |
 | 4 | Surface bodies: open sketch curves; sheets drawn two-sided; Extrude (surface), Copy face, Offset surface | 1 | **done** |
 | 5 | Split Body by a surface; refusing a surface that does not cross | 3, 4 | **done** |
-| 5a | Thicken and Stitch | 4 | Thicken **done**; Stitch next |
+| 5a | Thicken and Stitch | 4 | **done** |
 | 5b | Trim, Extend, Reverse normal, Delete face on sheets | 4, 5 | not started |
 | 5c | Arcs in sketches; Revolve (solid and surface), Ruled, Loft, Patch | 4 | arcs and Tangent **done** (pull requests 47, 48); the rest not started |
 | 5d | Splines in sketches; Sweep; Replace face | 5c | splines and spline end tangency with a weight **done**; the rest not started |
@@ -714,6 +714,24 @@ turned outward if it measured negative. What was found doing it:
 - An offset with arcs at a corner adds a face, and the two boundaries would no
   longer pair; the offsets are mitred (`GeomAbs_Intersection`), and a corner
   is mitred in the solid too.
+
+### Stitching sheets (built)
+
+*Stitch* is one node taking any number of surfaces, chosen over a node per
+pair because a closed body is usually several sheets at once.
+
+- **A slot is always free.** The node grows `surface1`, `surface2`, … from a
+  hidden count it holds; the graph keeps that count at one more than the last
+  slot wired (`NodeSchema.grows`, `Graph.regrow`). An empty spare slot is kept
+  out of the hash, so growing rebuilds nothing.
+- **Sewing is the kernel's own** (`BRepBuilderAPI_Sewing`), given copies as
+  Thicken's are, then held to what it should have made: every face given
+  comes back, and in one piece. A face that met nothing comes back loose
+  rather than as a shell of its own, so pieces are counted as shells plus
+  faces in none. No free edges means closed: the shell is made a solid and
+  turned out if it measures negative.
+- **The preview hides what it sews**, so a surface taken cannot be clicked
+  again to drop it; the dialog lists each with a × instead.
 
 ## The owner's second round of testing
 

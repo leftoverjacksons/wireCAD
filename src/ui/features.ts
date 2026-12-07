@@ -36,9 +36,11 @@ export interface OperandSpec {
    */
   copiesFace?: boolean;
   /**
-   * For a face operand: several faces of the one body, not one. Clicking
-   * another adds it, clicking one already picked takes it out, and the
-   * operand stays waiting for more until the dialog is done.
+   * Several, not one: for a face operand, several faces of the one body; for
+   * a body operand, any number of bodies, wired to the ports the node grows
+   * (`id1`, `id2`, …). Clicking another adds it, clicking one already picked
+   * takes it out, and the operand stays waiting for more until the dialog is
+   * done.
    */
   many?: boolean;
 }
@@ -327,6 +329,17 @@ export const tabs: readonly FeatureTab[] = [
                 value: 'Front',
               },
             ],
+          },
+          {
+            // Any number of surfaces, clicked one after another; a face of a
+            // solid is copied off first, as for Thicken.
+            id: 'stitch',
+            label: 'Stitch',
+            nodeType: 'surface.stitch',
+            operands: [
+              { id: 'surface', label: 'Surfaces', type: 'geometry', copiesFace: true, many: true },
+            ],
+            numbers: [{ id: 'tolerance', label: 'Tolerance', value: 0.01 }],
           },
         ],
       },

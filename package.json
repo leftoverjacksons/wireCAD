@@ -38,7 +38,8 @@
     "verify:split": "node scripts/verify-split.mjs",
     "verify:surface": "node scripts/verify-surface.mjs",
     "verify:picking": "node scripts/verify-picking.mjs",
-    "verify:popout": "node scripts/verify-popout.mjs"
+    "verify:popout": "node scripts/verify-popout.mjs",
+    "verify:stitch": "node scripts/verify-stitch.mjs"
   },
   "devDependencies": {
     "@types/node": "^22.20.3",

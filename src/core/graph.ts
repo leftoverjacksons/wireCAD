@@ -552,6 +552,7 @@ export class Graph {
     this.outgoing.get(from.node)!.add(edge.id);
     this.incoming.get(to.node)!.add(edge.id);
     this.emit({ kind: 'edge-added', edgeId: edge.id });
+    this.regrow(to.node);
     return edge;
   }
 
@@ -562,6 +563,27 @@ export class Graph {
     this.outgoing.get(edge.from.node)?.delete(edgeId);
     this.incoming.get(edge.to.node)?.delete(edgeId);
     this.emit({ kind: 'edge-removed', edgeId });
+    if (this.nodes.has(edge.to.node)) this.regrow(edge.to.node);
+  }
+
+  /** Keeps a growing node's inputs at one more than the last one wired. */
+  private regrow(nodeId: NodeId): void {
+    const node = this.nodes.get(nodeId);
+    if (node === undefined) return;
+    const grows = this.registry.require(node.type).grows;
+    if (grows === undefined) return;
+
+    let last = 0;
+    for (const edge of this.incomingEdges(nodeId)) {
+      if (!edge.to.port.startsWith(grows.prefix)) continue;
+      const index = Number(edge.to.port.slice(grows.prefix.length));
+      if (Number.isInteger(index)) last = Math.max(last, index);
+    }
+    const wanted = Math.max(grows.min, last + 1);
+    if (node.inputs[grows.count] === wanted) return;
+    node.inputs[grows.count] = wanted;
+    this.prune(node);
+    this.emit({ kind: 'input-changed', nodeId, portId: grows.count });
   }
 
   incomingEdges(nodeId: NodeId): Edge[] {

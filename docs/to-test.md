@@ -9,7 +9,21 @@ test*.
 
 ## To test
 
-### Thicken (this change)
+### Stitch (this change)
+
+- [ ] **Surface → Stitch**, then click surfaces in the view one after
+      another: each is listed in the dialog with a × to drop it. Clicking a
+      face of a solid copies it off first, as for Thicken.
+- [ ] The sewn result shows before Create, in place of what it sews. Sheets
+      that close up become a solid (*Body*); otherwise it stays a *Surface*.
+      The node's *Closed* output says which.
+- [ ] In the graph, wiring the last *Surface* slot adds another, so there is
+      always a free one; unwiring the last takes the spare away again.
+- [ ] Something it should refuse: surfaces that do not meet say how many
+      separate pieces they make, and a solid wired in says it is a solid.
+- [ ] Thicken the open result: it thickens as one surface.
+
+### Thicken (pull request 66)
 
 - [ ] **Surface → Thicken** with a surface selected: the dialog takes it, and
       the solid shows before Create. *Front*, *Back* and *Both sides* grow it

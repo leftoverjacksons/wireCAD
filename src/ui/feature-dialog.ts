@@ -86,6 +86,12 @@ export class FeatureDialog {
    * open faces). The first is the operand's own choice, as it always was.
    */
   private moreFaces: PickedFace[] = [];
+  /**
+   * The bodies after the first, for a body operand that takes several
+   * (Stitch's surfaces). Wired to the node as `surface1`, `surface2`, …, the
+   * ports it grows (`NodeSchema.grows`).
+   */
+  private moreBodies: OperandChoice[] = [];
   private readonly numbers = new Map<string, number>();
   private readonly texts = new Map<string, string>();
   private readonly choices = new Map<string, string>();
@@ -204,6 +210,7 @@ export class FeatureDialog {
     this.editing = null;
     this.chosen.clear();
     this.moreFaces = [];
+    this.moreBodies = [];
     this.numbers.clear();
     this.texts.clear();
     this.choices.clear();
@@ -252,6 +259,7 @@ export class FeatureDialog {
     this.spec = spec;
     this.chosen.clear();
     this.moreFaces = [];
+    this.moreBodies = [];
     this.numbers.clear();
     this.texts.clear();
     this.choices.clear();
@@ -291,6 +299,15 @@ export class FeatureDialog {
   /** What the node is built on, read back from its own wires. */
   private loadOperands(spec: FeatureSpec, nodeId: NodeId): void {
     for (const operand of spec.operands) {
+      if (this.takesBodies(operand)) {
+        const wires = this.manyWires(operand, nodeId);
+        const [first, ...rest] = wires.map(
+          (wire): OperandChoice => ({ kind: 'node', nodeId: wire.from.node, port: wire.from.port }),
+        );
+        if (first !== undefined) this.chosen.set(operand.id, first);
+        this.moreBodies = rest;
+        continue;
+      }
       const wire = this.graph.incomingEdge(nodeId, operand.id);
       if (wire === undefined) continue;
 
@@ -496,7 +513,9 @@ export class FeatureDialog {
           `${operand.id}=face:${choice.nodeId}/${choice.port ?? ''}:${choice.rank}:${x},${y},${z}`,
         );
       } else parts.push(`${operand.id}=node:${choice.nodeId}/${choice.port ?? ''}`);
-      if (operand.many === true) {
+      if (this.takesBodies(operand)) {
+        parts.push(`+${this.moreBodies.map((more) => this.choiceKey(more)).join(';')}`);
+      } else if (operand.many === true) {
         parts.push(
           `+${this.moreFaces.map((face) => `${face.normal.x},${face.normal.y},${face.normal.z}:${face.rank}`).join(';')}`,
         );
@@ -658,6 +677,32 @@ export class FeatureDialog {
         return true;
       }
       this.advance();
+      return true;
+    }
+
+    if (this.takesBodies(operand)) {
+      let choice: OperandChoice;
+      if (operand.copiesFace === true && solidFace !== undefined) {
+        choice = { kind: 'copy', nodeId, port, ref: { ...solidFace } };
+      } else if (outputPortFor(this.graph, nodeId, operand.type, port) !== null) {
+        choice = { kind: 'node', nodeId, port };
+      } else {
+        this.setMessage(`That node has no ${operand.type} output`);
+        return false;
+      }
+      // A set, as picked faces are: clicking one already in it takes it out.
+      const all = [...(this.chosen.has(armed) ? [this.chosen.get(armed)!] : []), ...this.moreBodies];
+      const key = this.choiceKey(choice);
+      const at = all.findIndex((other) => this.choiceKey(other) === key);
+      if (at >= 0) all.splice(at, 1);
+      else all.push(choice);
+      const [first, ...rest] = all;
+      if (first === undefined) this.chosen.delete(armed);
+      else this.chosen.set(armed, first);
+      this.moreBodies = rest;
+      // Stay armed: there may be more to come.
+      this.render();
+      this.refreshPreview();
       return true;
     }
 
@@ -853,6 +898,68 @@ export class FeatureDialog {
     if (this.message !== null) this.message.textContent = text;
   }
 
+  /**
+   * Each body taken, with a button to drop it. Clicking one again in the view
+   * drops it too, but only while it can be seen: the preview takes what it
+   * sews off screen, as Create would.
+   */
+  private renderPicks(operand: OperandSpec): HTMLElement {
+    const list = document.createElement('div');
+    list.className = 'feature-picks';
+    const first = this.chosen.get(operand.id);
+    const all = [...(first === undefined ? [] : [first]), ...this.moreBodies];
+    for (const [at, choice] of all.entries()) {
+      const item = document.createElement('span');
+      item.className = 'feature-picked';
+      const name = document.createElement('span');
+      name.textContent = choice.kind === 'copy' ? this.describe(choice) : this.describePort(choice.nodeId, choice.port);
+      const drop = document.createElement('button');
+      drop.type = 'button';
+      drop.className = 'feature-drop';
+      drop.textContent = '\u00d7';
+      drop.title = 'Drop this one';
+      drop.addEventListener('click', () => {
+        const rest = all.filter((_, index) => index !== at);
+        const [head, ...tail] = rest;
+        if (head === undefined) this.chosen.delete(operand.id);
+        else this.chosen.set(operand.id, head);
+        this.moreBodies = tail;
+        this.render();
+        this.refreshPreview();
+      });
+      item.append(name, drop);
+      list.append(item);
+    }
+    return list;
+  }
+
+  /** An operand taking any number of bodies, rather than faces of one. */
+  private takesBodies(operand: OperandSpec): boolean {
+    return operand.many === true && operand.type !== 'face';
+  }
+
+  /** The wires into a node's grown slots for an operand, in slot order. */
+  private manyWires(operand: OperandSpec, nodeId: NodeId) {
+    return this.graph
+      .incomingEdges(nodeId)
+      .filter((wire) => /^\d+$/.test(wire.to.port.slice(operand.id.length)) && wire.to.port.startsWith(operand.id))
+      .sort((a, b) => Number(a.to.port.slice(operand.id.length)) - Number(b.to.port.slice(operand.id.length)));
+  }
+
+  /** What a choice is, as text: the same pick twice gives the same key. */
+  private choiceKey(choice: OperandChoice): string {
+    // A click in the view names no port where a click in the graph does; the
+    // port either answers to is the same body.
+    const source = outputPortFor(this.graph, choice.nodeId, 'geometry', choice.port);
+    const at = source === null ? `${choice.nodeId}/${choice.port ?? ''}` : `${source.node}/${source.port}`;
+    if (choice.kind === 'copy') {
+      const { fx, fy, fz, area } = choice.ref;
+      return `copy:${at}:${fx.toFixed(4)},${fy.toFixed(4)},${fz.toFixed(4)},${area.toFixed(3)}`;
+    }
+    if (choice.kind === 'face') return `face:${at}:${choice.rank}`;
+    return `node:${at}`;
+  }
+
   private describeNode(nodeId: NodeId): string {
     const node = this.graph.getNode(nodeId);
     return node === undefined || node === null
@@ -880,6 +987,9 @@ export class FeatureDialog {
   private describe(choice: OperandChoice): string {
     const label = this.describePort(choice.nodeId, choice.port);
     if (choice.kind === 'copy') return `Face of ${label}, copied`;
+    if (choice.kind !== 'face' && this.moreBodies.length > 0) {
+      return `${this.moreBodies.length + 1} bodies`;
+    }
     if (choice.kind === 'face' && this.moreFaces.length > 0) {
       return `${this.moreFaces.length + 1} faces of ${label}`;
     }
@@ -894,6 +1004,12 @@ export class FeatureDialog {
    * what the graph is for.
    */
   private wiredDescription(operand: OperandSpec, nodeId: NodeId): string {
+    if (this.takesBodies(operand)) {
+      const wires = this.manyWires(operand, nodeId);
+      if (wires.length === 0) return 'unconnected';
+      if (wires.length === 1) return this.describePort(wires[0]!.from.node, wires[0]!.from.port);
+      return `${wires.length} bodies`;
+    }
     const wire = this.graph.incomingEdge(nodeId, operand.id);
     if (wire === undefined) return 'unconnected';
     const body = this.describePort(wire.from.node, wire.from.port);
@@ -962,7 +1078,29 @@ export class FeatureDialog {
       return row;
     }
 
-    if (choice?.kind === 'face' || choice?.kind === 'copy' || operand.type === 'face') {
+    if (this.takesBodies(operand)) {
+      const chip = document.createElement('span');
+      chip.className = 'feature-chip';
+      chip.textContent = choice === undefined ? 'none picked' : this.describe(choice);
+      if (choice === undefined) chip.classList.add('feature-chip-empty');
+      row.append(chip);
+      if (choice !== undefined) {
+        const clear = document.createElement('button');
+        clear.type = 'button';
+        clear.className = 'feature-pick';
+        clear.textContent = 'clear';
+        clear.addEventListener('click', () => {
+          this.chosen.delete(operand.id);
+          this.moreBodies = [];
+          this.armedOperand = operand.id;
+          this.render();
+          this.callbacks.onArmedChanged(true);
+          this.refreshPreview();
+        });
+        row.append(clear);
+      }
+      if (this.moreBodies.length > 0) row.append(this.renderPicks(operand));
+    } else if (choice?.kind === 'face' || choice?.kind === 'copy' || operand.type === 'face') {
       const chip = document.createElement('span');
       chip.className = 'feature-chip';
       // A face can only come from clicking one, so there is no list to offer.
@@ -1015,7 +1153,8 @@ export class FeatureDialog {
       if (this.armedOperand === operand.id) {
         this.armedOperand = null;
       } else {
-        this.chosen.delete(operand.id);
+        // Several are added to, not replaced: `clear` is how they are emptied.
+        if (!this.takesBodies(operand)) this.chosen.delete(operand.id);
         this.armedOperand = operand.id;
       }
       this.render();
@@ -1137,6 +1276,11 @@ export class FeatureDialog {
           operand.many === true
             ? 'Click the faces to leave open. Click one again to drop it.'
             : 'Click the face to leave open.';
+      } else if (operand !== undefined && this.takesBodies(operand)) {
+        message.textContent =
+          operand.copiesFace === true
+            ? 'Click surfaces or faces in the view, one after another. Click one again to drop it.'
+            : 'Click bodies in the view, one after another. Click one again to drop it.';
       } else if (operand?.type === 'plane') {
         message.textContent = 'Click a flat face in the view, or a plane node below.';
       } else {
@@ -1245,6 +1389,13 @@ export class FeatureDialog {
               face.normal.z,
               face.rank,
             ]);
+          }
+          continue;
+        }
+
+        if (this.takesBodies(operand)) {
+          for (const [at, each] of [choice, ...this.moreBodies].entries()) {
+            operands[`${operand.id}${at + 1}`] = this.resolveChoice(each, operand, created);
           }
           continue;
         }

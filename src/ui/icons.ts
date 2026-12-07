@@ -404,6 +404,32 @@ function thicken(): string {
   return solid(thick.side, sheet.side) + solid(thick.front, sheet.front);
 }
 
+/**
+ * Two sheets of the same bent wall as Offset Surface's, apart, that slide
+ * together while hovered and meet along their shared edge.
+ */
+function stitch(): string {
+  const H = 1.7;
+  const front: V[] = [
+    [-1.3, 0.9, 0],
+    [1.1, 0.9, 0],
+    [1.1, 0.9, H],
+    [-1.3, 0.9, H],
+  ];
+  const side: V[] = [
+    [1.1, -1.3, 0],
+    [1.1, 0.9, 0],
+    [1.1, 0.9, H],
+    [1.1, -1.3, H],
+  ];
+  const apart = iso([0.9, -0.9, 0]);
+  return (
+    `<polygon class="ic-front" points="${pts(front)}"/>` +
+    `<g><polygon class="ic-side" points="${pts(side)}"/>` +
+    `${animateTranslate([apart[0] - CX, apart[1] - CY], [0, 0])}</g>`
+  );
+}
+
 function cut(): string {
   const block = solid(box([-1.4, -0.6, 0], [2.4, 1.8, 1.3]));
   const tool = box([-0.2, 0.1, 0.4], [1.2, 1.6, 1.2]);
@@ -621,6 +647,7 @@ const DRAWINGS: Record<string, () => string> = {
   split,
   'offset-surface': offsetSurface,
   thicken,
+  stitch,
   'extrude-surface': extrudeSurface,
   cut,
   union,
