@@ -1,4 +1,4 @@
-import type { NodeDefinition, NodeSchema } from '../core/types.js';
+import type { NodeDefinition, NodeSchema, PortDef } from '../core/types.js';
 import { formOf } from '../geometry/forms.js';
 import type { OpenCascadeInstance, Shape } from '../geometry/kernel.js';
 import { geometry, kernelCall, shapeOf, tessellate } from '../geometry/kernel.js';
@@ -6,6 +6,7 @@ import { asNumber } from './coerce.js';
 import { echoDimensions } from './echo.js';
 import { matchFaceRef } from './faceref.js';
 import { thicken } from '../geometry/thicken.js';
+import { stitch } from '../geometry/stitch.js';
 
 /**
  * Surfaces made from what is already there.
@@ -73,7 +74,43 @@ export const thickenSchema: NodeSchema = echoDimensions({
   outputs: [{ id: 'solid', label: 'Solid', type: 'geometry' }],
 });
 
-export const surfaceSchemas: readonly NodeSchema[] = [copyFaceSchema, offsetSurfaceSchema, thickenSchema];
+/** The port the `index`th surface (from 1) is wired to on a Stitch. */
+export const stitchPort = (index: number): string => `surface${index}`;
+
+/**
+ * Surfaces sewn into one along the edges they share, and a solid if that
+ * closes them up. It takes any number: a slot is always free beside the last
+ * one wired (`grows`), so the next surface has somewhere to go.
+ */
+export const stitchSchema: NodeSchema = {
+  type: 'surface.stitch',
+  label: 'Stitch',
+  category: 'Surface',
+  inputs: [
+    { id: 'count', label: 'Slots', type: 'number', default: 2, hidden: true, cosmetic: true },
+    { id: 'tolerance', label: 'Tolerance', type: 'number', default: 0.01 },
+  ],
+  outputs: [
+    { id: 'body', label: 'Body', type: 'geometry' },
+    { id: 'closed', label: 'Closed', type: 'boolean' },
+  ],
+  grows: { count: 'count', prefix: 'surface', min: 2 },
+  expand(inputs) {
+    const count = Math.max(2, Math.floor(Number(inputs.count ?? 2)) || 2);
+    const surfaces: PortDef[] = [];
+    for (let index = 1; index <= count; index++) {
+      surfaces.push({ id: stitchPort(index), label: `Surface ${index}`, type: 'geometry' });
+    }
+    return { inputs: surfaces };
+  },
+};
+
+export const surfaceSchemas: readonly NodeSchema[] = [
+  copyFaceSchema,
+  offsetSurfaceSchema,
+  thickenSchema,
+  stitchSchema,
+];
 
 export function createSurfaceNodes(oc: OpenCascadeInstance): NodeDefinition[] {
   const copyFace: NodeDefinition = {
@@ -174,5 +211,33 @@ export function createSurfaceNodes(oc: OpenCascadeInstance): NodeDefinition[] {
     },
   };
 
-  return [copyFace, offset, thickened];
+  const stitched: NodeDefinition = {
+    ...stitchSchema,
+    evaluate(inputs) {
+      const sheets: Shape[] = [];
+      const count = Math.max(2, Math.floor(Number(inputs.count ?? 2)) || 2);
+      for (let index = 1; index <= count; index++) {
+        const given = inputs[stitchPort(index)] ?? null;
+        if (given === null) continue;
+        const sheet = shapeOf(given, stitchPort(index));
+        const form = formOf(oc, sheet);
+        if (form !== 'sheet') {
+          throw new Error(
+            form === 'solid'
+              ? `Surface ${index} is a solid — Stitch sews surfaces`
+              : `Surface ${index} is not a surface`,
+          );
+        }
+        sheets.push(sheet);
+      }
+      if (sheets.length === 0) throw new Error('Stitch needs surfaces to sew together');
+      const tolerance = asNumber(inputs.tolerance ?? null, 'tolerance');
+      const result = kernelCall('Stitch', 'the surfaces could not be sewn together', () =>
+        stitch(oc, sheets, tolerance),
+      );
+      return { body: geometry(result.shape), closed: result.closed };
+    },
+  };
+
+  return [copyFace, offset, thickened, stitched];
 }

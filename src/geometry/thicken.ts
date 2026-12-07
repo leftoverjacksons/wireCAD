@@ -186,7 +186,7 @@ function matched(oc: OpenCascadeInstance, loop: readonly Run[], other: readonly 
  *     rather than in its surface. Sewn beside offsets that have none, it came
  *     back as loose faces, its edges left 30 mm tolerant, and nothing closed.
  */
-function ownCopy(oc: OpenCascadeInstance, shape: Shape): Shape {
+export function ownCopy(oc: OpenCascadeInstance, shape: Shape): Shape {
   const trsf = shape.Location_1().Transformation();
   const bare = shape.Located(new oc.TopLoc_Location_1());
   const transform = new oc.BRepBuilderAPI_Transform_2(bare, trsf, true);
@@ -220,7 +220,7 @@ function offsetSheet(oc: OpenCascadeInstance, sheet: Shape, by: number): Shape {
   return result;
 }
 
-function volumeOf(oc: OpenCascadeInstance, shape: Shape): number {
+export function volumeOf(oc: OpenCascadeInstance, shape: Shape): number {
   const props = new oc.GProp_GProps_1();
   oc.BRepGProp.VolumeProperties_1(shape, props, false, false, false);
   const volume = props.Mass();

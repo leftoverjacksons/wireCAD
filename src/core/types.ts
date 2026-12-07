@@ -101,6 +101,14 @@ export interface NodeSchema {
     inputs?: readonly PortDef[];
     outputs?: readonly PortDef[];
   };
+  /**
+   * Inputs that are always one more than are wired: `prefix1`, `prefix2`, …,
+   * as many as the input `count` holds. Wiring the last adds another and
+   * unwiring trims the spare ones, so a node taking any number of bodies
+   * always has a free slot to drop the next one on. The graph keeps `count`;
+   * `expand` makes the ports from it.
+   */
+  readonly grows?: { readonly count: PortId; readonly prefix: string; readonly min: number };
 }
 
 export interface NodeDefinition extends NodeSchema {

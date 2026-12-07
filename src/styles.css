@@ -456,6 +456,45 @@ main {
   white-space: nowrap;
 }
 
+/* The bodies an operand taking several has, each with a button to drop it. */
+.feature-row:has(.feature-picks) {
+  flex-wrap: wrap;
+}
+
+.feature-picks {
+  flex-basis: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding-left: 2px;
+}
+
+.feature-picked {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: #172a1f;
+  border: 1px solid #2f6b4c;
+  border-radius: 3px;
+  color: var(--type-sketch);
+  font-size: 10px;
+  padding: 1px 2px 1px 6px;
+}
+
+.feature-drop {
+  background: none;
+  border: none;
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 12px;
+  line-height: 1;
+  padding: 0 3px;
+}
+
+.feature-drop:hover {
+  color: var(--text, #fff);
+}
+
 .feature-chip-empty {
   background: #1a1e25;
   border-color: var(--line);

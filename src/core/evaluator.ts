@@ -45,6 +45,7 @@ export class Evaluator {
       const node = graph.requireNode(nodeId);
       const definition = this.registry.require(node.type);
       const schema = graph.schemaOf(nodeId);
+      const grows = definition.grows;
       // An output that only repeats an input is filled here, so a node never has
       // to restate its own dimensions to publish them.
       const echoed = schema.outputs.filter((port) => port.echoes !== undefined);
@@ -60,7 +61,10 @@ export class Evaluator {
           inputs[port.id] = literal;
           // A cosmetic input says nothing about the result, so it says nothing
           // about the hash either: moving a dimension is not a rebuild.
-          if (port.cosmetic !== true) hashParts.push(`${port.id}=l:${stableStringify(literal)}`);
+          // Nor does an empty slot a growing node keeps spare: wiring the last
+          // one adds it, and that is no reason to build the node again.
+          const spare = grows !== undefined && literal === null && port.id.startsWith(grows.prefix);
+          if (port.cosmetic !== true && !spare) hashParts.push(`${port.id}=l:${stableStringify(literal)}`);
           continue;
         }
 
