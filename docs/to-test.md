@@ -9,6 +9,13 @@ test*.
 
 ## To test
 
+### Hiding a plane (this change)
+
+- [ ] An **Offset Plane** (or any plane the design makes) has an eye in its
+      node header, and **Hide** / **Show** in its right-click menu. Hidden, it
+      is no longer drawn across the model; **Draw automatically** brings it
+      back. A Face Plane has none: it is never drawn, the face stands for it.
+
 ### The node editor in its own window (pull request 57)
 
 - [ ] **Pop out**, top right of the node editor: it opens in a window of its

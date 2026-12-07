@@ -22,7 +22,7 @@ import type { NodeReport } from '../worker/protocol.js';
 import { nodeKind } from './kind.js';
 import { showMenu } from './menu.js';
 import type { GroupMenuAction, NodeMenuAction } from './node-menu.js';
-import { groupMenu, nodeMenu } from './node-menu.js';
+import { drawsPlane, groupMenu, nodeMenu } from './node-menu.js';
 import type { RollupBox } from './rollup.js';
 import { rollupBox, unitOfGroup } from './rollup.js';
 import {
@@ -642,8 +642,10 @@ export class NodeEditor {
     // Only a node that can put something on screen gets the control.
     // A node whose bodies are handed on by pieces has none of its own to show:
     // each piece has the eye.
+    // A plane counts: it is drawn across the model, and nothing else hides it.
     const drawable =
-      schema.outputs.some((port) => port.type === 'geometry' || port.type === 'sketch') &&
+      (schema.outputs.some((port) => port.type === 'geometry' || port.type === 'sketch') ||
+        drawsPlane(this.graph, nodeId)) &&
       piecesOf(this.graph, nodeId).size === 0;
     let eye: HTMLElement | null = null;
     if (drawable) {

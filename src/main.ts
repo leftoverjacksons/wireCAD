@@ -46,7 +46,7 @@ import { showMenu } from './ui/menu.js';
 import { NodeEditor } from './ui/node-editor.js';
 import { EditorWindow } from './ui/editor-window.js';
 import type { NodeMenuAction } from './ui/node-menu.js';
-import { nodeMenu } from './ui/node-menu.js';
+import { drawsPlane, nodeMenu } from './ui/node-menu.js';
 import { SketchSession } from './ui/sketch-session.js';
 import { StructurePanel } from './ui/structure.js';
 import { ensurePieces } from './core/pieces.js';
@@ -321,9 +321,8 @@ function centreOf(nodeId: NodeId, port?: PortId): Vec3 | undefined {
 function designPlanes(): Array<{ nodeId: NodeId; plane: PlaneValue }> {
   const planes: Array<{ nodeId: NodeId; plane: PlaneValue }> = [];
   for (const node of graph.allNodes()) {
-    if (node.type === 'face.plane' || /^plane\.(xy|xz|yz)$/.test(node.type)) continue;
+    if (!drawsPlane(graph, node.id)) continue;
     if (node.visible === false || node.suppressed === true) continue;
-    if (!graph.schemaOf(node.id).outputs.some((port) => port.type === 'plane')) continue;
     const plane = lastPlanes[node.id];
     if (plane !== undefined) planes.push({ nodeId: node.id, plane });
   }
@@ -1832,7 +1831,8 @@ worker.onmessage = (event: MessageEvent<WorkerToMain>) => {
   if (dialog.isOpen) refreshDragHandle(dialog.previewNodeId);
   viewport.frameOnce();
   editor.setStatuses(message.reports);
-  editor.setShown(visibleNodes());
+  // A plane is drawn without being a body, and its eye has to say so too.
+  editor.setShown([...visibleNodes(), ...designPlanes().map((entry) => entry.nodeId)]);
   structure.setForms(knownForms);
 
   // Rolled back to a feature that is failing, there is nothing of it to draw —

@@ -143,6 +143,7 @@ await page.evaluate(async () => {
   window.wirecad.solve();
   await new Promise((resolve) => setTimeout(resolve, 2500));
   window.wirecad.select(offset.id);
+  window.__offset = offset.id;
 });
 await page.waitForTimeout(600);
 // Any other plane the design makes is drawn already, whether selected or not,
@@ -162,6 +163,29 @@ check(
   'and a body shows none     ',
   (await page.evaluate(() => window.wirecad.viewport.selectedPlaneShown())) === null,
   await page.evaluate(() => String(window.wirecad.viewport.selectedPlaneShown())),
+);
+
+// A plane drawn across the model has its own eye: nothing else takes it away.
+const offsetId = await page.evaluate(() => window.__offset);
+const planeShown = () =>
+  page.evaluate((id) => window.wirecad.viewport.designPlanesShown().includes(id), offsetId);
+const eye = page.locator(`.node[data-node-id="${offsetId}"] .node-eye`);
+await page.evaluate((id) => window.wirecad.editor.reveal(id), offsetId);
+await page.waitForTimeout(600);
+check('a plane node has an eye    ', (await eye.count()) === 1 && (await planeShown()), `${await eye.count()} eye, drawn ${await planeShown()}`);
+await eye.click();
+await page.waitForTimeout(1500);
+check(
+  'which hides the plane      ',
+  !(await planeShown()) && (await eye.textContent()) === '○',
+  `drawn ${await planeShown()}, eye ${await eye.textContent()}`,
+);
+await eye.click();
+await page.waitForTimeout(1500);
+check(
+  'and shows it again         ',
+  (await planeShown()) && (await eye.textContent()) === '◉',
+  `drawn ${await planeShown()}, eye ${await eye.textContent()}`,
 );
 
 console.log('');
