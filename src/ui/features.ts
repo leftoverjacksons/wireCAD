@@ -5,6 +5,7 @@ import { spliceAfter } from '../core/rewire.js';
 import { piecesOf } from '../core/pieces.js';
 import type { DataType, NodeId, PortId, PortRef, Value, Vec3 } from '../core/types.js';
 import { EXTRUDE_OPERATIONS } from '../nodes/solid.js';
+import { MIRROR_OPERATIONS } from '../nodes/mirror.js';
 import { THICKEN_DIRECTIONS } from '../nodes/surface.js';
 import { COLUMN_GAP, NODE_WIDTH, ROW_GAP, nodeHeight } from './metrics.js';
 
@@ -252,6 +253,24 @@ export const tabs: readonly FeatureTab[] = [
             ],
             numbers: [],
           },
+          {
+            // A body, solid or surface, or faces copied off a solid, mirrored
+            // in a plane: as a new body beside it, or joined to it. One of the
+            // two is mirrored; Faces is armed by clicking its row.
+            id: 'mirror',
+            label: 'Mirror',
+            nodeType: 'solid.mirror',
+            operands: [
+              { id: 'body', label: 'Body', type: 'geometry', optional: true },
+              { id: 'plane', label: 'Mirror plane', type: 'plane' },
+              { id: 'face', label: 'Faces', type: 'geometry', copiesFace: true, many: true, optional: true },
+            ],
+            oneOf: ['body', 'face'],
+            numbers: [],
+            choices: [
+              { id: 'operation', label: 'Operation', options: MIRROR_OPERATIONS, value: 'New body' },
+            ],
+          },
         ],
       },
       {
@@ -270,6 +289,18 @@ export const tabs: readonly FeatureTab[] = [
             nodeType: 'plane.offset',
             operands: [{ id: 'plane', label: 'Plane', type: 'plane' }],
             numbers: [{ id: 'distance', label: 'Distance', value: 10 }],
+          },
+          {
+            // Halfway between two faces or planes, placed to mirror the first
+            // onto the second: what a symmetric part is mirrored about.
+            id: 'midplane',
+            label: 'Mid Plane',
+            nodeType: 'plane.mid',
+            operands: [
+              { id: 'a', label: 'First', type: 'plane' },
+              { id: 'b', label: 'Second', type: 'plane' },
+            ],
+            numbers: [],
           },
         ],
       },

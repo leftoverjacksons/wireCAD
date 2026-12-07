@@ -9,7 +9,28 @@ test*.
 
 ## To test
 
-### Avatars (this change)
+### Mirror and Mid Plane (this change)
+
+- [ ] **Solid → Mid Plane**, click two opposite faces of a block (or a face
+      and a plane from the *Second* list): the plane appears halfway between,
+      drawn through the block.
+- [ ] Two sloping faces that meet (a wedge or a chamfer's two sides): the mid
+      plane is the plane of symmetry, not the one square to it.
+- [ ] **Solid → Mirror** with a block selected, then click one of its faces as
+      the mirror plane: the image appears beyond that face before Create, and
+      the block stays.
+- [ ] Switch *Operation* to **Join**: one body twice as long, with no line
+      across where the two met, listed under the block's name.
+- [ ] Mirror in the Mid Plane made above: *Join* gives back the same block.
+- [ ] Mirror a surface (an Extrude Surface): the image is a surface; *Join*
+      sews it on where it meets the original.
+- [ ] Press *pick* on *Faces*, click two faces of a block: the chip says
+      *2 faces*, and the mirrored surface appears without the copied faces
+      showing on the block.
+- [ ] Split Body: after choosing a plane, the next click no longer arms
+      *Surface* (it used to, and a stray click then set both).
+
+### Avatars (pull request 69)
 
 - [ ] Right-click a Number → *Create avatar*: a dashed copy named *↪ <name>*
       appears beside it, showing the value but not letting you type in it,

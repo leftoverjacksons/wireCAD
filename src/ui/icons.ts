@@ -557,6 +557,46 @@ function offsetPlane(): string {
   );
 }
 
+/**
+ * Two planes, and the one halfway between them arriving: what a Mid Plane is
+ * made from, and what it makes.
+ */
+function midPlane(): string {
+  const sheet = (z: number): V[] => [
+    [-1.3, -1.3, z],
+    [1.3, -1.3, z],
+    [1.3, 1.3, z],
+    [-1.3, 1.3, z],
+  ];
+  return (
+    `<polygon class="ic-plane" points="${pts(sheet(-0.4))}"/>` +
+    `<polygon class="ic-sheet" points="${pts(sheet(0.7))}">${animate('opacity', '0', '1')}</polygon>` +
+    `<polygon class="ic-plane" points="${pts(sheet(1.8))}"/>`
+  );
+}
+
+/**
+ * A stepped block, lopsided so its image cannot be mistaken for a copy, and
+ * its image growing out of the plane between them while hovered.
+ */
+function mirror(): string {
+  const sheet: V[] = [
+    [0, -1.4, -0.2],
+    [0, 1.4, -0.2],
+    [0, 1.4, 2.0],
+    [0, -1.4, 2.0],
+  ];
+  const tall = (x: number, dx: number): Box => box([x, -0.6, 0], [dx, 1.2, 1.6]);
+  const low = (x: number, dx: number): Box => box([x, -0.6, 0], [dx, 1.2, 0.7]);
+  return (
+    solid(tall(-1.7, 0.6)) +
+    solid(low(-1.1, 0.8)) +
+    `<polygon class="ic-plane" points="${pts(sheet)}"/>` +
+    solid(low(0.3, 0.8), low(0.3, 0.02)) +
+    solid(tall(1.1, 0.6), tall(0.3, 0.02))
+  );
+}
+
 function createSketch(): string {
   const outline: V[] = [
     [-0.9, -0.9, 0],
@@ -645,6 +685,7 @@ const DRAWINGS: Record<string, () => string> = {
   shell,
   move,
   split,
+  mirror,
   'offset-surface': offsetSurface,
   thicken,
   stitch,
@@ -656,6 +697,7 @@ const DRAWINGS: Record<string, () => string> = {
   xz: planeXZ,
   yz: planeYZ,
   offset: offsetPlane,
+  midplane: midPlane,
 };
 
 /** The icon for a toolbar feature, or null for one that has none yet. */

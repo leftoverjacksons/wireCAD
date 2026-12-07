@@ -15,6 +15,7 @@ import { constrainedSchemas } from './nodes/constrained.js';
 import { edgeSchemas, matchEdgeRefs, unpackEdgeRefs } from './nodes/edges.js';
 import type { FaceRef } from './nodes/faceref.js';
 import { modifySchemas } from './nodes/modify.js';
+import { mirrorSchemas } from './nodes/mirror.js';
 import { splitSchemas } from './nodes/split.js';
 import { surfaceSchemas } from './nodes/surface.js';
 import { planeNodes } from './nodes/plane.js';
@@ -75,6 +76,7 @@ registry.registerAll(geometrySchemas);
 registry.registerAll(faceSchemas);
 registry.registerAll(modifySchemas);
 registry.registerAll(splitSchemas);
+registry.registerAll(mirrorSchemas);
 registry.registerAll(surfaceSchemas);
 registry.registerAll(edgeSchemas);
 registry.registerAll(constrainedSchemas);
@@ -2080,6 +2082,7 @@ if (import.meta.env.DEV) {
     reports: () => lastReports,
     meshes: () => [...lastMeshes.values()],
     solves: () => solveCount,
+    planes: () => lastPlanes,
     solve: () => requestSolve(),
     visible: () => visibleNodes(),
     bodies: () => lastVisible,

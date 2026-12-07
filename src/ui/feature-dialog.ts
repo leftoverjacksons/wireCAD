@@ -885,9 +885,16 @@ export class FeatureDialog {
     if (spec === null) return;
     // An automatic feature fills its optional operands itself, so arming one
     // would only make the next click in the view say something nobody meant.
+    // Nor is the other of a pair only one of which is wanted, once one is
+    // chosen: a Split given its plane would take the next body clicked as a
+    // surface to cut with too, and refuse to have both.
+    const settled = (operand: OperandSpec): boolean =>
+      spec.oneOf?.includes(operand.id) === true && this.hasOneOf(spec);
     const next = spec.operands.find(
       (operand) =>
-        !this.chosen.has(operand.id) && !(this.isAutomatic && operand.optional === true),
+        !this.chosen.has(operand.id) &&
+        !(this.isAutomatic && operand.optional === true) &&
+        !settled(operand),
     );
     this.armedOperand = next?.id ?? null;
     this.render();
@@ -986,10 +993,12 @@ export class FeatureDialog {
 
   private describe(choice: OperandChoice): string {
     const label = this.describePort(choice.nodeId, choice.port);
-    if (choice.kind === 'copy') return `Face of ${label}, copied`;
     if (choice.kind !== 'face' && this.moreBodies.length > 0) {
-      return `${this.moreBodies.length + 1} bodies`;
+      // Faces copied off, every one of them, are faces to whoever clicked them.
+      const faces = [choice, ...this.moreBodies].every((each) => each.kind === 'copy');
+      return `${this.moreBodies.length + 1} ${faces ? 'faces' : 'bodies'}`;
     }
+    if (choice.kind === 'copy') return `Face of ${label}, copied`;
     if (choice.kind === 'face' && this.moreFaces.length > 0) {
       return `${this.moreFaces.length + 1} faces of ${label}`;
     }
