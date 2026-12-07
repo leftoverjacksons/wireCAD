@@ -9,6 +9,18 @@ test*.
 
 ## To test
 
+### The node editor in its own window (this change)
+
+- [ ] **Pop out**, top right of the node editor: it opens in a window of its
+      own, the view takes the whole height, and **Dock** (or closing the
+      window) puts it back. A blocked pop-up says so in the status line.
+- [ ] In the popped-out editor: select, drag a wire, right-click, Delete,
+      Ctrl+Z / Ctrl+S. All of it should reach the model in the main window.
+- [ ] With the main window minimised, the graph should still glide when it
+      re-lays itself out.
+- [ ] SpaceMouse with the cursor over the popped-out editor: the driver's wheel
+      events should not zoom it. Untested with a device.
+
 ### Split Body by a plane (pull request 37)
 
 - [ ] Click each half of a split: only that half highlights, in the view and in

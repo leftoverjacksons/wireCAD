@@ -32,6 +32,8 @@ export function installDriverScrollFilter(
   /** Surfaces whose wheel does nothing native, so a replayed copy is the same. */
   surfaces: readonly HTMLElement[],
   observe: (event: WheelEvent, verdict: ScrollVerdict) => void = () => undefined,
+  /** The window to listen in: the node editor can be given one of its own. */
+  host: Window = window,
 ): void {
   // A replayed copy is let through rather than held again.
   const replays = new WeakSet<Event>();
@@ -41,7 +43,7 @@ export function installDriverScrollFilter(
     event.stopImmediatePropagation();
   };
 
-  window.addEventListener(
+  host.addEventListener(
     'wheel',
     (event) => {
       if (replays.has(event)) return;
@@ -56,15 +58,16 @@ export function installDriverScrollFilter(
 
       // Anywhere else — a dialog or a panel that scrolls — a copy would not
       // scroll it, so only the canvas surfaces wait.
-      const target = event.target;
-      if (!(target instanceof Node) || !surfaces.some((surface) => surface.contains(target))) {
+      // Not instanceof Node: an event in another window's realm fails it.
+      const target = event.target as Node | null;
+      if (target === null || !surfaces.some((surface) => surface.contains(target))) {
         observe(event, 'passed');
         return;
       }
 
       swallow(event);
       observe(event, 'held');
-      const copy = new WheelEvent('wheel', {
+      const copy = new (host as unknown as typeof globalThis).WheelEvent('wheel', {
         deltaX: event.deltaX,
         deltaY: event.deltaY,
         deltaZ: event.deltaZ,
@@ -82,7 +85,7 @@ export function installDriverScrollFilter(
         cancelable: true,
         composed: true,
       });
-      window.setTimeout(() => {
+      host.setTimeout(() => {
         // Motion at any point from shortly before the event until now.
         if (spaceMouse.movedSince(arrived - BEFORE_MS)) {
           observe(event, 'dropped');

@@ -31,6 +31,12 @@ export class LiveLayout {
   private known = new Set<string>();
   private held = new Map<string, Position>();
   private frame: number | null = null;
+  /**
+   * Whose frames the glide runs on: the node editor's window. A window that is
+   * hidden or minimised gives no frames, so the glide follows the editor when
+   * it is taken into a window of its own, and back.
+   */
+  private clock: Window = window;
   private planned = false;
   /** Set while this class moves nodes, so its own moves are not changes to react to. */
   private moving = false;
@@ -102,6 +108,18 @@ export class LiveLayout {
     this.replan(true);
   }
 
+  /** Runs the glide on another window's frames from now on. */
+  setClock(clock: Window): void {
+    if (clock === this.clock) return;
+    const pending = this.frame !== null;
+    // A frame asked of a window that has closed never comes, and a glide
+    // waiting on it would never move again.
+    if (this.frame !== null && !this.clock.closed) this.clock.cancelAnimationFrame(this.frame);
+    this.frame = null;
+    this.clock = clock;
+    if (pending) this.frame = clock.requestAnimationFrame(() => this.step());
+  }
+
   private schedule(): void {
     if (this.planned) return;
     this.planned = true;
@@ -126,7 +144,7 @@ export class LiveLayout {
       }
       return;
     }
-    if (this.frame === null) this.frame = requestAnimationFrame(() => this.step());
+    if (this.frame === null) this.frame = this.clock.requestAnimationFrame(() => this.step());
   }
 
   private step(): void {
@@ -154,6 +172,6 @@ export class LiveLayout {
       this.moving = false;
     }
 
-    if (travelling) this.frame = requestAnimationFrame(() => this.step());
+    if (travelling) this.frame = this.clock.requestAnimationFrame(() => this.step());
   }
 }

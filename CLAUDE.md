@@ -23,10 +23,10 @@ architecture is in `README.md`.
   CHROMIUM_PATH=/opt/pw-browsers/chromium npm run verify:browser
   ```
 
-  There are twenty-four, one `verify:<name>` script each: `browser edges
+  There are twenty-five, one `verify:<name>` script each: `browser edges
   profile links constraints preview ghost drag glyphs datums menu move edit
   rollback viewport-menu references operation offset spacemouse trace groups
-  split surface picking`. They take several minutes together. A geometric fact that needs no
+  split surface picking popout`. They take several minutes together. A geometric fact that needs no
   interface belongs in a kernel test instead; the browser suites keep what
   only a browser can show — dialogs, clicks, previews — and the volumes that
   prove a dialog wired the graph as it should.
@@ -149,6 +149,12 @@ has tried.
   `planGroup` refuses such a set; `groupDisplay` lets a group made non-convex
   later go `loose`. The layout and the editor must both take a group's state
   from `groupDisplay`, or they disagree about where things are.
+- **The node editor may be in another window.** *Pop out* moves its element
+  into a `window.open` popup (`src/ui/editor-window.ts`). Inside the editor and
+  its menus, ask `container.ownerDocument` and its `defaultView`, never the
+  global `document` or `window`, and do not test its nodes or events with
+  `instanceof`: the popup is another realm. A page-wide shortcut or a clock the
+  editor depends on must be lent to the popup in `onOpen`.
 - **In the node editor the left button selects and the middle one pans.** A
   test that drags the background expects a marquee, not a pan.
 - **The camera's matrices are stale until something draws.** Call
