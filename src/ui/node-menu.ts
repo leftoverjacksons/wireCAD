@@ -18,6 +18,17 @@ import type { MenuItem } from './menu.js';
  * not mean anything for this node" look identical when the entry is missing.
  */
 
+/**
+ * Whether a node draws a plane across the model, which hiding it takes away.
+ * A face's plane is not drawn — the face stands for it — and the three at the
+ * origin are always drawn, belonging to no node anyone made.
+ */
+export function drawsPlane(graph: Graph, nodeId: NodeId): boolean {
+  const type = graph.requireNode(nodeId).type;
+  if (type === 'face.plane' || /^plane\.(xy|xz|yz)$/.test(type)) return false;
+  return graph.schemaOf(nodeId).outputs.some((port) => port.type === 'plane');
+}
+
 export type NodeMenuAction =
   | 'edit'
   | 'roll-back'
@@ -149,7 +160,10 @@ export function nodeMenu(graph: Graph, nodeId: NodeId, state: NodeMenuState): No
   // ghost while it is selected — and the entry is about the setting, so
   // offering "Hide" for something already set to be hidden would do nothing.
   const drawn = node.visible ?? state.shown;
-  if (!drawable) {
+  // A plane has nothing to roll back to, but it is drawn, and hiding it is the
+  // only way to clear it off the model.
+  const hideable = drawable || drawsPlane(graph, nodeId);
+  if (!hideable) {
     items.push({ action: 'hide', label: 'Hide', refusal: 'This node makes nothing to draw' });
   } else if (piecesOf(graph, nodeId).size > 0) {
     // What it made is on screen as its pieces, each hidden by itself. Showing
@@ -163,7 +177,7 @@ export function nodeMenu(graph: Graph, nodeId: NodeId, state: NodeMenuState): No
 
   // Only worth offering once the answer has been pinned, since that is the only
   // state the automatic rule is not already in.
-  if (drawable && node.visible !== undefined && piecesOf(graph, nodeId).size === 0) {
+  if (hideable && node.visible !== undefined && piecesOf(graph, nodeId).size === 0) {
     items.push({ action: 'auto', label: 'Draw automatically', detail: 'as the model decides' });
   }
 

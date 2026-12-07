@@ -46,6 +46,15 @@ const nodes: NodeDefinition[] = [
     evaluate: () => ({ where: null }),
   },
   {
+    // Named as the real nodes are, since which planes are drawn goes by type.
+    type: 'face.plane',
+    label: 'Face Plane',
+    category: 'Test',
+    inputs: [{ id: 'solid', label: 'Solid', type: 'geometry' }],
+    outputs: [{ id: 'plane', label: 'Plane', type: 'plane' }],
+    evaluate: () => ({ plane: null }),
+  },
+  {
     type: 'test.number',
     label: 'Number',
     category: 'Test',
@@ -192,6 +201,26 @@ describe('showing and hiding', () => {
     expect(menuFor(graph, number.id).get('hide')?.refusal).toBe(
       'This node makes nothing to draw',
     );
+  });
+
+  it('hides a plane drawn across the model, which nothing else would clear', () => {
+    const graph = setup();
+    const { reader } = chain(graph);
+
+    expect(menuFor(graph, reader).get('hide')?.refusal).toBeUndefined();
+    graph.setVisibility(reader, false);
+    const hidden = menuFor(graph, reader, { editable: false, shown: false });
+    expect(hidden.has('show')).toBe(true);
+    expect(hidden.has('auto')).toBe(true);
+    // A plane is still nothing to roll back to.
+    expect(hidden.get('roll-back')?.refusal).toBe('This node makes nothing to look at');
+  });
+
+  it('refuses for a face\'s plane, which the face stands for and is never drawn', () => {
+    const graph = setup();
+    const plane = graph.addNode('face.plane');
+
+    expect(menuFor(graph, plane.id).get('hide')?.refusal).toBe('This node makes nothing to draw');
   });
 
   it('offers the automatic rule back once the answer has been pinned', () => {
