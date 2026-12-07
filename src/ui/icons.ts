@@ -389,6 +389,21 @@ function offsetSurface(): string {
   );
 }
 
+/**
+ * The same bent sheet as Offset Surface's, grown into walls with a thickness:
+ * while hovered it starts as the sheet and thickens.
+ */
+function thicken(): string {
+  const H = 1.7;
+  const walls = (t: number): { side: Box; front: Box } => ({
+    side: box([1.1, -1.3, 0], [t, 2.2, H]),
+    front: box([-1.3, 0.9, 0], [2.4 + t, t, H]),
+  });
+  const thick = walls(0.7);
+  const sheet = walls(0.04);
+  return solid(thick.side, sheet.side) + solid(thick.front, sheet.front);
+}
+
 function cut(): string {
   const block = solid(box([-1.4, -0.6, 0], [2.4, 1.8, 1.3]));
   const tool = box([-0.2, 0.1, 0.4], [1.2, 1.6, 1.2]);
@@ -605,6 +620,7 @@ const DRAWINGS: Record<string, () => string> = {
   move,
   split,
   'offset-surface': offsetSurface,
+  thicken,
   'extrude-surface': extrudeSurface,
   cut,
   union,

@@ -9,6 +9,19 @@ test*.
 
 ## To test
 
+### Thicken (this change)
+
+- [ ] **Surface → Thicken** with a surface selected: the dialog takes it, and
+      the solid shows before Create. *Front*, *Back* and *Both sides* grow it
+      on the coloured side, the cool side, or half each way.
+- [ ] With a solid selected, the dialog waits; clicking a face of it copies
+      the face off and thickens that, into a plate standing on the face.
+- [ ] The thickened surface is listed once in the Structure panel, as a
+      *Body*, under the surface's name and colour.
+- [ ] Fillet, cut or union the result: it is an ordinary solid.
+- [ ] Something it should refuse: a curved surface thickened inward by more
+      than its radius says so in the node, rather than making a wrong solid.
+
 ### A message in the node editor's corner stays up its full time (this change)
 
 - [ ] Pick Body profile and Bore (one inside a group, one outside), press

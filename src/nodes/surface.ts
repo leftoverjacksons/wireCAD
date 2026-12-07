@@ -5,6 +5,7 @@ import { geometry, kernelCall, shapeOf, tessellate } from '../geometry/kernel.js
 import { asNumber } from './coerce.js';
 import { echoDimensions } from './echo.js';
 import { matchFaceRef } from './faceref.js';
+import { thicken } from '../geometry/thicken.js';
 
 /**
  * Surfaces made from what is already there.
@@ -46,7 +47,33 @@ export const offsetSurfaceSchema: NodeSchema = echoDimensions({
   outputs: [{ id: 'surface', label: 'Surface', type: 'geometry' }],
 });
 
-export const surfaceSchemas: readonly NodeSchema[] = [copyFaceSchema, offsetSurfaceSchema];
+/** Which way a sheet is thickened: the side it faces, the side behind it, or both. */
+export const THICKEN_DIRECTIONS = ['Front', 'Back', 'Both sides'] as const;
+
+/**
+ * A sheet given thickness, as a solid. The sheet becomes the solid — it is
+ * the same body, carried on, not a new one beside it — so its input does not
+ * keep it. Which side is its front is the side it is drawn orange on.
+ */
+export const thickenSchema: NodeSchema = echoDimensions({
+  type: 'surface.thicken',
+  label: 'Thicken',
+  category: 'Surface',
+  inputs: [
+    { id: 'surface', label: 'Surface', type: 'geometry' },
+    { id: 'thickness', label: 'Thickness', type: 'number', default: 2 },
+    {
+      id: 'direction',
+      label: 'Direction',
+      type: 'string',
+      default: 'Front',
+      options: THICKEN_DIRECTIONS,
+    },
+  ],
+  outputs: [{ id: 'solid', label: 'Solid', type: 'geometry' }],
+});
+
+export const surfaceSchemas: readonly NodeSchema[] = [copyFaceSchema, offsetSurfaceSchema, thickenSchema];
 
 export function createSurfaceNodes(oc: OpenCascadeInstance): NodeDefinition[] {
   const copyFace: NodeDefinition = {
@@ -119,5 +146,33 @@ export function createSurfaceNodes(oc: OpenCascadeInstance): NodeDefinition[] {
     },
   };
 
-  return [copyFace, offset];
+  const thickened: NodeDefinition = {
+    ...thickenSchema,
+    evaluate(inputs) {
+      const sheet = shapeOf(inputs.surface ?? null, 'surface');
+      const thickness = asNumber(inputs.thickness ?? null, 'thickness');
+      if (!(thickness > 0)) throw new Error('Thickness must be more than zero');
+      const form = formOf(oc, sheet);
+      if (form !== 'sheet') {
+        throw new Error(
+          form === 'solid'
+            ? 'Thicken works on surfaces, and this is a solid — copy a face off it first'
+            : 'Thicken needs a surface',
+        );
+      }
+      const direction = String(inputs.direction ?? 'Front');
+      const [from, to] =
+        direction === 'Back'
+          ? [-thickness, 0]
+          : direction === 'Both sides'
+            ? [-thickness / 2, thickness / 2]
+            : [0, thickness];
+      const solid = kernelCall('Thicken', 'the surface could not be thickened', () =>
+        thicken(oc, sheet, from, to),
+      );
+      return { solid: geometry(solid) };
+    },
+  };
+
+  return [copyFace, offset, thickened];
 }

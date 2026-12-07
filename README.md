@@ -133,7 +133,7 @@ is ready, typically around two seconds.
   *Combine* (Cut, Union, Intersect) and *Construct* (XY/XZ/YZ datum planes,
   Offset Plane). The **Surface** tab holds *Extrude Surface* — the same Extrude,
   starting from a surface instead of deciding, so a closed outline becomes an
-  open tube — and *Offset Surface*. Each
+  open tube — *Offset Surface* and *Thicken*. Each
   button opens a dialog. A sketch comes first because it is what an extrude is
   made from, and drawing a rectangle or a circle is done in one. The older
   ready-made Rectangle and Circle profile nodes — the starter model is built
@@ -450,6 +450,15 @@ is ready, typically around two seconds.
   copies that face off first: the dialog puts a Copy Face node in front of the
   offset, so the graph says what was done. A solid selected beforehand is not
   taken as the surface; the dialog waits for a face of it to be clicked.
+- **Thickening a surface** — *Thicken* grows a surface into a solid of the
+  thickness given: along its *Front* (the side drawn in its colour, not the
+  cooler back), behind it on its *Back*, or half each way on *Both sides*. A
+  bend is mitred at its corner, a curve is followed round, a tube becomes a
+  pipe and a hole is walled. The surface becomes the solid — the same body,
+  carried on, with its name — rather than a solid appearing beside it. As with
+  Offset Surface, a face of a solid clicked for it is copied off first, so a
+  plate can be grown off a face without drawing it again. A thickness the
+  surface curves too tightly for is refused rather than built wrong.
 - **Moving a body** — *Move* shifts a body along X, Y and Z, and where the move
   lands in the chain decides what that means. Moving the last body picks the
   whole thing up, bores and fillets and all, as if you had lifted it. Moving a
@@ -641,6 +650,7 @@ recomputed, blue for served from cache, red for failed.
 | `npm run verify:ghost` | Checks a selected node shows what it is responsible for, and lets go of it again |
 | `npm run verify:menu` | Checks a node's menu says what deleting it would cost, and that a suppressed feature is held back rather than removed |
 | `npm run verify:appearance` | Checks a colour picked from a body's swatch is the colour it is drawn in, marked on the node it was born at, kept through a Move, undone in one step, kept over a reload, and handed back from the menu, without a solve |
+| `npm run verify:thicken` | Checks Thicken from the Surface tab grows a selected surface into a solid of the right volume, previewed before Create and replacing the sheet after, and copies off and thickens a face of a solid clicked while it waits |
 | `npm run verify:move` | Checks a move at the end of a chain shifts the whole body, and one in the middle leaves what was cut from it where it was |
 | `npm run verify:edit` | Checks a feature reopens on its own values, changes live, and is put back by Cancel |
 | `npm run verify:viewport-menu` | Checks a right-click on a body offers what the node offers, scoped to the face under the cursor, and that right-dragging still pans |
@@ -1233,10 +1243,14 @@ other parts go fragile and what is built instead, and the order of the pieces.
 - No draft, sweep, loft, or patterns yet.
 - A surface cuts only as far as it reaches: there is no *Extend* yet to grow
   one past the body it is meant to split.
-- Thicken and Stitch, the ways from surfaces back to solids, are the next piece
-  of work (`docs/product-structure.md`, *Surface modelling*). Until then a
-  surface can be made, offset, used to cut and exported, but not turned into a
-  solid.
+- A surface becomes a solid only by *Thicken*. *Stitch*, which sews sheets
+  that meet edge to edge and closes them into a solid when they enclose one,
+  is the next piece of work (`docs/product-structure.md`, *Surface
+  modelling*).
+- Thicken builds its own walls: the kernel's thickening is not usable in this
+  build (see *Thickening a sheet* in `docs/product-structure.md`). A surface
+  whose offset changes the shape of its edge — a corner that an offset turns
+  into two — is refused, not thickened.
 - A surface's back is tinted by a change to the rasteriser's shader, which the
   path tracer does not use. A traced surface is likely to show its front colour
   on both sides; this has not been checked.

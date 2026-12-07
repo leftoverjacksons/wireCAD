@@ -261,8 +261,8 @@ split needs. Beyond that the order follows what each makes possible:
 3. Trim, Extend, Reverse normal, Delete face on sheets.
 4. Revolve, Ruled, Loft, Patch, with arcs in sketches. (Arcs and a Tangent
    relation are built.)
-5. Sweep and Replace face; splines in sketches. (Splines are built; a
-   spline's ends cannot yet be made tangent — see below.)
+5. Sweep and Replace face; splines in sketches. (Splines are built, and a
+   spline's end can be held tangent, with a weight.)
 6. Boundary fill.
 
 ## Components in the graph
@@ -568,7 +568,7 @@ read-only stage is where it can be judged before the work of editing is spent.
 | 3 | Split Body by a plane: Front and Back, volumes checked | 1 | **done** |
 | 4 | Surface bodies: open sketch curves; sheets drawn two-sided; Extrude (surface), Copy face, Offset surface | 1 | **done** |
 | 5 | Split Body by a surface; refusing a surface that does not cross | 3, 4 | **done** |
-| 5a | Thicken and Stitch | 4 | not started |
+| 5a | Thicken and Stitch | 4 | Thicken **done**; Stitch next |
 | 5b | Trim, Extend, Reverse normal, Delete face on sheets | 4, 5 | not started |
 | 5c | Arcs in sketches; Revolve (solid and surface), Ruled, Loft, Patch | 4 | arcs and Tangent **done** (pull requests 47, 48); the rest not started |
 | 5d | Splines in sketches; Sweep; Replace face | 5c | splines and spline end tangency with a weight **done**; the rest not started |
@@ -675,6 +675,45 @@ exactly one of them wired. What it needed:
   with only the body chosen, the preview failed and, since a split replaces its
   body, took the body off screen while it waited. A spec can now say `oneOf`:
   of these optional operands, at least one before anything is built.
+
+### Thickening a sheet (built)
+
+Thicken is a node on the Surface tab: a sheet in, a solid out, grown along its
+front, behind it, or about it. The sheet becomes the solid — its input does
+not `keep` it — so the body keeps its name and colour and is not listed twice.
+
+The kernel could not do it. Each way it offers was probed first:
+
+- `BRepOffset_MakeOffset`, which has the thickening flag, is not bound.
+- `BRepOffsetAPI_MakeOffsetShape.PerformByJoin` is bound in its older form,
+  without that flag: asked to thicken, it hands back the offset sheet.
+- `BRepOffsetAPI_MakeThickSolid.MakeThickSolidBySimple` throws on a single
+  face, and `BRepOffset_MakeSimpleOffset` refuses a flat sheet and builds a
+  bent one with walls running below where the sheet stands — a solid of the
+  wrong size, reported as done.
+
+So the solid is assembled (`src/geometry/thicken.ts`): the sheet offset to each
+side of the thickness by the call Offset Surface already makes, a ruled wall
+(`BRepFill.Face`) between each edge of the one's boundary and its partner on
+the other's, the lot sewn (`BRepBuilderAPI_Sewing`) and the shell made a solid,
+turned outward if it measured negative. What was found doing it:
+
+- **Edges are paired by where they lie.** Lofting one boundary loop to the
+  other pairs edges from wherever each loop starts: the walls twisted, and an
+  L came out 17% light with nothing said. Every rotation and direction of one
+  loop against the other is tried, and the nearest kept.
+- **Sewing changes what it is given.** It raised the tolerance of the copied
+  face's edges to 30 mm — and that face is another node's cached output. It is
+  given copies.
+- **A face copied off a body keeps the body's placement** as a location, not
+  in its surface, and sewn beside offsets that have none it came back as loose
+  faces. The copies have their placement built into their geometry.
+- **The result is held to what a thickening is**: about the sheet's area times
+  the thickness. Exact when flat; a curve and a corner move it a little.
+  Anything far off is refused rather than handed on.
+- An offset with arcs at a corner adds a face, and the two boundaries would no
+  longer pair; the offsets are mitred (`GeomAbs_Intersection`), and a corner
+  is mitred in the solid too.
 
 ## The owner's second round of testing
 

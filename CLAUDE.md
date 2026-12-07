@@ -23,10 +23,10 @@ architecture is in `README.md`.
   CHROMIUM_PATH=/opt/pw-browsers/chromium npm run verify:browser
   ```
 
-  There are twenty-six, one `verify:<name>` script each: `browser edges
+  There are twenty-seven, one `verify:<name>` script each: `browser edges
   profile links constraints preview ghost drag glyphs datums menu move edit
   rollback viewport-menu references operation offset spacemouse trace groups
-  split surface picking popout appearance`. They take several minutes together. A geometric fact that needs no
+  split surface picking popout appearance thicken`. They take several minutes together. A geometric fact that needs no
   interface belongs in a kernel test instead; the browser suites keep what
   only a browser can show — dialogs, clicks, previews — and the volumes that
   prove a dialog wired the graph as it should.
@@ -71,6 +71,14 @@ has tried.
   volume. Measure such a body with `meshVolume` (`src/testing/model.ts`).
 - A spline edge is a B-spline whose inner knots are double, not triple: triple
   knots read as corners, and Shell then refuses the body.
+- Thickening is not bound usably: `BRepOffset_MakeOffset` is missing,
+  `PerformByJoin` has no thickening flag, and the simple-offset classes build
+  wrong solids. `src/geometry/thicken.ts` assembles one instead.
+- `BRepBuilderAPI_Sewing` changes the shapes it is given (edge tolerances
+  raised in place), and sews a shape carrying a location into loose faces.
+  Give it copies with the placement built in (`ownCopy` in `thicken.ts`).
+  Its `Perform` takes a `Handle_Message_ProgressIndicator_1()`; there is no
+  `Message_ProgressRange` in this build.
 - `BRepPrimAPI_MakeBox_2` takes four arguments, not the obvious two;
   `MakeBox_3` takes two corner points. `Build()` takes no progress argument.
 - The glue loads under Node only as CommonJS: its closing `export default`
