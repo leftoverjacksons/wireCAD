@@ -1183,9 +1183,9 @@ other parts go fragile and what is built instead, and the order of the pieces.
   corners it reads is fixed by the two lines' direction.
 - Dragging a circle moves it. There is no dragging its rim to change the radius,
   because only points are pulled, not the radius itself: dimension it or type it.
-- The graph's layout is one column grid and one set of rules. There is no way
-  yet to group nodes, fold a group away, or lay out a part of the graph
-  differently from the rest.
+- The graph's layout is one column grid and one set of rules. A group is placed
+  as one block, but what is inside it is laid out by the same rules as the rest;
+  there is no way to lay out part of the graph differently.
 - A sketch measures from one body. The first edge clicked decides which, and
   edges of another body are not offered after that.
 - Only an edge's ends, a straight edge's line and a closed edge's centre can be
