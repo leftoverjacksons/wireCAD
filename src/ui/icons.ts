@@ -802,6 +802,7 @@ const GLYPHS: Record<string, string> = {
   redo: '<path d="M13 5l4 4-4 4"/><path d="M17 9H8a5 5 0 0 0 0 10h3"/>',
   edges:
     '<path d="M10 2l7 4v8l-7 4-7-4V6z"/><path d="M3 6l7 4 7-4M10 10v8"/>',
+  grid: '<path d="M3 3h14v14H3z"/><path d="M3 7.7h14M3 12.3h14M7.7 3v14M12.3 3v14"/>',
   trace:
     '<circle cx="8" cy="12" r="5"/><path d="M17 2l-6.5 6.5"/><path d="M17 2v4M17 2h-4"/><path d="M5 10.5a3 3 0 0 1 3-2"/>',
   spacemouse:
