@@ -9,6 +9,13 @@ test*.
 
 ## To test
 
+### Hide, then Show, no longer pins a body (this change)
+
+- [ ] Hide a body from its right-click menu (node or Structure panel), Show it
+      again, then Move it: only the moved body is on screen. A file saved
+      before this change may still have a body pinned "shown"; its menu's
+      *Draw automatically* hands it back.
+
 ### The pop-out floats (this change)
 
 - [ ] In Edge, **Pop out** opens a floating window: a thin title bar, no
@@ -292,3 +299,4 @@ decision.
 - A body hidden with the eye stays listed in the Structure panel, in italics.
 - A surface's back looks right with path tracing on.
 - Arcs and splines in a sketch, extruded.
+| A Move worked, but the body as it was before stayed on screen | bug | **Done** (this change): Hide then Show from a menu had pinned the body "shown", which a later feature cannot replace; a menu now pins only what goes against the automatic rule |

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { bodyKey } from './body.js';
-import { planDisplay } from './display.js';
+import { planDisplay, visibilityFor } from './display.js';
 import { Graph } from './graph.js';
 import { NodeRegistry } from './registry.js';
 import type { NodeDefinition, NodeId } from './types.js';
@@ -137,6 +137,47 @@ describe('what the model draws on its own', () => {
     graph.setVisibility(round, false);
 
     expect(modes(graph)).toEqual({ Block: 'model' });
+  });
+});
+
+describe('hiding and showing a node', () => {
+  it('hands a body shown again back to the rule, so a later feature still replaces it', () => {
+    const graph = setup();
+    const { round } = chain(graph);
+    graph.setVisibility(round, visibilityFor(graph, round, false));
+    graph.setVisibility(round, visibilityFor(graph, round, true));
+    expect(graph.requireNode(round).visible).toBeUndefined();
+
+    // The case the owner met: hidden, shown, then moved, and both on screen.
+    const move = graph.addNode('test.fillet', { label: 'Move' });
+    graph.connect({ node: round, port: 'result' }, { node: move.id, port: 'solid' });
+    expect(modes(graph)).toEqual({ Move: 'model' });
+  });
+
+  it('pins only what goes against the rule', () => {
+    const graph = setup();
+    const { block, round } = chain(graph);
+
+    expect(visibilityFor(graph, round, false)).toBe(false);
+    expect(visibilityFor(graph, block, true)).toBe(true);
+    expect(visibilityFor(graph, block, false)).toBeUndefined();
+  });
+
+  it('judges by the rule, not by a flag already on the node', () => {
+    const graph = setup();
+    const { block } = chain(graph);
+    graph.setVisibility(block, true);
+
+    expect(visibilityFor(graph, block, false)).toBeUndefined();
+  });
+
+  it('asks the rule as the view is rolled back', () => {
+    const graph = setup();
+    const { block } = chain(graph);
+
+    // Looked at, Block is drawn without being asked; hiding it needs a pin.
+    expect(visibilityFor(graph, block, true, block)).toBeUndefined();
+    expect(visibilityFor(graph, block, false, block)).toBe(false);
   });
 });
 
