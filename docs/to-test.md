@@ -9,6 +9,17 @@ test*.
 
 ## To test
 
+### The pop-out floats (this change)
+
+- [ ] In Edge, **Pop out** opens a floating window: a thin title bar, no
+      address bar, and it stays in front of the main window when that is
+      clicked. Drag it to the other monitor and resize it; close it and pop it
+      out again to see whether it comes back where it was left. How large it
+      may be made has not been seen here.
+- [ ] **Window**, beside it, opens the ordinary window as before, which can be
+      maximised.
+- [ ] Its "back to tab" button docks the editor.
+
 ### Grid toggle (this change)
 
 - [ ] The grid button (top right, between Edges and Path tracing) takes the

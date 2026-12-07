@@ -1738,11 +1738,16 @@ input[type='range'] {
 
 /* --------------------------------------------------- the editor's window */
 
-.editor-popout {
+.editor-popout-bar {
   position: absolute;
   top: 8px;
   right: 10px;
   z-index: 5;
+  display: flex;
+  gap: 6px;
+}
+
+.editor-popout {
   font: 11px var(--sans);
   color: var(--muted);
   background: #14171ccc;
