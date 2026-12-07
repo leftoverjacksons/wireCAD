@@ -326,6 +326,11 @@ check('escape closes the menu    ', closed === 0, `${closed} menus open`);
 
 // --------------------------------------------------- adding from the background
 
+// The starter model again, so the volumes below are the box and its bore.
+await page.evaluate(() => window.__reset());
+await page.evaluate(() => window.wirecad.editor.frame());
+await page.waitForTimeout(300);
+
 // Somewhere in the graph with nothing on it, found by asking what a click there
 // would land on rather than trusting the layout to leave a gap.
 const empty = await page.evaluate(() => {
@@ -430,6 +435,11 @@ await page.mouse.move(fromPort.x, fromPort.y);
 await page.mouse.down();
 await page.mouse.move(toPort.x, toPort.y, { steps: 8 });
 await page.mouse.up();
+const linked = await page.evaluate((body) => {
+  const edge = window.wirecad.graph.incomingEdge(body, 'distance');
+  return edge === undefined ? null : edge.from.node;
+}, bodyId);
+check('a wire from it reaches the extrude', linked === made.id, `distance reads ${linked}`);
 await page.evaluate(() => {
   const wall = window.wirecad.graph.allNodes().find((n) => n.label === 'Wall');
   window.wirecad.graph.setInput(wall.id, 'value', 25);
