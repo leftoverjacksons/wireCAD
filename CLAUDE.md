@@ -23,11 +23,11 @@ architecture is in `README.md`.
   CHROMIUM_PATH=/opt/pw-browsers/chromium npm run verify:browser
   ```
 
-  There are twenty-eight, one `verify:<name>` script each: `browser edges
+  There are twenty-nine, one `verify:<name>` script each: `browser edges
   profile links constraints preview ghost drag glyphs datums menu move edit
   rollback viewport-menu references operation offset spacemouse trace groups
   split surface picking popout appearance thicken
-  stitch`. They take several minutes together. A geometric fact that needs no
+  stitch mirror`. They take several minutes together. A geometric fact that needs no
   interface belongs in a kernel test instead; the browser suites keep what
   only a browser can show — dialogs, clicks, previews — and the volumes that
   prove a dialog wired the graph as it should.
@@ -107,6 +107,11 @@ has tried.
   `BodyKey` (`node/port`); what is about the node — the eye, roll-back, the
   ghost of what it made — stays per node. A test probing a viewport map with a
   bare node id finds nothing and fails for the wrong reason.
+- **A port's `keeps` is fixed, so a node whose answer depends on a choice
+  grows the port.** Mirror keeps its body for *New body* and replaces it for
+  *Join*; its `body` port comes from `expand`, worked out from `operation`.
+  Everything that asks about `keeps` goes through `graph.schemaOf`, which is
+  what makes that work; reading the registry's schema would not.
 - **A body is a solid or a sheet**, and the wire carries both as `geometry`;
   the shape says which (`src/geometry/forms.ts`). A feature that only works on
   solids must call `requireSolid` first: given a sheet, the kernel answers

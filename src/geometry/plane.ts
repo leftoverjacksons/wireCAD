@@ -78,3 +78,45 @@ export function offsetPlane(plane: PlaneValue, distance: number): PlaneValue {
 export const WORLD_XY = makePlane(vec3(0, 0, 0), vec3(0, 0, 1), vec3(1, 0, 0));
 export const WORLD_XZ = makePlane(vec3(0, 0, 0), vec3(0, -1, 0), vec3(1, 0, 0));
 export const WORLD_YZ = makePlane(vec3(0, 0, 0), vec3(1, 0, 0), vec3(0, 1, 0));
+
+/**
+ * The plane that mirrors `a` onto `b`: the one a Mirror about it takes the
+ * first face to the second.
+ *
+ * Reflecting in a plane with normal m turns a normal n into n − 2(n·m)m, so
+ * the reflection taking `a`'s normal to `b`'s has m along `a.normal − b.normal`,
+ * and every point on it is as far in front of `a` as it is in front of `b`.
+ * That one rule gives what each pair is asked for: halfway between the two
+ * opposite faces of a block, and the plane of symmetry of a wedge's two
+ * sloping faces rather than the other bisector, which is square to it.
+ *
+ * Two planes facing the same way have no such reflection — it would turn one
+ * over — so they get the plane halfway between them, facing as they do.
+ */
+export function midPlane(a: PlaneValue, b: PlaneValue): PlaneValue {
+  const centre = scale(add(a.origin, b.origin), 0.5);
+  const alike = dot(a.normal, b.normal);
+
+  let normal: Vec3;
+  let distance: number;
+  if (alike > 1 - 1e-9) {
+    normal = a.normal;
+    distance = (dot(a.normal, a.origin) + dot(a.normal, b.origin)) / 2;
+  } else {
+    const difference = add(a.normal, scale(b.normal, -1));
+    const size = length(difference);
+    normal = scale(difference, 1 / size);
+    distance = (dot(a.normal, a.origin) - dot(b.normal, b.origin)) / size;
+  }
+
+  // The point of it nearest halfway between the two origins: between the two
+  // faces' centres when the planes came from faces, so it is drawn there.
+  const origin = add(centre, scale(normal, distance - dot(normal, centre)));
+  return makePlane(origin, normal, a.xAxis);
+}
+
+/** A point's mirror image in a plane. */
+export function reflectPoint(plane: PlaneValue, point: Vec3): Vec3 {
+  const offset = dot(add(point, scale(plane.origin, -1)), plane.normal);
+  return add(point, scale(plane.normal, -2 * offset));
+}

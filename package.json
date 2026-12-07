@@ -39,7 +39,8 @@
     "verify:surface": "node scripts/verify-surface.mjs",
     "verify:picking": "node scripts/verify-picking.mjs",
     "verify:popout": "node scripts/verify-popout.mjs",
-    "verify:stitch": "node scripts/verify-stitch.mjs"
+    "verify:stitch": "node scripts/verify-stitch.mjs",
+    "verify:mirror": "node scripts/verify-mirror.mjs"
   },
   "devDependencies": {
     "@types/node": "^22.20.3",

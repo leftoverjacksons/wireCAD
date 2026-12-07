@@ -92,6 +92,19 @@ is ready, typically around two seconds.
   squares go away while a sketch has the view. They scale with what is in the
   scene, because a square fixed in millimetres is either lost inside a large
   model or swamps a small one.
+- **A plane between two** — *Mid Plane* takes two faces or planes and makes
+  the plane that mirrors the first onto the second: halfway between two
+  opposite faces of a block, and the plane of symmetry of a wedge's two
+  sloping faces rather than the bisector square to it. Two planes facing the
+  same way, which no mirror takes one onto the other, get the plane halfway
+  between them. It is what a symmetric part is mirrored about.
+- **Mirroring** — *Mirror* reflects a body, solid or surface, or faces clicked
+  off a solid, in a plane or a flat face. **New body** puts the image beside
+  what it mirrors, which stays; **Join** makes the two one — a solid fused with
+  its image, the seam along the plane taken out, or a surface sewn to its own,
+  closing into a solid where they close. The selected body is taken when the
+  dialog opens; to mirror faces instead, press *pick* on *Faces* and click
+  them, and each is copied off by a Copy Face node in front of the Mirror.
 - **Offsetting a plane** — *Offset Plane* draws the plane it will make while
   the dialog is open, where it will be, and puts an arrow on the plane it is
   offset from, along that plane's normal: drag it and the distance follows, and
@@ -129,9 +142,9 @@ is ready, typically around two seconds.
   mark the sketch draws for that rule, so the icon also teaches what the bar,
   ∥, ⊥, =, diamond, ring and triangle mean when they turn up on a drawing.
 - **Toolbar** — the **Solid** tab's groups are *Create* (Create Sketch, Edit
-  Sketch, Extrude), *Modify* (Fillet, Chamfer, Shell, Move, Split Body),
-  *Combine* (Cut, Union, Intersect) and *Construct* (XY/XZ/YZ datum planes,
-  Offset Plane). The **Surface** tab holds *Extrude Surface* — the same Extrude,
+  Sketch, Extrude), *Modify* (Fillet, Chamfer, Shell, Move, Split Body,
+  Mirror), *Combine* (Cut, Union, Intersect) and *Construct* (XY/XZ/YZ datum
+  planes, Offset Plane, Mid Plane). The **Surface** tab holds *Extrude Surface* — the same Extrude,
   starting from a surface instead of deciding, so a closed outline becomes an
   open tube — *Offset Surface*, *Thicken* and *Stitch*. Each
   button opens a dialog. A sketch comes first because it is what an extrude is

@@ -1,5 +1,5 @@
 import type { NodeDefinition } from '../core/types.js';
-import { WORLD_XY, WORLD_XZ, WORLD_YZ, offsetPlane } from '../geometry/plane.js';
+import { WORLD_XY, WORLD_XZ, WORLD_YZ, midPlane, offsetPlane } from '../geometry/plane.js';
 import { asNumber, asPlane } from './coerce.js';
 
 function datum(type: string, label: string, plane: typeof WORLD_XY): NodeDefinition {
@@ -38,4 +38,23 @@ export const planeOffset: NodeDefinition = {
   },
 };
 
-export const planeNodes: readonly NodeDefinition[] = [planeXY, planeXZ, planeYZ, planeOffset];
+/**
+ * The plane halfway between two others, placed to mirror the first onto the
+ * second (`midPlane`): what a symmetric part is mirrored about. Each input is
+ * a plane node or a face's Face Plane, so it is picked by clicking two faces.
+ */
+export const planeMid: NodeDefinition = {
+  type: 'plane.mid',
+  label: 'Mid Plane',
+  category: 'Construct',
+  inputs: [
+    { id: 'a', label: 'First', type: 'plane' },
+    { id: 'b', label: 'Second', type: 'plane' },
+  ],
+  outputs: [{ id: 'plane', label: 'Plane', type: 'plane' }],
+  evaluate(inputs) {
+    return { plane: midPlane(asPlane(inputs.a ?? null, 'a'), asPlane(inputs.b ?? null, 'b')) };
+  },
+};
+
+export const planeNodes: readonly NodeDefinition[] = [planeXY, planeXZ, planeYZ, planeOffset, planeMid];
