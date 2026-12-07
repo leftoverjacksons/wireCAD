@@ -131,7 +131,7 @@ check(
   `dots on ${JSON.stringify(await page.evaluate(() => window.__dots()))}`,
 );
 check('without a solve           ', solvesAfter === solvesBefore, `${solvesAfter - solvesBefore} solves`);
-await page.screenshot({ path: process.env.SHOT ?? '/dev/null' });
+if (process.env.SHOT !== undefined) await page.screenshot({ path: process.env.SHOT });
 
 // --------------------------------------------- carried through a feature
 
