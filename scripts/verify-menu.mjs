@@ -399,11 +399,19 @@ check(
 );
 check('selected, its link is shown', made.linkShown, String(made.linkShown));
 
-// Wire it by hand into the extrude's distance, as a person would.
+// Wire it by hand into the extrude's distance, as a person would. Every
+// point is checked to land on what it aims at before it is used.
 const centre = async (selector) => {
   const box = await page.locator(selector).boundingBox();
   if (box === null) throw new Error(`nothing at ${selector}`);
   const at = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  const ok = await page.evaluate(
+    ({ x, y, selector }) => document.elementFromPoint(x, y)?.closest(selector) !== null,
+    { ...at, selector },
+  );
+  if (!ok) throw new Error(`${selector} is covered at ${at.x},${at.y}`);
+  return at;
+};
 const bodyId = await page.evaluate(() => window.__idOf('Body'));
 // Everything in view, then the avatar dragged by its header to just left of
 // the extrude, where it is used: the point of an avatar.
@@ -416,13 +424,6 @@ await page.mouse.down();
 await page.mouse.move(target.x - 170, target.y + 60, { steps: 10 });
 await page.mouse.up();
 await page.waitForTimeout(450);
-  const ok = await page.evaluate(
-    ({ x, y, selector }) => document.elementFromPoint(x, y)?.closest(selector) !== null,
-    { ...at, selector },
-  );
-  if (!ok) throw new Error(`${selector} is covered at ${at.x},${at.y}`);
-  return at;
-};
 const fromPort = await centre(`.node[data-node-id="${made.id}"] .port-out`);
 const toPort = await centre(`.port-in[data-node-id="${bodyId}"][data-port-id="distance"]`);
 await page.mouse.move(fromPort.x, fromPort.y);
