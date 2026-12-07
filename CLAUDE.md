@@ -150,7 +150,9 @@ has tried.
   later go `loose`. The layout and the editor must both take a group's state
   from `groupDisplay`, or they disagree about where things are.
 - **The node editor may be in another window.** *Pop out* moves its element
-  into a `window.open` popup (`src/ui/editor-window.ts`). Inside the editor and
+  into a floating Document Picture-in-Picture window where the browser has
+  one, and *Window* into a `window.open` popup (`src/ui/editor-window.ts`).
+  `verify:popout` runs both, and the fallback with `NO_FLOAT=1`. Inside the editor and
   its menus, ask `container.ownerDocument` and its `defaultView`, never the
   global `document` or `window`, and do not test its nodes or events with
   `instanceof`: the popup is another realm. A page-wide shortcut or a clock the

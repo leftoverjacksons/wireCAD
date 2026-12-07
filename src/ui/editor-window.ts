@@ -8,10 +8,20 @@
  * shortcuts on the main document, the animation clock — and the caller is
  * told when the window opens so that it can lend those to it.
  *
- * A plain `window.open` rather than Document Picture-in-Picture: that is
- * Chromium's alone, and keeps its window over everything else, which a panel
- * this size should not.
+ * Two kinds of window. A floating one, Document Picture-in-Picture, has no
+ * address bar and stays over everything — over the main window, which is the
+ * point, and over every other application, which is the price. Only Chromium
+ * browsers have it, it cannot be maximised, and there is one per browser. An
+ * ordinary `window.open` popup works everywhere and can be maximised, but goes
+ * behind whatever is clicked next. The person chooses; floating is offered
+ * first where it exists.
  */
+
+export type EditorWindowKind = 'floating' | 'window';
+
+interface DocumentPictureInPicture {
+  requestWindow(options: { width: number; height: number }): Promise<Window>;
+}
 
 export interface EditorWindowHooks {
   /** The window is up and holds the editor: lend it what it needs. */
@@ -24,6 +34,7 @@ const NAME = 'wirecad-node-editor';
 
 export class EditorWindow {
   private popup: Window | null = null;
+  private openKind: EditorWindowKind | null = null;
   private home: { parent: Node; before: Node | null } | null = null;
   private watchClosed: number | null = null;
   private styleMirror: MutationObserver | null = null;
@@ -46,11 +57,21 @@ export class EditorWindow {
     return this.popup ?? window;
   }
 
+  /** Whether this browser can float a window over the others. */
+  static get canFloat(): boolean {
+    return 'documentPictureInPicture' in window && window.isSecureContext;
+  }
+
+  /** Which kind of window the editor is in, or null while it is docked. */
+  get kind(): EditorWindowKind | null {
+    return this.openKind;
+  }
+
   /**
-   * Opens the window, from inside a click: a browser blocks a popup asked for
-   * at any other moment. False when it was blocked anyway.
+   * Opens the window, from inside a click: a browser refuses either kind asked
+   * for at any other moment. False when it was refused anyway.
    */
-  open(): boolean {
+  async open(kind: EditorWindowKind): Promise<boolean> {
     if (this.popup !== null) {
       this.popup.focus();
       return true;
@@ -59,13 +80,29 @@ export class EditorWindow {
     const rect = this.element.getBoundingClientRect();
     const width = Math.max(Math.round(rect.width), 720);
     const height = Math.max(Math.round(rect.height), 480);
-    const popup = window.open(
-      '',
-      NAME,
-      `popup,width=${width},height=${height},left=${window.screenX + 40},top=${window.screenY + 80}`,
-    );
-    if (popup === null) return false;
 
+    let popup: Window | null = null;
+    if (kind === 'floating' && EditorWindow.canFloat) {
+      const pip = Reflect.get(window, 'documentPictureInPicture') as DocumentPictureInPicture;
+      try {
+        // Asked before anything else is awaited: the click's permission to
+        // open a window does not outlast the task it arrived in.
+        popup = await pip.requestWindow({ width, height });
+      } catch {
+        return false;
+      }
+    } else {
+      popup = window.open(
+        '',
+        NAME,
+        `popup,width=${width},height=${height},left=${window.screenX + 40},top=${window.screenY + 80}`,
+      );
+    }
+    if (popup === null) return false;
+    return this.adopt(popup, kind === 'floating' && EditorWindow.canFloat ? 'floating' : 'window');
+  }
+
+  private adopt(popup: Window, kind: EditorWindowKind): boolean {
     const doc = popup.document;
     // A window of this name that outlived the page that opened it holds a
     // stale editor; this page's editor replaces it.
@@ -84,7 +121,9 @@ export class EditorWindow {
     this.home = { parent, before: this.element.nextSibling };
     doc.body.append(doc.adoptNode(this.element));
     this.popup = popup;
+    this.openKind = kind;
 
+    // Closing either kind, or the floating one's "back to tab", ends here.
     popup.addEventListener('pagehide', () => this.dock());
     // Some browsers skip pagehide when a popup is closed from its own frame;
     // the property is the one thing every browser keeps up to date.
@@ -103,6 +142,7 @@ export class EditorWindow {
     const popup = this.popup;
     if (popup === null || this.home === null) return;
     this.popup = null;
+    this.openKind = null;
 
     if (this.watchClosed !== null) window.clearInterval(this.watchClosed);
     this.watchClosed = null;

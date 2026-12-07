@@ -44,7 +44,7 @@ import {
 import type { MenuItem } from './ui/menu.js';
 import { showMenu } from './ui/menu.js';
 import { NodeEditor } from './ui/node-editor.js';
-import { EditorWindow } from './ui/editor-window.js';
+import { EditorWindow, type EditorWindowKind } from './ui/editor-window.js';
 import type { NodeMenuAction } from './ui/node-menu.js';
 import { drawsPlane, nodeMenu } from './ui/node-menu.js';
 import { SketchSession } from './ui/sketch-session.js';
@@ -1903,19 +1903,35 @@ worker.onmessage = (event: MessageEvent<WorkerToMain>) => {
 // ------------------------------------------------------- the editor's window
 
 const editorElement = document.getElementById('node-editor')!;
+const popOutBar = document.createElement('div');
+popOutBar.className = 'editor-popout-bar';
+// The editor would take a press here as the start of a marquee.
+popOutBar.addEventListener('pointerdown', (event) => event.stopPropagation());
+editorElement.append(popOutBar);
+
+/** Pop out: floating where the browser can float a window, an ordinary one where not. */
 const popOutButton = document.createElement('button');
 popOutButton.type = 'button';
 popOutButton.className = 'editor-popout';
-// The editor would take the press as the start of a marquee.
-popOutButton.addEventListener('pointerdown', (event) => event.stopPropagation());
-editorElement.append(popOutButton);
+/** An ordinary window as well, for a second monitor: it can be maximised. */
+const windowButton = document.createElement('button');
+windowButton.type = 'button';
+windowButton.className = 'editor-popout editor-popout-window';
+windowButton.textContent = 'Window';
+windowButton.title =
+  'Move the node editor into an ordinary browser window, which can be maximised but goes behind the main one';
+popOutBar.append(windowButton, popOutButton);
 
 function refreshPopOutButton(): void {
   const open = editorWindow.isOpen;
   popOutButton.textContent = open ? 'Dock' : 'Pop out';
   popOutButton.title = open
     ? 'Put the node editor back under the view (closing its window does the same)'
-    : 'Move the node editor into a window of its own';
+    : EditorWindow.canFloat
+      ? 'Float the node editor in a window that stays on top'
+      : 'Move the node editor into a window of its own';
+  // Where nothing floats, Pop out already is the ordinary window.
+  windowButton.hidden = open || !EditorWindow.canFloat;
 }
 
 const editorWindow = new EditorWindow(editorElement, {
@@ -1936,16 +1952,22 @@ const editorWindow = new EditorWindow(editorElement, {
   },
 });
 
+async function popOut(kind: EditorWindowKind): Promise<void> {
+  if (await editorWindow.open(kind)) return;
+  statusEl.textContent =
+    kind === 'floating'
+      ? 'The browser would not float the node editor — try Window instead.'
+      : 'The browser blocked the node editor’s window — allow pop-ups for this site and try again.';
+}
+
 popOutButton.addEventListener('click', () => {
   if (editorWindow.isOpen) {
     editorWindow.dock();
     return;
   }
-  if (!editorWindow.open()) {
-    statusEl.textContent =
-      'The browser blocked the node editor’s window — allow pop-ups for this site and try again.';
-  }
+  void popOut('floating');
 });
+windowButton.addEventListener('click', () => void popOut('window'));
 refreshPopOutButton();
 
 // ------------------------------------------------------------------ splitter
