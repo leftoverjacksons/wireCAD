@@ -15,6 +15,8 @@ import {
   placeDownstream,
   outputPortFor,
   resolvePlaneSource,
+  slotOf,
+  slotPort,
   specForNode,
 } from './features.js';
 import { EDGE_STRIDE } from '../nodes/edges.js';
@@ -949,8 +951,8 @@ export class FeatureDialog {
   private manyWires(operand: OperandSpec, nodeId: NodeId) {
     return this.graph
       .incomingEdges(nodeId)
-      .filter((wire) => /^\d+$/.test(wire.to.port.slice(operand.id.length)) && wire.to.port.startsWith(operand.id))
-      .sort((a, b) => Number(a.to.port.slice(operand.id.length)) - Number(b.to.port.slice(operand.id.length)));
+      .filter((wire) => slotOf(wire.to.port, operand.id) !== null)
+      .sort((a, b) => slotOf(a.to.port, operand.id)! - slotOf(b.to.port, operand.id)!);
   }
 
   /** What a choice is, as text: the same pick twice gives the same key. */
@@ -1404,7 +1406,8 @@ export class FeatureDialog {
 
         if (this.takesBodies(operand)) {
           for (const [at, each] of [choice, ...this.moreBodies].entries()) {
-            operands[`${operand.id}${at + 1}`] = this.resolveChoice(each, operand, created);
+            const port = slotPort(this.graph, spec.nodeType, operand.id, at + 1);
+            operands[port] = this.resolveChoice(each, operand, created);
           }
           continue;
         }

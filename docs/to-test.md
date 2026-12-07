@@ -20,6 +20,17 @@ test*.
 - [ ] Hover or pick such a plane in a dialog asking for one: it lights pink
       beyond the face; on the face itself the face's own colour stays.
 
+### Union with several tools, and the structure rolled back (pull request 71)
+
+- [ ] **Solid → Union**: pick the base, then click several bodies one after
+      another; each is listed under *Tools* with a × to drop it. One Union
+      node results, with a free *Tool* slot below the last wired.
+- [ ] Cut and Intersect take several tools the same way.
+- [ ] A document saved before this, with a single-tool Union, opens unchanged.
+- [ ] *Roll back to here* on a node: the Structure panel lists the bodies
+      drawn solid in the view — not those built later — and goes back to
+      the full list on *Return to now*.
+
 ### Mirror and Mid Plane (pull request 70)
 
 - [ ] **Solid → Mid Plane**, click two opposite faces of a block (or a face

@@ -133,7 +133,7 @@ const structure = new StructurePanel(
 
 /** The bodies the Structure panel lists, each with its colour. */
 function structureEntries(): StructureEntry[] {
-  return bodiesOf(graph).map((entry) => ({ ...entry, colour: colourOf(graph, entry.body) }));
+  return bodiesOf(graph, rolledBackTo).map((entry) => ({ ...entry, colour: colourOf(graph, entry.body) }));
 }
 
 /**
@@ -278,6 +278,7 @@ function setRolledBack(nodeId: NodeId | null): void {
       ? 'looking at the model as it stands'
       : `rolled back to ${graph.getNode(marker)?.label ?? graph.schemaOf(marker).label}` +
         ' — what is built on it is drawn as an outline';
+  structure.setBodies(structureEntries());
   requestSolve();
 }
 
@@ -357,6 +358,8 @@ let lastReports: NodeReport[] = [];
 const lastMeshes = new Map<BodyKey, MeshPayload>();
 let solveCount = 0;
 let lastVisible: BodyKey[] = [];
+/** Of those, the ones drawn only as an outline over a rolled-back view. */
+let lastOutlined: BodyKey[] = [];
 /**
  * Whether each body is a solid or a sheet, as last solved. Kept for a body that
  * goes off screen, so the Structure panel goes on calling a hidden surface one.
@@ -1909,6 +1912,7 @@ worker.onmessage = (event: MessageEvent<WorkerToMain>) => {
   // What is built on the point being looked at is drawn, not offered: a click
   // there means the body being worked on, which it sits on top of.
   viewport.setOutlined(message.rolledBack);
+  lastOutlined = message.rolledBack;
   viewport.setGhosts(ghosts);
 
   // When such a node's result is still the model, there is nothing to ghost;
@@ -2086,6 +2090,7 @@ if (import.meta.env.DEV) {
     solve: () => requestSolve(),
     visible: () => visibleNodes(),
     bodies: () => lastVisible,
+    outlined: () => lastOutlined,
     pending: () => inFlight,
     starter: buildStarterModel,
     rejected: readRejected,

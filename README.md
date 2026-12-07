@@ -193,8 +193,10 @@ is ready, typically around two seconds.
   **Intersect** — or **New surface**, which sweeps the sketch's curves into a
   sheet rather than filling its outlines into a solid. A bore is the same node as the block it goes through, pointed at
   it, so the starter model is four nodes rather than a block, a plug and a
-  boolean. The *Combine* buttons are still there for putting two bodies that
-  already exist together.
+  boolean. The *Combine* buttons are still there for putting bodies that
+  already exist together: a base and any number of tools, clicked one after
+  another, so three bosses unioned onto a plate are one Union. The node keeps
+  one free *Tool* slot beside the last one wired.
 - **What an extrude does, by default** — the dialog works it out from what the
   extrusion would meet. One that runs into a body cuts it; one standing on a
   body's face and reaching away from it joins it; one that meets nothing is a
@@ -621,7 +623,10 @@ stays cached, so it is cheap to adjust a radius and try again.
   immediate. Because this is a graph rather than a list, the state at a node is
   exact and per-branch: a body built elsewhere is not affected by looking back
   along this one, and a sketch that exists only for an absent feature stays away
-  with it rather than reappearing as a ring floating in space.
+  with it rather than reappearing as a ring floating in space. The Structure
+  panel lists the bodies as they were there, by the same rule as the view: a
+  body made later is not listed, and one a later feature changed is listed as
+  it stood.
 - **Building at a point in the history** — a feature made while the view is
   rolled back goes *in* at that point rather than onto the end of the chain, and
   the view stays there so the next one follows it. This is the same splice that
