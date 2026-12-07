@@ -5,6 +5,7 @@ import { spliceAfter } from '../core/rewire.js';
 import { piecesOf } from '../core/pieces.js';
 import type { DataType, NodeId, PortId, PortRef, Value, Vec3 } from '../core/types.js';
 import { EXTRUDE_OPERATIONS } from '../nodes/solid.js';
+import { THICKEN_DIRECTIONS } from '../nodes/surface.js';
 import { COLUMN_GAP, NODE_WIDTH, ROW_GAP, nodeHeight } from './metrics.js';
 
 /**
@@ -309,6 +310,23 @@ export const tabs: readonly FeatureTab[] = [
             nodeType: 'surface.offset',
             operands: [{ id: 'surface', label: 'Surface or face', type: 'geometry', copiesFace: true }],
             numbers: [{ id: 'distance', label: 'Distance', value: 5 }],
+          },
+          {
+            // A face of a solid is copied off first, as Offset Surface does,
+            // so a plate can be grown off a face without drawing it again.
+            id: 'thicken',
+            label: 'Thicken',
+            nodeType: 'surface.thicken',
+            operands: [{ id: 'surface', label: 'Surface or face', type: 'geometry', copiesFace: true }],
+            numbers: [{ id: 'thickness', label: 'Thickness', value: 2 }],
+            choices: [
+              {
+                id: 'direction',
+                label: 'Direction',
+                options: THICKEN_DIRECTIONS,
+                value: 'Front',
+              },
+            ],
           },
         ],
       },
