@@ -1699,7 +1699,7 @@ input[type='range'] {
   stroke: var(--evaluated);
 }
 
-.structure-sheet .structure-rename {
+.structure-rename {
   flex: 1;
   min-width: 0;
   background: #0a1226;
@@ -1711,9 +1711,24 @@ input[type='range'] {
   padding: 1px 4px;
 }
 
-.structure-kind {
+.structure-sheet .structure-kind {
   border-color: var(--evaluated);
   color: var(--evaluated);
+}
+
+/* The body's colour, and where to change it. */
+.structure-swatch {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+.structure-swatch:hover {
+  border-color: var(--text);
+  box-shadow: 0 0 0 2px var(--accent-soft);
 }
 
 .structure-name {
@@ -1734,6 +1749,28 @@ input[type='range'] {
   font-weight: 600;
   letter-spacing: 0.08em;
   text-transform: uppercase;
+}
+
+/* Where the browser's colour picker opens from: present, and not seen. */
+.colour-picker-anchor {
+  position: fixed;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* ------------------------------------------------------------ node colour */
+
+.node-colour {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin-right: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.4);
+  border-radius: 50%;
 }
 
 /* --------------------------------------------------- the editor's window */

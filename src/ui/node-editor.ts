@@ -254,9 +254,39 @@ export class NodeEditor {
         }
         break;
       }
+      case 'node-appearance': {
+        // Only the dot: a colour picker sends a change for every step of a
+        // drag, and rebuilding the editor for each would take it down under it.
+        const view = this.views.get(change.nodeId);
+        if (view === undefined) this.rebuild();
+        else this.paintColourDot(view.element, change.nodeId);
+        break;
+      }
       default:
         this.rebuild();
     }
+  }
+
+  /**
+   * A dot in the header of the node a body was born at, in the body's colour,
+   * so where a colour is kept can be seen from the graph.
+   */
+  private paintColourDot(element: HTMLElement, nodeId: NodeId): void {
+    const header = element.querySelector<HTMLElement>('.node-header');
+    if (header === null) return;
+    let dot = header.querySelector<HTMLElement>('.node-colour');
+    const colour = this.graph.getNode(nodeId)?.appearance?.colour;
+    if (colour === undefined) {
+      dot?.remove();
+      return;
+    }
+    if (dot === null) {
+      dot = element.ownerDocument.createElement('span');
+      dot.className = 'node-colour';
+      dot.title = 'The colour of the body made here';
+      header.prepend(dot);
+    }
+    dot.style.background = colour;
   }
 
   /** Rename in place. Clearing the field puts the type's own name back. */
@@ -700,6 +730,7 @@ export class NodeEditor {
     if (pin !== null) header.append(pin);
     if (eye !== null) header.append(eye);
     element.append(header);
+    this.paintColourDot(element, nodeId);
 
     const fields = new Map<string, HTMLInputElement | HTMLSelectElement>();
     const layout = portLayout(schema);

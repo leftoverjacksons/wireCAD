@@ -23,10 +23,10 @@ architecture is in `README.md`.
   CHROMIUM_PATH=/opt/pw-browsers/chromium npm run verify:browser
   ```
 
-  There are twenty-five, one `verify:<name>` script each: `browser edges
+  There are twenty-six, one `verify:<name>` script each: `browser edges
   profile links constraints preview ghost drag glyphs datums menu move edit
   rollback viewport-menu references operation offset spacemouse trace groups
-  split surface picking popout`. They take several minutes together. A geometric fact that needs no
+  split surface picking popout appearance`. They take several minutes together. A geometric fact that needs no
   interface belongs in a kernel test instead; the browser suites keep what
   only a browser can show — dialogs, clicks, previews — and the volumes that
   prove a dialog wired the graph as it should.
@@ -103,6 +103,11 @@ has tried.
   solids must call `requireSolid` first: given a sheet, the kernel answers
   wrong without a word. An input that reads a body to make a new one says
   `keeps`, or the body it read is taken off screen as if replaced.
+- **A colour belongs to a body, not to a feature.** It is kept on the node the
+  body was born at (`GraphNode.appearance`), found by the walk back that finds
+  its name, and never reaches the evaluator's hash. The viewport shares one
+  material per colour and swaps it on a recolour: the path tracer notices a
+  changed material, not a colour changed in place.
 - **Points the body placed are not unknowns.** A sketch's reference points keep
   their slots in the solver's vector but have no Jacobian column. Anything that
   counts freedom, drags, or deletes points has to ask `fixedPoints` first.

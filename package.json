@@ -24,6 +24,7 @@
     "verify:ghost": "node scripts/verify-ghost.mjs",
     "verify:menu": "node scripts/verify-menu.mjs",
     "verify:move": "node scripts/verify-move.mjs",
+    "verify:appearance": "node scripts/verify-appearance.mjs",
     "verify:edit": "node scripts/verify-edit.mjs",
     "verify:rollback": "node scripts/verify-rollback.mjs",
     "verify:viewport-menu": "node scripts/verify-viewport-menu.mjs",

@@ -50,6 +50,7 @@ export class LiveLayout {
         case 'node-renamed':
         case 'node-visibility':
         case 'node-suppressed':
+        case 'node-appearance':
           return;
         case 'document-replaced':
           // A document's nodes arrive already somewhere: none of them is new.

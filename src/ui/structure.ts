@@ -6,15 +6,20 @@ import type { NodeId, PortId } from '../core/types.js';
  * The sidebar's list of what the design is made of.
  *
  * Bodies for now, each named by where it was born and found where it is now.
- * Read-only: clicking a row selects that body, as clicking it in the view
- * does, and nothing here changes the design. Components, instances and joints
+ * Clicking a row selects that body, as clicking it in the view does; a body
+ * is renamed and recoloured here, and nothing else here changes the design. Components, instances and joints
  * join it as they are built (docs/product-structure.md).
  */
 /** Which a body is, once a solve has said: the graph alone cannot tell. */
 export type BodyForm = 'solid' | 'sheet';
 
+/** A body as the panel lists it: what the design says of it, and its colour. */
+export interface StructureEntry extends BodyEntry {
+  colour: string;
+}
+
 export class StructurePanel {
-  private entries: readonly BodyEntry[] = [];
+  private entries: readonly StructureEntry[] = [];
   private forms: ReadonlyMap<BodyKey, BodyForm> = new Map();
   private selected: { node: NodeId; port?: PortId } | null = null;
 
@@ -28,6 +33,8 @@ export class StructurePanel {
     private readonly onMenu: (body: BodyKey | null, clientX: number, clientY: number) => void,
     /** A new name typed for the body born at `origin`; empty means its default. */
     private readonly onRename: (origin: BodyKey, name: string) => void,
+    /** The body's colour swatch was clicked, here on the page. */
+    private readonly onColour: (body: BodyKey, clientX: number, clientY: number) => void,
   ) {
     const card = element.closest('.side-card') ?? element;
     card.addEventListener('contextmenu', (event) => {
@@ -43,7 +50,7 @@ export class StructurePanel {
     return this.entries.map((entry) => entry.body);
   }
 
-  setBodies(entries: readonly BodyEntry[]): void {
+  setBodies(entries: readonly StructureEntry[]): void {
     const same =
       entries.length === this.entries.length &&
       entries.every((entry, index) => {
@@ -51,7 +58,8 @@ export class StructurePanel {
         return (
           entry.body === was.body &&
           entry.name === was.name &&
-          entry.hidden === was.hidden
+          entry.hidden === was.hidden &&
+          entry.colour === was.colour
         );
       });
     this.entries = entries;
@@ -109,7 +117,19 @@ export class StructurePanel {
       kind.className = 'structure-kind';
       kind.textContent = sheet ? 'Surface' : 'Body';
 
-      row.append(icon, name, kind);
+      // A span, not a button: the row is a button already, and one may not
+      // hold another.
+      const swatch = document.createElement('span');
+      swatch.className = 'structure-swatch';
+      swatch.style.background = entry.colour;
+      swatch.title = 'Colour — click to change';
+      swatch.addEventListener('click', (event) => {
+        event.stopPropagation();
+        this.onColour(entry.body, event.clientX, event.clientY);
+      });
+      swatch.addEventListener('dblclick', (event) => event.stopPropagation());
+
+      row.append(icon, name, swatch, kind);
       row.title = 'Double-click to rename';
       row.addEventListener('click', () => this.onPick(entry.body));
       row.addEventListener('dblclick', (event) => {
