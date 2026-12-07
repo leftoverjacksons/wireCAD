@@ -342,6 +342,13 @@ is ready, typically around two seconds.
   arithmetic nodes, placed where you clicked. A Number asks for its name at
   once: a named Number is a parameter, with a slider in the sidebar. Features
   are not offered there; their toolbar dialogs make them with what they need.
+- **Avatars** — right-click a Number and choose *Create avatar* for a
+  read-only copy of it, named after it, to put wherever its value is used.
+  It is linked to its parameter by a wire that is not drawn, except faintly
+  while the parameter or one of its avatars is selected, so parameters can
+  sit together in one corner without wires across the graph. Double-click an
+  avatar's name to go to its parameter. Deleting the parameter deletes its
+  avatars.
 - **Renaming** — double-click a node's name to change it. Clearing the field
   puts the type's own name back.
 - **Dimensions live on their node** by default, in a field you can type into.
