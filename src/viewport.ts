@@ -317,12 +317,21 @@ export class Viewport {
   /** While a dialog waits for a plane: a drawn plane wins over a body behind it. */
   private planePicking = false;
   private hoveredSketch: BodyKey | null = null;
+  /**
+   * Pushed away from the camera, so a plane lying in a face is consistently
+   * behind it. Without that the two tie in the depth test, and which wins
+   * goes by each triangle's rounding: an offset plane on the face of a plate
+   * tinted some of its triangles and not others, drawing a wedge across it.
+   */
   private readonly datumMaterial = new THREE.MeshBasicMaterial({
     color: 0xa78bfa,
     transparent: true,
     opacity: 0.5,
     side: THREE.DoubleSide,
     depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: 1,
+    polygonOffsetUnits: 1,
   });
   private readonly datumHoverMaterial = new THREE.MeshBasicMaterial({
     color: 0xff61c6,
@@ -330,6 +339,9 @@ export class Viewport {
     opacity: 0.3,
     side: THREE.DoubleSide,
     depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: 1,
+    polygonOffsetUnits: 1,
   });
   private readonly datumEdgeMaterial = new THREE.LineBasicMaterial({
     color: 0xa78bfa,

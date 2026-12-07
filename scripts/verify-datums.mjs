@@ -2,6 +2,8 @@
  * Checks the three planes through the origin: that they are drawn, that
  * clicking one means that plane, that a body in front of one takes the click
  * instead, and that a plane picked this way feeds whatever is asking for one.
+ * And that a plane the design makes, lying exactly in a face, leaves that face
+ * one colour rather than fighting it for the depth test triangle by triangle.
  *
  *   npm run dev
  *   npm run verify:datums
@@ -229,6 +231,114 @@ const afterwards = await page.evaluate(() => window.wirecad.viewport.datumsShown
 
 check('hidden while drawing     ', whileSketching === false, String(whileSketching));
 check('and back again after     ', afterwards === true, String(afterwards));
+
+// ------------------------------------------- a plane lying in a face
+
+// A plate with three blocks on it, unioned, the blocks standing on an offset
+// plane that lies exactly in the plate's top face. The plane used to tie with
+// that face in the depth test, and won on some of its triangles and not on
+// others: a lavender wedge across the face, from the blocks to the near edge.
+console.log('');
+console.log('a plane lying in a face:');
+await page.evaluate(async () => {
+  const { graph } = window.wirecad;
+  graph.restore({ version: 1, nodes: [], edges: [] });
+  graph.addNode('plane.xy', { id: 'xy' });
+  const block = (id, width, height, u, v, z, depth) => {
+    graph.addNode('plane.offset', { id: `${id}Plane`, inputs: { distance: z } });
+    graph.connect({ node: 'xy', port: 'plane' }, { node: `${id}Plane`, port: 'plane' });
+    graph.addNode('sketch.rectangle', { id: `${id}Rect`, inputs: { width, height, u, v } });
+    graph.connect({ node: `${id}Plane`, port: 'plane' }, { node: `${id}Rect`, port: 'plane' });
+    graph.addNode('solid.extrude', { id, inputs: { distance: depth } });
+    graph.connect({ node: `${id}Rect`, port: 'profile' }, { node: id, port: 'profile' });
+  };
+  block('plate', 60, 40, 0, 0, 0, 10);
+  let base = { node: 'plate', port: 'solid' };
+  for (const [id, u] of [['a', 5], ['b', 25], ['c', 45]]) {
+    block(id, 10, 10, u, 15, 10, 10);
+    graph.addNode('solid.union', { id: `${id}Union` });
+    graph.connect(base, { node: `${id}Union`, port: 'base' });
+    graph.connect({ node: id, port: 'solid' }, { node: `${id}Union`, port: 'tool' });
+    base = { node: `${id}Union`, port: 'result' };
+  }
+  window.wirecad.select(null);
+  const before = window.wirecad.solves();
+  window.wirecad.solve();
+  for (let i = 0; i < 300; i++) {
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    if (window.wirecad.solves() <= before) continue;
+    const seen = window.wirecad.solves();
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    if (window.wirecad.solves() === seen) return;
+  }
+  throw new Error(`solve did not settle (pending=${window.wirecad.pending()})`);
+});
+// Long enough for occlusion to settle and fade in.
+await page.waitForTimeout(1500);
+
+// Points on the top face, kept clear of the blocks, whose occlusion darkens
+// the face near them as it should, and of the plate's outline. The union is
+// one body, so a hit on it does not say the face is what was hit: points that
+// a block stands in front of on screen are left out too.
+const topSamples = await page.evaluate(() => {
+  const view = window.wirecad.viewport;
+  const near = (x, y, u) => x > u - 6 && x < u + 16 && y > 9 && y < 31;
+  const screenBoxes = [5, 25, 45].map((u) => {
+    const corners = [];
+    for (const x of [u, u + 10]) for (const y of [15, 25]) for (const z of [10, 20]) corners.push(view.screenPositionOf({ x, y, z }));
+    const xs = corners.map((c) => c.x);
+    const ys = corners.map((c) => c.y);
+    return { left: Math.min(...xs) - 3, right: Math.max(...xs) + 3, top: Math.min(...ys) - 3, bottom: Math.max(...ys) + 3 };
+  });
+  const behind = (at) => screenBoxes.some((b) => at.x > b.left && at.x < b.right && at.y > b.top && at.y < b.bottom);
+  const points = [];
+  for (let x = 2; x <= 58; x += 4) {
+    for (let y = 2; y <= 38; y += 4) {
+      if ([5, 25, 45].some((u) => near(x, y, u))) continue;
+      const at = view.screenPositionOf({ x, y, z: 10 });
+      if (behind(at) || document.elementFromPoint(at.x, at.y) !== view.canvas) continue;
+      if (view.faceAt(at.x, at.y)?.body !== 'cUnion/result') continue;
+      points.push({ x: at.x, y: at.y, model: `${x},${y}` });
+    }
+  }
+  return { points, planes: view.designPlanesShown() };
+});
+const png = await page.screenshot();
+const topColours = await page.evaluate(
+  async ([data, points]) => {
+    const image = new Image();
+    image.src = `data:image/png;base64,${data}`;
+    await image.decode();
+    const canvas = document.createElement('canvas');
+    canvas.width = image.width;
+    canvas.height = image.height;
+    const context = canvas.getContext('2d');
+    context.drawImage(image, 0, 0);
+    return points.map((p) => [...context.getImageData(Math.round(p.x), Math.round(p.y), 1, 1).data.slice(0, 3)]);
+  },
+  [png.toString('base64'), topSamples.points],
+);
+// Against the per-channel median, so one odd triangle cannot set the standard.
+const median = [0, 1, 2].map((c) => {
+  const sorted = topColours.map((colour) => colour[c]).sort((a, b) => a - b);
+  return sorted[Math.floor(sorted.length / 2)];
+});
+const off = topColours
+  .map((colour, i) => ({ at: topSamples.points[i].model, colour, by: colour.reduce((sum, v, c) => sum + Math.abs(v - median[c]), 0) }))
+  .filter((sample) => sample.by > 12);
+
+check(
+  'the plane in it is drawn   ',
+  topSamples.planes.includes('aPlane') && topSamples.points.length >= 20,
+  `${topSamples.planes.join(',')} · ${topSamples.points.length} points on the face`,
+);
+check(
+  'and the face is one colour ',
+  topColours.length >= 20 && off.length === 0,
+  off.length === 0
+    ? `${topColours.length} points within 12 of rgb(${median.join(',')})`
+    : `${off.length} of ${topColours.length} off rgb(${median.join(',')}): ${off.slice(0, 4).map((s) => `(${s.at}) rgb(${s.colour.join(',')})`).join(' ')}`,
+);
 
 if (pageErrors.length > 0) {
   failures += pageErrors.length;

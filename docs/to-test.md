@@ -9,7 +9,18 @@ test*.
 
 ## To test
 
-### Union with several tools, and the structure rolled back (this change)
+### A plane lying in a face no longer streaks it (this change)
+
+- [ ] A 60 × 40 × 10 plate with three 10 mm blocks standing on it, each
+      sketched on an Offset Plane of 10, unioned on: the plate's top face is
+      one even orange. It used to have a lavender wedge across it, from the
+      blocks to the near edge.
+- [ ] Orbit low over that face, nearly edge on: still even. The plane still
+      shows lavender beyond the plate and over its sides, which lie behind it.
+- [ ] Hover or pick such a plane in a dialog asking for one: it lights pink
+      beyond the face; on the face itself the face's own colour stays.
+
+### Union with several tools, and the structure rolled back (pull request 71)
 
 - [ ] **Solid → Union**: pick the base, then click several bodies one after
       another; each is listed under *Tools* with a × to drop it. One Union
@@ -393,6 +404,7 @@ decision.
 | Edge-list nodes feeding Fillet and Chamfer are clutter: fold them into the feature node, with an expand button to bring them out | design | **Done** (pull request 54): the list is a row on the feature node, with *expand* and *fold*; Shell's open faces too |
 | A spline made tangent to an arc did not become tangent | feature | **Done** (pull request 55): a spline's end held tangent to a line or arc it shares the end with, with a weight per end for how far it holds that direction |
 | A Move worked, but the body as it was before stayed on screen | bug | **Done** (this change): Hide then Show from a menu had pinned the body "shown", which a later feature cannot replace; a menu now pins only what goes against the automatic rule |
+| (found while looking) A plate with blocks unioned on drew a dark wedge across its top | bug, older than Union's several tools | **Done** (this change): an offset plane lying in the face tied with it in the depth test, triangle by triangle; planes are now pushed behind a face they lie in |
 
 ## Confirmed by the owner
 

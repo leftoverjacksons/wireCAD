@@ -156,7 +156,9 @@ has tried.
 - **A plane the design makes is drawn across the bodies**, so it is in front
   of part of every body it crosses. It takes a click over a body only while a
   dialog asks for a plane (`Viewport.setPlanePicking`); a probe aiming at one
-  should ask `designPlaneScreenPoint` where it can be clicked.
+  should ask `designPlaneScreenPoint` where it can be clicked. Its material
+  is polygon-offset away from the camera: a plane lying in a face otherwise
+  ties with it in depth and tints some of its triangles, not others.
 - **Pixels are converted at draw time.** Arrowheads, relation marks and an
   unplaced dimension's standoff are given in pixels and turned into millimetres
   using what a pixel is currently worth. Anything that changes that — a zoom —
