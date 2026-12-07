@@ -142,6 +142,8 @@ export class NodeEditor {
   private readonly canvas: HTMLElement;
   private readonly wireLayer: SVGSVGElement;
   private readonly hud: HTMLElement;
+  /** When the message in the corner gives way to the zoom readout again. */
+  private hudReset: number | undefined;
 
   private readonly views = new Map<NodeId, NodeView>();
   /** Rolled-up groups, drawn as one box each. */
@@ -1610,9 +1612,13 @@ export class NodeEditor {
 
   /** A line in the corner, where the zoom readout usually sits. */
   private notify(message: string, wrong: boolean): void {
+    // A message clears the one before it, its timer included: left running,
+    // that timer would take the new message down early, however recent.
+    window.clearTimeout(this.hudReset);
     this.hud.textContent = message;
     this.hud.classList.toggle('editor-hud-error', wrong);
-    window.setTimeout(() => {
+    this.hudReset = window.setTimeout(() => {
+      this.hudReset = undefined;
       this.hud.classList.remove('editor-hud-error');
       this.applyTransform();
     }, 2200);

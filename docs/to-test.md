@@ -9,6 +9,13 @@ test*.
 
 ## To test
 
+### A message in the node editor's corner stays up its full time (this change)
+
+- [ ] Pick Body profile and Bore (one inside a group, one outside), press
+      Ctrl+G, then within two seconds pick a set that skips a node and press
+      Ctrl+G again. The second refusal stays up about two seconds, rather
+      than giving way to the zoom readout when the first one's time runs out.
+
 ### A body's colour (this change)
 
 - [ ] The round swatch on a body's row in the Structure panel opens the
