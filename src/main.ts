@@ -18,7 +18,7 @@ import { splitSchemas } from './nodes/split.js';
 import { surfaceSchemas } from './nodes/surface.js';
 import { planeNodes } from './nodes/plane.js';
 import { geometrySchemas } from './nodes/solid.js';
-import { installDriverScrollFilter } from './input/driver-scroll.js';
+import { installDriverScrollFilter, type ScrollVerdict } from './input/driver-scroll.js';
 import { InputRecorder } from './input/recorder.js';
 import { SpaceMouse } from './input/spacemouse-hid.js';
 import { FeatureDialog } from './ui/feature-dialog.js';
@@ -44,6 +44,7 @@ import {
 import type { MenuItem } from './ui/menu.js';
 import { showMenu } from './ui/menu.js';
 import { NodeEditor } from './ui/node-editor.js';
+import { EditorWindow } from './ui/editor-window.js';
 import type { NodeMenuAction } from './ui/node-menu.js';
 import { nodeMenu } from './ui/node-menu.js';
 import { SketchSession } from './ui/sketch-session.js';
@@ -917,19 +918,20 @@ refreshSpaceMouseButton();
 // The driver's own scroll events would zoom the view a second time; see
 // driver-scroll.ts. Held only over surfaces whose wheel does nothing native.
 const inputRecorder = new InputRecorder();
+const recordWheel = (event: WheelEvent, verdict: ScrollVerdict): void =>
+  inputRecorder.record('wheel', {
+    verdict,
+    dx: event.deltaX,
+    dy: event.deltaY,
+    mode: event.deltaMode,
+    ctrl: event.ctrlKey,
+    meta: event.metaKey,
+    trusted: event.isTrusted,
+  });
 installDriverScrollFilter(
   spaceMouse,
   [viewport.canvas, document.getElementById('node-editor')!],
-  (event, verdict) =>
-    inputRecorder.record('wheel', {
-      verdict,
-      dx: event.deltaX,
-      dy: event.deltaY,
-      mode: event.deltaMode,
-      ctrl: event.ctrlKey,
-      meta: event.metaKey,
-      trusted: event.isTrusted,
-    }),
+  recordWheel,
 );
 spaceMouse.onRawReport((id, bytes) => inputRecorder.record('hid', { id, bytes }));
 window.addEventListener(
@@ -1074,7 +1076,8 @@ function applyHistory(action: 'undo' | 'redo'): void {
   requestSolve();
 }
 
-document.addEventListener('keydown', (event) => {
+/** The document-wide shortcuts, wherever the key was pressed: here, or in the node editor's own window. */
+function onShortcut(event: KeyboardEvent): void {
   if (!event.ctrlKey && !event.metaKey) return;
   const target = event.target as HTMLElement | null;
   // Leave text fields to their own native undo, which still fires input events.
@@ -1094,7 +1097,9 @@ document.addEventListener('keydown', (event) => {
     event.preventDefault();
     void openDocument();
   }
-});
+}
+
+document.addEventListener('keydown', onShortcut);
 
 // ----------------------------------------------------------------- selection
 
@@ -1860,6 +1865,54 @@ worker.onmessage = (event: MessageEvent<WorkerToMain>) => {
   }
 };
 
+// ------------------------------------------------------- the editor's window
+
+const editorElement = document.getElementById('node-editor')!;
+const popOutButton = document.createElement('button');
+popOutButton.type = 'button';
+popOutButton.className = 'editor-popout';
+// The editor would take the press as the start of a marquee.
+popOutButton.addEventListener('pointerdown', (event) => event.stopPropagation());
+editorElement.append(popOutButton);
+
+function refreshPopOutButton(): void {
+  const open = editorWindow.isOpen;
+  popOutButton.textContent = open ? 'Dock' : 'Pop out';
+  popOutButton.title = open
+    ? 'Put the node editor back under the view (closing its window does the same)'
+    : 'Move the node editor into a window of its own';
+}
+
+const editorWindow = new EditorWindow(editorElement, {
+  onOpen: (popup) => {
+    main.classList.add('editor-detached');
+    // Nothing on this page hears a key pressed over there.
+    popup.document.addEventListener('keydown', onShortcut);
+    installDriverScrollFilter(spaceMouse, [editorElement], recordWheel, popup);
+    layout.setClock(popup);
+    refreshPopOutButton();
+    editor.frame();
+  },
+  onDock: () => {
+    main.classList.remove('editor-detached');
+    layout.setClock(window);
+    refreshPopOutButton();
+    editor.frame();
+  },
+});
+
+popOutButton.addEventListener('click', () => {
+  if (editorWindow.isOpen) {
+    editorWindow.dock();
+    return;
+  }
+  if (!editorWindow.open()) {
+    statusEl.textContent =
+      'The browser blocked the node editor’s window — allow pop-ups for this site and try again.';
+  }
+});
+refreshPopOutButton();
+
 // ------------------------------------------------------------------ splitter
 
 const main = document.querySelector('main')!;
@@ -1892,6 +1945,7 @@ if (import.meta.env.DEV) {
     graph,
     viewport,
     editor,
+    editorWindow,
     history,
     spaceMouse,
     reports: () => lastReports,

@@ -36,7 +36,12 @@ export interface MenuRequest {
  * that", and a menu that survives any of them is a menu in the way.
  */
 export function showMenu(container: HTMLElement, request: MenuRequest): () => void {
-  const menu = document.createElement('div');
+  // The menu opens in whichever window holds the container: the node editor
+  // can be in a window of its own, and a menu made for this page's document
+  // would be listening for the clicks that dismiss it in the wrong place.
+  const doc = container.ownerDocument;
+  const host = doc.defaultView ?? window;
+  const menu = doc.createElement('div');
   menu.className = 'menu';
   // Where the browser fires its own menu after the button comes back up
   // (Windows does), ours is already open under the cursor and takes that
@@ -44,7 +49,7 @@ export function showMenu(container: HTMLElement, request: MenuRequest): () => vo
   // opens over this one.
   menu.addEventListener('contextmenu', (event) => event.preventDefault());
 
-  const heading = document.createElement('div');
+  const heading = doc.createElement('div');
   heading.className = 'menu-title';
   heading.textContent = request.title;
   menu.append(heading);
@@ -52,20 +57,20 @@ export function showMenu(container: HTMLElement, request: MenuRequest): () => vo
   let close = (): void => undefined;
 
   for (const item of request.items) {
-    const entry = document.createElement('button');
+    const entry = doc.createElement('button');
     entry.type = 'button';
     entry.className = 'menu-item';
     entry.dataset.action = item.action;
     if (item.divide === true) entry.classList.add('menu-divided');
 
-    const label = document.createElement('span');
+    const label = doc.createElement('span');
     label.className = 'menu-label';
     label.textContent = item.label;
     entry.append(label);
 
     const note = item.refusal ?? item.detail;
     if (note !== undefined) {
-      const detail = document.createElement('span');
+      const detail = doc.createElement('span');
       detail.className = 'menu-detail';
       detail.textContent = note;
       entry.append(detail);
@@ -97,7 +102,8 @@ export function showMenu(container: HTMLElement, request: MenuRequest): () => vo
   menu.style.top = `${Math.max(6, y)}px`;
 
   const dismiss = (event: Event): void => {
-    if (event.target instanceof Node && menu.contains(event.target)) return;
+    // Not instanceof Node: a node of another window's realm fails that test.
+    if (menu.contains(event.target as Node | null)) return;
     close();
   };
   const onKey = (event: KeyboardEvent): void => {
@@ -109,16 +115,16 @@ export function showMenu(container: HTMLElement, request: MenuRequest): () => vo
     if (closed) return;
     closed = true;
     menu.remove();
-    window.removeEventListener('pointerdown', dismiss, true);
-    window.removeEventListener('wheel', dismiss, true);
-    window.removeEventListener('keydown', onKey, true);
-    window.removeEventListener('blur', close);
+    host.removeEventListener('pointerdown', dismiss, true);
+    host.removeEventListener('wheel', dismiss, true);
+    host.removeEventListener('keydown', onKey, true);
+    host.removeEventListener('blur', close);
   };
 
-  window.addEventListener('pointerdown', dismiss, true);
-  window.addEventListener('wheel', dismiss, true);
-  window.addEventListener('keydown', onKey, true);
-  window.addEventListener('blur', close);
+  host.addEventListener('pointerdown', dismiss, true);
+  host.addEventListener('wheel', dismiss, true);
+  host.addEventListener('keydown', onKey, true);
+  host.addEventListener('blur', close);
 
   return close;
 }

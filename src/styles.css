@@ -1735,3 +1735,43 @@ input[type='range'] {
   letter-spacing: 0.08em;
   text-transform: uppercase;
 }
+
+/* --------------------------------------------------- the editor's window */
+
+.editor-popout {
+  position: absolute;
+  top: 8px;
+  right: 10px;
+  z-index: 5;
+  font: 11px var(--sans);
+  color: var(--muted);
+  background: #14171ccc;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 2px 8px;
+  cursor: pointer;
+}
+
+.editor-popout:hover {
+  color: var(--text);
+  border-color: var(--line-bright);
+}
+
+/* Beats the height the splitter writes inline, which is kept for docking. */
+main.editor-detached {
+  grid-template-rows: 1fr !important;
+}
+
+main.editor-detached .splitter {
+  display: none;
+}
+
+body.editor-window {
+  display: block;
+}
+
+body.editor-window #node-editor {
+  position: fixed;
+  inset: 0;
+  border-top: none;
+}

@@ -247,9 +247,9 @@ export class NodeEditor {
 
         // Mirror the new value, but never fight the field the user is typing in.
         const field = view?.fields.get(change.portId);
-        if (field !== undefined && document.activeElement !== field) {
+        if (field !== undefined && this.container.ownerDocument.activeElement !== field) {
           const value = this.graph.inputValue(change.nodeId, change.portId);
-          field.value = String(value ?? (field instanceof HTMLSelectElement ? '' : 0));
+          field.value = String(value ?? (field.tagName === 'SELECT' ? '' : 0));
         }
         break;
       }
@@ -261,8 +261,8 @@ export class NodeEditor {
   /** Rename in place. Clearing the field puts the type's own name back. */
   private beginRename(nodeId: NodeId): void {
     const view = this.views.get(nodeId);
-    const title = view?.element.querySelector('.node-title');
-    if (view === undefined || !(title instanceof HTMLElement)) return;
+    const title = view?.element.querySelector<HTMLElement>('.node-title');
+    if (view === undefined || title === null || title === undefined) return;
 
     const field = document.createElement('input');
     field.type = 'text';
@@ -1077,9 +1077,9 @@ export class NodeEditor {
 
   private beginGroupRename(groupId: GroupId): void {
     const host =
-      this.boxes.get(groupId)?.element.querySelector('.node-title') ??
-      this.frames.get(groupId)?.querySelector('.group-title');
-    if (!(host instanceof HTMLElement)) return;
+      this.boxes.get(groupId)?.element.querySelector<HTMLElement>('.node-title') ??
+      this.frames.get(groupId)?.querySelector<HTMLElement>('.group-title');
+    if (host === null || host === undefined) return;
     const group = this.graph.requireGroup(groupId);
 
     const field = document.createElement('input');
@@ -1437,7 +1437,8 @@ export class NodeEditor {
     if (drag === null || drag.pointerId !== event.pointerId) return;
 
     if (drag.kind === 'wire') {
-      const dropped = document.elementFromPoint(event.clientX, event.clientY);
+      // Asked of the editor's own document: it may be in a window of its own.
+      const dropped = this.container.ownerDocument.elementFromPoint(event.clientX, event.clientY);
       const port = dropped?.closest<HTMLElement>('.port') ?? null;
       this.completeWire(drag, port);
     }
