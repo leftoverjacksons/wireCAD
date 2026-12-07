@@ -1,0 +1,161 @@
+/**
+ * Checks Union taking several tools from its dialog, clicked one after
+ * another in the view; and that, rolled back anywhere in the result, the
+ * Structure panel lists exactly the bodies drawn as the model there.
+ *
+ *   npm run dev
+ *   npm run verify:combine
+ */
+import { chromium } from 'playwright';
+
+const url = process.env.WIRECAD_URL ?? 'http://localhost:5173/';
+const executablePath = process.env.CHROMIUM_PATH;
+const shots = process.env.SHOTS_DIR ?? null;
+
+const browser = await chromium.launch({
+  ...(executablePath === undefined ? {} : { executablePath }),
+  args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'],
+});
+const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+const pageErrors = [];
+page.on('pageerror', (error) => pageErrors.push(String(error)));
+
+await page.goto(url, { waitUntil: 'domcontentloaded' });
+await page.locator('#kernel-status').filter({ hasText: 'kernel ready' }).waitFor({ timeout: 180_000 });
+
+let failures = 0;
+const check = (name, ok, detail) => {
+  if (!ok) failures += 1;
+  console.log(`${ok ? 'PASS' : 'FAIL'}  ${name} → ${detail}`);
+};
+
+await page.evaluate(() => {
+  window.__settle = async () => {
+    const before = window.wirecad.solves();
+    window.wirecad.solve();
+    for (let i = 0; i < 300; i++) {
+      await new Promise((r) => setTimeout(r, 100));
+      if (window.wirecad.solves() <= before) continue;
+      const seen = window.wirecad.solves();
+      await new Promise((r) => setTimeout(r, 300));
+      if (window.wirecad.solves() === seen) return;
+    }
+    throw new Error(`solve did not settle (pending=${window.wirecad.pending()})`);
+  };
+  window.__volumes = () =>
+    window.wirecad.meshes().filter((m) => m.kind !== 'sketch').map((mesh) => {
+      const p = mesh.positions;
+      const ix = mesh.indices;
+      let signed = 0;
+      for (let i = 0; i < ix.length; i += 3) {
+        const a = ix[i] * 3;
+        const b = ix[i + 1] * 3;
+        const c = ix[i + 2] * 3;
+        signed +=
+          p[a] * (p[b + 1] * p[c + 2] - p[b + 2] * p[c + 1]) -
+          p[a + 1] * (p[b] * p[c + 2] - p[b + 2] * p[c]) +
+          p[a + 2] * (p[b] * p[c + 1] - p[b + 1] * p[c]);
+      }
+      return { body: mesh.body, volume: Math.abs(signed) / 6 };
+    });
+  window.__errors = () => window.wirecad.reports().filter((r) => r.error !== undefined).map((r) => r.error);
+  /** The bodies drawn as the model: on screen, not outlined, and not sketches. */
+  window.__model = () => {
+    const outlined = new Set(window.wirecad.outlined());
+    const solids = new Set(window.wirecad.meshes().filter((m) => m.kind !== 'sketch').map((m) => m.body));
+    return window.wirecad.bodies().filter((b) => solids.has(b) && !outlined.has(b)).sort();
+  };
+  window.__listed = () =>
+    [...document.querySelectorAll('#structure .structure-row')].map((r) => r.dataset.body).sort();
+});
+
+// A 60 × 40 × 10 plate and three 10 mm blocks standing on it, apart.
+await page.evaluate(async () => {
+  const { graph } = window.wirecad;
+  graph.restore({ version: 1, nodes: [], edges: [] });
+  graph.addNode('plane.xy', { id: 'xy' });
+  const solid = (id, label, width, height, u, v, z, depth) => {
+    graph.addNode('plane.offset', { id: `${id}Plane`, inputs: { distance: z } });
+    graph.connect({ node: 'xy', port: 'plane' }, { node: `${id}Plane`, port: 'plane' });
+    graph.addNode('sketch.rectangle', { id: `${id}Rect`, inputs: { width, height, u, v } });
+    graph.connect({ node: `${id}Plane`, port: 'plane' }, { node: `${id}Rect`, port: 'plane' });
+    graph.addNode('solid.extrude', { id, label, inputs: { distance: depth } });
+    graph.connect({ node: `${id}Rect`, port: 'profile' }, { node: id, port: 'profile' });
+  };
+  solid('plate', 'Plate', 60, 40, 0, 0, 0, 10);
+  solid('a', 'A', 10, 10, 5, 15, 10, 10);
+  solid('b', 'B', 10, 10, 25, 15, 10, 10);
+  solid('c', 'C', 10, 10, 45, 15, 10, 10);
+  window.wirecad.select('plate');
+  await window.__settle();
+});
+
+const dialog = page.locator('.feature-dialog');
+const row = (label) =>
+  dialog.locator('.feature-row').filter({ has: page.locator('.feature-label', { hasText: new RegExp(`^${label}$`) }) });
+
+await page.locator('.toolbar-tabs').getByRole('button', { name: 'Solid', exact: true }).click();
+await page.getByRole('button', { name: 'Union', exact: true }).click();
+await dialog.waitFor({ state: 'visible', timeout: 10_000 });
+
+for (const [id, centre] of [['a', { x: 10, y: 20, z: 20 }], ['b', { x: 30, y: 20, z: 20 }], ['c', { x: 50, y: 20, z: 20 }]]) {
+  const at = await page.evaluate((p) => {
+    const s = window.wirecad.viewport.screenPositionOf(p);
+    return { ...s, on: document.elementFromPoint(s.x, s.y)?.tagName ?? null, hit: window.wirecad.viewport.faceAt(s.x, s.y)?.body ?? null };
+  }, centre);
+  if (at.on !== 'CANVAS' || at.hit !== `${id}/solid`) throw new Error(`block ${id}'s top is under ${at.on}, hitting ${at.hit}`);
+  await page.mouse.click(at.x, at.y);
+  await page.waitForTimeout(400);
+}
+const chip = await row('Tools').locator('.feature-chip').textContent();
+check('three blocks clicked are three tools', chip === '3 bodies', chip);
+await page.waitForTimeout(800);
+await page.evaluate(() => window.__settle());
+if (shots !== null) await page.screenshot({ path: `${shots}/union-preview.png` });
+await dialog.getByRole('button', { name: 'Create', exact: true }).click();
+await page.waitForTimeout(500);
+
+const made = await page.evaluate(async () => {
+  window.wirecad.select(null);
+  await window.__settle();
+  const { graph } = window.wirecad;
+  const union = graph.allNodes().find((n) => n.type === 'solid.union');
+  return {
+    union: union?.id ?? null,
+    feeds: union === undefined ? [] : graph.incomingEdges(union.id).map((e) => `${e.to.port}←${e.from.node}`).sort(),
+    volumes: window.__volumes(),
+    listed: [...document.querySelectorAll('#structure .structure-row .structure-name')].map((n) => n.textContent),
+    errors: window.__errors(),
+  };
+});
+check(
+  'one Union takes the plate as base and the three blocks as tools',
+  made.feeds.join() === 'base←plate,tool2←b,tool3←c,tool←a',
+  made.feeds.join(),
+);
+check(
+  'into one body of the plate and three blocks, listed as the plate',
+  made.volumes.length === 1 && Math.abs(made.volumes[0].volume - 27000) < 1 && made.listed.join() === 'Plate',
+  made.errors[0] ?? `${JSON.stringify(made.volumes)} · ${made.listed.join()}`,
+);
+if (shots !== null) await page.screenshot({ path: `${shots}/union-made.png` });
+
+// --------------------------------------- the structure, rolled back
+
+for (const marker of ['plate', 'a', 'c', made.union, null]) {
+  const seen = await page.evaluate(async (m) => {
+    window.wirecad.rollBack(m);
+    await window.__settle();
+    return { model: window.__model(), listed: window.__listed() };
+  }, marker);
+  check(
+    `rolled back to ${marker ?? 'nothing'}, the structure lists what is drawn`,
+    seen.listed.join() === seen.model.join() && seen.listed.length > 0,
+    `listed ${seen.listed.join()} · drawn ${seen.model.join()}`,
+  );
+  if (shots !== null && marker === 'a') await page.screenshot({ path: `${shots}/rollback-a.png` });
+}
+
+console.log(pageErrors.length === 0 ? 'no page errors' : pageErrors.slice(0, 3));
+await browser.close();
+if (failures > 0 || pageErrors.length > 0) process.exitCode = 1;

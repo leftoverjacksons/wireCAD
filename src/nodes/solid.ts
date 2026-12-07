@@ -113,6 +113,15 @@ export const extrudeSchema: NodeSchema = echoDimensions({
   outputs: [{ id: 'solid', label: 'Solid', type: 'geometry' }],
 });
 
+/** The port the `index`th tool (from 1) of a Combine node is wired to. */
+export const toolPort = (index: number): string => (index === 1 ? 'tool' : `tool${index}`);
+
+/**
+ * A base and any number of tools: everything unioned onto the base, cut from
+ * it, or intersected with it. The first tool keeps the port it always had,
+ * so documents saved with one still open; the rest are grown beside it, one
+ * always free (`grows`).
+ */
 function booleanSchema(type: string, label: string): NodeSchema {
   return {
     type,
@@ -121,8 +130,18 @@ function booleanSchema(type: string, label: string): NodeSchema {
     inputs: [
       { id: 'base', label: 'Base', type: 'geometry' },
       { id: 'tool', label: 'Tool', type: 'geometry' },
+      { id: 'count', label: 'Slots', type: 'number', default: 1, hidden: true, cosmetic: true },
     ],
     outputs: [{ id: 'result', label: 'Result', type: 'geometry' }],
+    grows: { count: 'count', prefix: 'tool', min: 1 },
+    expand(inputs) {
+      const count = Math.max(1, Math.floor(Number(inputs.count ?? 1)) || 1);
+      const more: PortDef[] = [];
+      for (let index = 2; index <= count; index++) {
+        more.push({ id: toolPort(index), label: `Tool ${index}`, type: 'geometry' });
+      }
+      return { inputs: more };
+    },
   };
 }
 
@@ -278,18 +297,36 @@ export function createGeometryNodes(oc: OpenCascadeInstance): NodeDefinition[] {
     ...schema,
     evaluate(inputs) {
       const base = shapeOf(inputs.base ?? null, 'base');
-      const tool = shapeOf(inputs.tool ?? null, 'tool');
       requireSolid(oc, base, schema.label);
-      requireSolid(oc, tool, schema.label);
-
-      const operation = new oc[constructor](base, tool);
-      kernelCall(schema.label, 'these two shapes cannot be combined', () => operation.Build());
-      if (!operation.IsDone()) {
-        operation.delete();
-        throw new Error(`${schema.label} failed to build`);
+      const tools: Shape[] = [];
+      const count = Math.max(1, Math.floor(Number(inputs.count ?? 1)) || 1);
+      for (let index = 1; index <= count; index++) {
+        const given = inputs[toolPort(index)] ?? null;
+        if (given === null) continue;
+        const tool = shapeOf(given, toolPort(index));
+        requireSolid(oc, tool, schema.label);
+        tools.push(tool);
       }
-      const result = operation.Shape();
-      operation.delete();
+      if (tools.length === 0) throw new Error(`${schema.label} needs a tool — wire a body to Tool`);
+
+      // One tool at a time, each onto what the last made: the union of all,
+      // the base less all of them, or what every one of them shares with it.
+      // Only the intermediate results are ours to free; the base and the tools
+      // belong to the nodes that made them.
+      let result: Shape = base;
+      for (const tool of tools) {
+        const operation = new oc[constructor](result, tool);
+        kernelCall(schema.label, 'these shapes cannot be combined', () => operation.Build());
+        if (!operation.IsDone()) {
+          operation.delete();
+          if (result !== base) result.delete?.();
+          throw new Error(`${schema.label} failed to build`);
+        }
+        const next: Shape = operation.Shape();
+        operation.delete();
+        if (result !== base) result.delete?.();
+        result = next;
+      }
       return { result: geometry(result) };
     },
   }));

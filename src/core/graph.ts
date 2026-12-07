@@ -576,7 +576,10 @@ export class Graph {
     let last = 0;
     for (const edge of this.incomingEdges(nodeId)) {
       if (!edge.to.port.startsWith(grows.prefix)) continue;
-      const index = Number(edge.to.port.slice(grows.prefix.length));
+      // The bare prefix is the first slot: a Union's `tool` was its only one
+      // before it took more, and documents saved then still wire it.
+      const suffix = edge.to.port.slice(grows.prefix.length);
+      const index = suffix === '' ? 1 : Number(suffix);
       if (Number.isInteger(index)) last = Math.max(last, index);
     }
     const wanted = Math.max(grows.min, last + 1);

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { bodyKey } from './body.js';
 import { bodiesOf, originOf, renameBody } from './bodies.js';
+import { planDisplay } from './display.js';
 import { Graph } from './graph.js';
 import { NodeRegistry } from './registry.js';
 import type { NodeDefinition } from './types.js';
@@ -246,5 +247,58 @@ describe('which bodies a design has', () => {
     graph.connect({ node: first, port: 'solid' }, { node: round.id, port: 'solid' });
 
     expect(names(graph)).toEqual(['First', 'Second']);
+  });
+});
+
+describe('which bodies a design has, rolled back', () => {
+  /** Base and Boss, joined; then the joined body filleted. */
+  function joinedAndRounded(graph: Graph) {
+    const base = block(graph, 'Base');
+    const boss = block(graph, 'Boss');
+    const union = graph.addNode('test.union');
+    graph.connect({ node: base, port: 'solid' }, { node: union.id, port: 'base' });
+    graph.connect({ node: boss, port: 'solid' }, { node: union.id, port: 'tool' });
+    const round = graph.addNode('test.fillet');
+    graph.connect({ node: union.id, port: 'result' }, { node: round.id, port: 'solid' });
+    return { base, boss, union: union.id, round: round.id };
+  }
+
+  it('lists, at every marker, exactly the bodies the view draws as the model', () => {
+    const graph = setup();
+    const ids = joinedAndRounded(graph);
+    for (const marker of [null, ...Object.values(ids)]) {
+      const drawn = [...planDisplay(graph, { rolledBackTo: marker }).entries()]
+        .filter(([, shown]) => shown.mode === 'model' && shown.kind === 'solid')
+        .map(([body]) => body)
+        .sort();
+      const listed = bodiesOf(graph, marker).map((entry) => entry.body).sort();
+      expect({ marker, listed }).toEqual({ marker, listed: drawn });
+    }
+  });
+
+  it('lists a body as it stood at the marker, not as later features left it', () => {
+    const graph = setup();
+    const { union } = joinedAndRounded(graph);
+    const [entry, ...rest] = bodiesOf(graph, union);
+    expect(rest).toEqual([]);
+    expect(entry?.body).toBe(bodyKey(union, 'result'));
+    expect(entry?.name).toBe('Base');
+  });
+
+  it('leaves out a body made after the marker', () => {
+    const graph = setup();
+    const first = block(graph, 'First');
+    block(graph, 'Later');
+    // Wired after the first only by order of building: nothing reads it, so
+    // rolling back to the first does not touch it. A body downstream does go.
+    const round = graph.addNode('test.fillet', { label: 'Round' });
+    graph.connect({ node: first, port: 'solid' }, { node: round.id, port: 'solid' });
+    const copy = graph.addNode('test.copy');
+    graph.connect({ node: round.id, port: 'result' }, { node: copy.id, port: 'solid' });
+    expect(bodiesOf(graph).map((entry) => entry.body)).toContain(bodyKey(copy.id, 'surface'));
+    const at = bodiesOf(graph, first).map((entry) => entry.body);
+    expect(at).toContain(bodyKey(first, 'solid'));
+    expect(at).not.toContain(bodyKey(copy.id, 'surface'));
+    expect(at).not.toContain(bodyKey(round.id, 'result'));
   });
 });

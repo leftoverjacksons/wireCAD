@@ -72,7 +72,7 @@ export function displayablesOf(graph: Graph, nodeId: NodeId): PortDef[] {
  * Repeated passes, because a node is only left unused once everything reading
  * it is, and that can become true late.
  */
-function absentAt(graph: Graph, marker: NodeId): Set<NodeId> {
+export function absentAt(graph: Graph, marker: NodeId): Set<NodeId> {
   const absent = graph.downstreamOf(marker);
 
   let changed = true;

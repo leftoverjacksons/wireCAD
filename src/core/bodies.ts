@@ -1,5 +1,5 @@
 import { bodyKey, bodyNamePort, bodyOf, type BodyKey } from './body.js';
-import { replaces } from './display.js';
+import { absentAt, replaces } from './display.js';
 import type { Graph } from './graph.js';
 import { PIECE_TYPE, defaultPieceName } from './pieces.js';
 import type { NodeId, PortDef } from './types.js';
@@ -125,18 +125,26 @@ export function renameBody(graph: Graph, origin: BodyKey, name: string): void {
  * A body is a solid output nothing downstream turns into another solid. One
  * read by something that only measures it — a face to sketch on — is still a
  * body in its own right.
+ *
+ * Rolled back to a node, the design is what it was there: what comes after
+ * has not happened, so its bodies are not listed, and a body it went on to
+ * change is listed as it stood. The same nodes count as absent here as in the
+ * view (`absentAt`), or the list and the screen disagree.
  */
-export function bodiesOf(graph: Graph): BodyEntry[] {
+export function bodiesOf(graph: Graph, rolledBackTo: NodeId | null = null): BodyEntry[] {
   const nodes = graph.allNodes();
   const order = new Map(nodes.map((node, index) => [node.id, index]));
   const entries: BodyEntry[] = [];
+  const at = rolledBackTo !== null && graph.getNode(rolledBackTo) !== undefined ? rolledBackTo : null;
+  const absent = at === null ? new Set<NodeId>() : absentAt(graph, at);
 
   for (const node of nodes) {
+    if (absent.has(node.id)) continue;
     for (const port of solidOutputs(graph, node.id)) {
       const replaced = graph
         .outgoingEdges(node.id)
         .filter((edge) => edge.from.port === port.id)
-        .some((edge) => replaces(graph, edge.to.node, edge.to.port));
+        .some((edge) => !absent.has(edge.to.node) && replaces(graph, edge.to.node, edge.to.port));
       if (replaced) continue;
 
       const body = bodyKey(node.id, port.id);
