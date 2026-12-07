@@ -571,7 +571,7 @@ read-only stage is where it can be judged before the work of editing is spent.
 | 5a | Thicken and Stitch | 4 | not started |
 | 5b | Trim, Extend, Reverse normal, Delete face on sheets | 4, 5 | not started |
 | 5c | Arcs in sketches; Revolve (solid and surface), Ruled, Loft, Patch | 4 | arcs and Tangent **done** (pull requests 47, 48); the rest not started |
-| 5d | Splines in sketches; Sweep; Replace face | 5c | splines **done** (pull request 49); spline end tangency with a weight next; the rest not started |
+| 5d | Splines in sketches; Sweep; Replace face | 5c | splines and spline end tangency with a weight **done**; the rest not started |
 | 5e | Boundary fill | 5a | not started |
 | 6 | Components: promote a group; local origin; interface; multi-body; tool-only flag | 2 | not started |
 | 7 | The Structure tree as an editor | 2, 6 | not started |
