@@ -326,6 +326,16 @@ check(
   /Body is wired between them/.test(refusal.hud) && refusal.groups === 1,
   JSON.stringify(refusal),
 );
+// The refusal before this one went up a moment ago, and its time runs out
+// first; it must not take this one down with it. The clicks between them
+// take more than a second, so a second from now its time has run out.
+await page.waitForTimeout(1000);
+const lasting = await hud();
+check(
+  'and the refusal stays up its while',
+  /Body is wired between them/.test(lasting.hud),
+  JSON.stringify(lasting),
+);
 
 // ---------------------------------------------- left selects, middle pans
 
