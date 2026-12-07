@@ -134,6 +134,18 @@ export interface GraphNode {
    * everything else is laid out around it.
    */
   pinned?: boolean;
+  /**
+   * How the bodies born at this node look. Presentation, like a group: it
+   * never reaches the evaluator's hash, so recolouring a body rebuilds nothing.
+   * Carried with the body's identity, as its name is (`src/core/appearance.ts`).
+   */
+  appearance?: Appearance;
+}
+
+/** How a body looks. Only a colour so far; finish joins it here when it comes. */
+export interface Appearance {
+  /** `#rrggbb`. */
+  colour: string;
 }
 
 /**

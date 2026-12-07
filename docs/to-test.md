@@ -9,6 +9,19 @@ test*.
 
 ## To test
 
+### A body's colour (this change)
+
+- [ ] The round swatch on a body's row in the Structure panel opens the
+      colour picker; the body changes colour as you drag in it.
+- [ ] *Colour…* is also in the body's right-click menu, in the view and in
+      the Structure panel; *Default colour* there puts it back.
+- [ ] Fillet or move the coloured body: it keeps the colour. Split it: both
+      halves start that colour, and each can then be given its own.
+- [ ] The node the body was born at shows a dot of its colour in the graph.
+- [ ] With path tracing on, the traced body is the colour picked. Only the
+      rasterised view has been checked here.
+- [ ] A whole session in the picker is one Undo.
+
 ### Hide, then Show, no longer pins a body (this change)
 
 - [ ] Hide a body from its right-click menu (node or Structure panel), Show it

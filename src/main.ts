@@ -1,5 +1,6 @@
 import './styles.css';
-import { bodiesOf, renameBody } from './core/bodies.js';
+import { colourOf, setBodyColour } from './core/appearance.js';
+import { bodiesOf, originOf, renameBody } from './core/bodies.js';
 import { bodyKey, bodyOf, nodeOfBody, type BodyKey } from './core/body.js';
 import { documentToText, parseDocument } from './core/document.js';
 import { Graph } from './core/graph.js';
@@ -48,8 +49,9 @@ import { EditorWindow, type EditorWindowKind } from './ui/editor-window.js';
 import type { NodeMenuAction } from './ui/node-menu.js';
 import { drawsPlane, nodeMenu } from './ui/node-menu.js';
 import { SketchSession } from './ui/sketch-session.js';
-import { StructurePanel } from './ui/structure.js';
-import { ensurePieces } from './core/pieces.js';
+import { pickColour } from './ui/colour-picker.js';
+import { StructurePanel, type StructureEntry } from './ui/structure.js';
+import { PIECE_TYPE, ensurePieces } from './core/pieces.js';
 import { foldAllLists, listRefs } from './core/lists.js';
 import { LiveLayout } from './ui/live-layout.js';
 import { unitOfGroup } from './ui/rollup.js';
@@ -124,7 +126,64 @@ const structure = new StructurePanel(
     renameBody(graph, origin, name);
     requestSolve();
   },
+  (body, clientX, clientY) => chooseColour(body, clientX, clientY),
 );
+
+/** The bodies the Structure panel lists, each with its colour. */
+function structureEntries(): StructureEntry[] {
+  return bodiesOf(graph).map((entry) => ({ ...entry, colour: colourOf(graph, entry.body) }));
+}
+
+/**
+ * Opens the colour picker for a body, here on the page. The body takes each
+ * colour as it is picked; the first is where undo goes back to, so a whole
+ * session in the picker is one step.
+ */
+function chooseColour(body: BodyKey, clientX: number, clientY: number): void {
+  const origin = originOf(graph, body);
+  let captured = false;
+  pickColour(document, clientX, clientY, colourOf(graph, body), (colour) => {
+    if (graph.getNode(bodyOf(origin).node) === undefined) return;
+    if (!captured) {
+      history.capture();
+      captured = true;
+    }
+    setBodyColour(graph, origin, colour);
+  });
+}
+
+/**
+ * What a menu offers for a body's colour: to choose one, and, where one was
+ * given to this body itself, to hand it back.
+ */
+function colourItems(body: BodyKey): MenuItem[] {
+  const origin = originOf(graph, body);
+  const items: MenuItem[] = [{ action: 'colour', label: 'Colour…', detail: 'how this body looks' }];
+  const born = graph.getNode(bodyOf(origin).node);
+  if (born?.appearance !== undefined) {
+    const piece = born.type === PIECE_TYPE;
+    items.push({
+      action: 'colour-default',
+      label: 'Default colour',
+      detail: piece ? 'as what it was cut from' : 'orange, as a body starts',
+    });
+  }
+  return items;
+}
+
+/** Runs a colour entry from a menu; false when the action is not one. */
+function runColourAction(action: string, body: BodyKey, clientX: number, clientY: number): boolean {
+  if (action === 'colour') {
+    chooseColour(body, clientX, clientY);
+    return true;
+  }
+  if (action === 'colour-default') {
+    history.capture();
+    setBodyColour(graph, originOf(graph, body), undefined);
+    return true;
+  }
+  return false;
+}
 
 /** What a right-click in the Structure panel offers: a body, or the whole design. */
 let closeStructureMenu: () => void = () => undefined;
@@ -151,6 +210,11 @@ function openStructureMenu(body: BodyKey | null, clientX: number, clientY: numbe
     title: body === null ? 'The design' : name(body),
     items: [
       ...visibility,
+      ...(body === null
+        ? []
+        : colourItems(body).map((item, index) =>
+            index === 0 && visibility.length > 0 ? { ...item, divide: true } : item,
+          )),
       {
         ...(empty === undefined
           ? { action: 'export-stl', label: 'Export STL', detail: `${what}, for printing` }
@@ -164,6 +228,7 @@ function openStructureMenu(body: BodyKey | null, clientX: number, clientY: numbe
     clientX,
     clientY,
     onChoose: (action) => {
+      if (body !== null && runColourAction(action, body, clientX, clientY)) return;
       if (action === 'export-stl' || action === 'export-step') {
         exportBodies(targets, action === 'export-stl' ? 'stl' : 'step');
         return;
@@ -1386,6 +1451,9 @@ viewport.onContextPick((hit, clientX, clientY) => {
   for (const [index, item] of relevant.entries()) {
     items.push(index === 0 && items.length > 0 ? { ...item, divide: true } : item);
   }
+  for (const [index, item] of colourItems(hit.body).entries()) {
+    items.push(index === 0 && items.length > 0 ? { ...item, divide: true } : item);
+  }
 
   closeViewportMenu = showMenu(viewportEl, {
     title: graph.getNode(nodeId)?.label ?? graph.schemaOf(nodeId).label,
@@ -1410,6 +1478,7 @@ viewport.onContextPick((hit, clientX, clientY) => {
         exportBodies([hit.body], action === 'export-stl' ? 'stl' : 'step');
         return;
       }
+      if (runColourAction(action, hit.body, clientX, clientY)) return;
       editor.runMenuAction(nodeId, action as NodeMenuAction);
     },
   });
@@ -1602,7 +1671,9 @@ function syncSlider(nodeId: NodeId): void {
 }
 
 rebuildControls();
-structure.setBodies(bodiesOf(graph));
+structure.setBodies(structureEntries());
+const bodyColour = (key: BodyKey): string => colourOf(graph, key);
+viewport.setColours(bodyColour);
 
 // ------------------------------------------------------------------ autosave
 
@@ -1621,7 +1692,8 @@ function scheduleAutosave(): void {
 graph.subscribe((change) => {
   refreshHistoryButtons();
   // Cheap, and any change can make or end a body: worked out again every time.
-  structure.setBodies(bodiesOf(graph));
+  structure.setBodies(structureEntries());
+  viewport.setColours(bodyColour);
   scheduleAutosave();
 
   if (rolledBackTo !== null && graph.getNode(rolledBackTo) === undefined) setRolledBack(null);

@@ -1,5 +1,6 @@
 import type { PortLookup } from './registry.js';
 import type {
+  Appearance,
   Edge,
   EdgeId,
   GraphNode,
@@ -22,6 +23,7 @@ export type GraphChange =
   | { kind: 'node-visibility'; nodeId: NodeId }
   | { kind: 'node-suppressed'; nodeId: NodeId }
   | { kind: 'node-pinned'; nodeId: NodeId }
+  | { kind: 'node-appearance'; nodeId: NodeId }
   | { kind: 'input-changed'; nodeId: NodeId; portId: PortId }
   | { kind: 'edge-added'; edgeId: EdgeId }
   | { kind: 'edge-removed'; edgeId: EdgeId }
@@ -47,6 +49,7 @@ export interface AddNodeOptions {
   visible?: boolean;
   suppressed?: boolean;
   pinned?: boolean;
+  appearance?: Appearance;
   /**
    * Drop literals for ports this node does not have, instead of refusing.
    *
@@ -125,6 +128,7 @@ export class Graph {
     if (options.visible !== undefined) node.visible = options.visible;
     if (options.suppressed !== undefined) node.suppressed = options.suppressed;
     if (options.pinned === true) node.pinned = true;
+    if (options.appearance !== undefined) node.appearance = { ...options.appearance };
 
     this.nodes.set(id, node);
     this.outgoing.set(id, new Set());
@@ -268,6 +272,19 @@ export class Graph {
   }
 
   /** Holds a node where it is, or hands it back to the automatic layout. */
+  /** `undefined` hands the bodies born here back to the default look. */
+  setAppearance(nodeId: NodeId, appearance: Appearance | undefined): void {
+    const node = this.requireNode(nodeId);
+    if (appearance === undefined) {
+      if (node.appearance === undefined) return;
+      delete node.appearance;
+    } else {
+      if (node.appearance?.colour === appearance.colour) return;
+      node.appearance = { ...appearance };
+    }
+    this.emit({ kind: 'node-appearance', nodeId });
+  }
+
   setPinned(nodeId: NodeId, pinned: boolean): void {
     const node = this.requireNode(nodeId);
     if (pinned === (node.pinned === true)) return;
@@ -622,7 +639,11 @@ export class Graph {
   toJSON(): SerializedGraph {
     return {
       version: 1,
-      nodes: this.allNodes().map((node) => ({ ...node, inputs: { ...node.inputs } })),
+      nodes: this.allNodes().map((node) => ({
+        ...node,
+        inputs: { ...node.inputs },
+        ...(node.appearance !== undefined ? { appearance: { ...node.appearance } } : {}),
+      })),
       edges: this.allEdges(),
       ...(this.groupMap.size === 0
         ? {}
@@ -673,6 +694,7 @@ export class Graph {
           ...(node.visible !== undefined ? { visible: node.visible } : {}),
           ...(node.suppressed !== undefined ? { suppressed: node.suppressed } : {}),
           ...(node.pinned === true ? { pinned: true } : {}),
+          ...(node.appearance !== undefined ? { appearance: node.appearance } : {}),
         });
       }
       for (const edge of data.edges) this.connect(edge.from, edge.to, edge.id);

@@ -7,6 +7,7 @@ import type { Motion } from './input/spacemouse.js';
 import { STILL, isStill, smoothMotion } from './input/spacemouse.js';
 import type { EdgeInfo, FaceInfo } from './geometry/kernel.js';
 import { planeYAxis } from './geometry/plane.js';
+import { DEFAULT_COLOUR } from './core/appearance.js';
 import { Occlusion } from './occlusion.js';
 import type { PathTracing } from './path-tracing.js';
 import type { MeshKind, MeshPayload } from './worker/protocol.js';
@@ -202,17 +203,23 @@ export class Viewport {
   /** Faces each body's node brought into being, by index into its face list. */
   private readonly featureFaces = new Map<BodyKey, number[]>();
 
-  private readonly material = new THREE.MeshStandardMaterial({
-    color: 0xff9900,
-    metalness: 0.0,
-    roughness: 0.45,
-  });
   /**
-   * A sheet's: seen from both sides, with its back a cooler colour, so which
-   * way it faces can be read off the screen — that is what decides a split's
-   * Front and Back, and which way a thickening grows.
+   * A body's material, one per colour in use. Shared, not one per body: the
+   * path tracer rebuilds its scene when a body's material changes, and that
+   * is the signal a recolour should give it, where a colour changed in place
+   * would leave the traced image the old colour.
    */
-  private readonly sheetMaterial = sheetMaterial(0xff9900, 0x7d8fb8);
+  private readonly solidMaterials = new Map<string, THREE.MeshStandardMaterial>();
+  /**
+   * A sheet's, one per colour: seen from both sides, with its back a cooler
+   * colour, so which way it faces can be read off the screen — that is what
+   * decides a split's Front and Back, and which way a thickening grows.
+   */
+  private readonly sheetMaterials = new Map<string, THREE.MeshStandardMaterial>();
+  /** What colour each body is, asked of the design. */
+  private colourSource: (key: BodyKey) => string = () => DEFAULT_COLOUR;
+  /** The colour each body was last given a material for. */
+  private readonly drawnColours = new Map<BodyKey, string>();
   private readonly sketchMaterial = new THREE.MeshStandardMaterial({
     color: 0xf4ff61,
     metalness: 0.0,
@@ -2056,9 +2063,7 @@ export class Viewport {
     if (this.planeGhost !== null) this.planeGhost.visible = this.planeGhost.visible && !dimmed;
     if (dimmed) this.setHoveredDatum(null);
 
-    this.material.transparent = dimmed;
-    this.material.opacity = dimmed ? 0.25 : 1;
-    this.material.needsUpdate = true;
+    for (const material of this.solidMaterials.values()) dimMaterial(material, dimmed);
     // Faded with the bodies, or a highlight would stand out solid over a
     // body that has all but disappeared.
     for (const [material, opacity] of this.tintOpacity) {
@@ -2067,6 +2072,10 @@ export class Viewport {
   }
 
   private baseMaterial(key: BodyKey): THREE.Material {
+    // Noted even for a ghost, which does not show it, so that asking again
+    // with nothing changed does not redo the ghost's materials every time.
+    const colour = this.colourSource(key);
+    this.drawnColours.set(key, colour);
     // A ghost is not the model, so it does not take the model's colours.
     if (this.ghosts.get(key) === 'faint') return this.faintMaterial;
 
@@ -2078,7 +2087,45 @@ export class Viewport {
       const lit = this.isHighlighted(key) || this.hoveredSketch === key;
       return lit ? this.sketchHighlightMaterial : this.sketchMaterial;
     }
-    return this.kinds.get(key) === 'sheet' ? this.sheetMaterial : this.material;
+    return this.kinds.get(key) === 'sheet' ? this.sheetMaterialIn(colour) : this.solidMaterialIn(colour);
+  }
+
+  private solidMaterialIn(colour: string): THREE.MeshStandardMaterial {
+    let material = this.solidMaterials.get(colour);
+    if (material === undefined) {
+      material = new THREE.MeshStandardMaterial({ color: colour, metalness: 0.0, roughness: 0.45 });
+      dimMaterial(material, this.dimmed);
+      this.solidMaterials.set(colour, material);
+    }
+    return material;
+  }
+
+  private sheetMaterialIn(colour: string): THREE.MeshStandardMaterial {
+    let material = this.sheetMaterials.get(colour);
+    if (material === undefined) {
+      material = sheetMaterial(new THREE.Color(colour).getHex(), 0x7d8fb8);
+      this.sheetMaterials.set(colour, material);
+    }
+    return material;
+  }
+
+  /**
+   * Says what colour each body is. Asked again for every body on screen, and
+   * only a body whose answer changed is given a new material.
+   */
+  setColours(source: (key: BodyKey) => string): void {
+    this.colourSource = source;
+    for (const key of this.meshes.keys()) {
+      if (!this.isBody(key)) continue;
+      if (this.drawnColours.get(key) === source(key)) continue;
+      this.applyMaterials(key);
+    }
+  }
+
+  /** The colour a body is drawn in, for a suite to read. */
+  colourOfBody(key: BodyKey): string | null {
+    if (!this.meshes.has(key) || !this.isBody(key) || this.ghosts.get(key) === 'faint') return null;
+    return this.drawnColours.get(key) ?? null;
   }
 
   /** A solid or a sheet: part of the model, shaded, and offering faces and edges. */
@@ -2229,7 +2276,7 @@ export class Viewport {
       existing.geometry.dispose();
       existing.geometry = geometry;
     } else {
-      const mesh = new THREE.Mesh(geometry, this.material);
+      const mesh = new THREE.Mesh(geometry, this.solidMaterialIn(DEFAULT_COLOUR));
       mesh.userData.body = payload.body;
       mesh.visible = this.ghosts.get(payload.body) !== 'edges';
       mesh.renderOrder = payload.kind === 'sketch' ? 1 : 0;
@@ -2321,6 +2368,7 @@ export class Viewport {
       this.scene.remove(mesh);
       mesh.geometry.dispose();
       this.meshes.delete(key);
+      this.drawnColours.delete(key);
       this.kinds.delete(key);
       this.faces.delete(key);
       this.featureFaces.delete(key);
@@ -2599,6 +2647,13 @@ function sheetMaterial(front: number, back: number): THREE.MeshStandardMaterial 
   // One program for every sheet, rather than one per compile.
   material.customProgramCacheKey = () => 'sheet-two-sided';
   return material;
+}
+
+/** Dimmed while a sketch is drawn, so the sketch can be seen through the bodies. */
+function dimMaterial(material: THREE.MeshStandardMaterial, dimmed: boolean): void {
+  material.transparent = dimmed;
+  material.opacity = dimmed ? 0.25 : 1;
+  material.needsUpdate = true;
 }
 
 function tint(colour: number, opacity: number): THREE.MeshBasicMaterial {

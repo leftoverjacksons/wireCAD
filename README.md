@@ -413,6 +413,14 @@ is ready, typically around two seconds.
   *Front* or *Back*.
   Components, instances and joints join the panel as they are built
   (`docs/product-structure.md`).
+- **A body's colour** — the round swatch on a body's row in the Structure
+  panel opens a colour picker, and the body changes colour as one is picked;
+  *Colour…* in the body's right-click menu, there or in the view, does the
+  same. Like a name, the colour is kept where the body was born and holds
+  through every feature done to it since; that node shows a dot of it in the
+  graph. A half of a split starts the colour of the body it was cut from.
+  *Default colour* hands it back. A colour is presentation: changing one
+  rebuilds nothing, and a whole session in the picker is one undo.
 - **Surfaces** — a body is a solid or a *surface*: a sheet, open rather than
   closed. A sketch that does not close is no longer an error: a run of lines
   that stops short is a curve, and an extrude of a sketch that closes nothing
@@ -632,6 +640,7 @@ recomputed, blue for served from cache, red for failed.
 | `npm run verify:preview` | Checks a feature dialog shows what it is about to make, and leaves nothing behind when cancelled |
 | `npm run verify:ghost` | Checks a selected node shows what it is responsible for, and lets go of it again |
 | `npm run verify:menu` | Checks a node's menu says what deleting it would cost, and that a suppressed feature is held back rather than removed |
+| `npm run verify:appearance` | Checks a colour picked from a body's swatch is the colour it is drawn in, marked on the node it was born at, kept through a Move, undone in one step, kept over a reload, and handed back from the menu, without a solve |
 | `npm run verify:move` | Checks a move at the end of a chain shifts the whole body, and one in the middle leaves what was cut from it where it was |
 | `npm run verify:edit` | Checks a feature reopens on its own values, changes live, and is put back by Cancel |
 | `npm run verify:viewport-menu` | Checks a right-click on a body offers what the node offers, scoped to the face under the cursor, and that right-dragging still pans |
@@ -1231,7 +1240,11 @@ other parts go fragile and what is built instead, and the order of the pieces.
 - A surface's back is tinted by a change to the rasteriser's shader, which the
   path tracer does not use. A traced surface is likely to show its front colour
   on both sides; this has not been checked.
-- The Structure panel lists, selects, renames and exports. Gathering bodies
+- A colour is on screen only. STL has no colour to carry, and STEP's colour
+  needs the kernel's XDE document classes, whose binding in this build has
+  not been probed; an exported body comes out uncoloured. A colour is one
+  colour for the whole body: no finish yet, and no colour per face.
+- The Structure panel lists, selects, renames, recolours and exports. Gathering bodies
   into components, and reordering from the list, are still to come.
 - A drag never moves a number faster than it would if its arrow were square to
   the camera. Foreshortening has already taken the one-to-one mapping away by
