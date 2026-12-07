@@ -138,10 +138,31 @@ function combine(id: string, label: string): FeatureSpec {
     nodeType: `solid.${id}`,
     operands: [
       { id: 'base', label: 'Base', type: 'geometry' },
-      { id: 'tool', label: 'Tool', type: 'geometry' },
+      // Any number, clicked one after another: three bosses unioned onto a
+      // plate are one Union, not three.
+      { id: 'tool', label: 'Tools', type: 'geometry', many: true },
     ],
     numbers: [],
   };
+}
+
+/**
+ * The port the `index`th body (from 1) of an operand taking several is wired
+ * to. Slots are numbered (`surface1`, `surface2`, …), except where the node
+ * already had a port by the operand's own name before it took several — a
+ * Combine's `tool` — which stays the first.
+ */
+export function slotPort(graph: Graph, nodeType: string, operandId: string, index: number): PortId {
+  const bare = graph.registry.require(nodeType).inputs.some((port) => port.id === operandId);
+  return index === 1 && bare ? operandId : `${operandId}${index}`;
+}
+
+/** Which slot a port is of an operand taking several, or null for none of them. */
+export function slotOf(port: PortId, operandId: string): number | null {
+  if (!port.startsWith(operandId)) return null;
+  const suffix = port.slice(operandId.length);
+  if (suffix === '') return 1;
+  return /^\d+$/.test(suffix) ? Number(suffix) : null;
 }
 
 function datumPlane(id: string, label: string): FeatureSpec {
