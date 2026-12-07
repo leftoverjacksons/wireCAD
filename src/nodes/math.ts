@@ -32,6 +32,26 @@ export const numberNode: NodeDefinition = {
   },
 };
 
+/**
+ * A Number shown again somewhere else in the graph: it reads its parameter
+ * through a wire the editor does not draw (`src/core/avatars.ts`), so a value
+ * kept in a tidy corner can feed features far away without a wire across the
+ * graph. The input has no default: an avatar whose parameter has gone says so
+ * rather than quietly handing on zero.
+ */
+export const avatarNode: NodeDefinition = {
+  type: 'math.avatar',
+  label: 'Avatar',
+  category: 'Math',
+  inputs: [{ id: 'value', label: 'Value', type: 'number' }],
+  outputs: [{ id: 'result', label: 'Result', type: 'number' }],
+  evaluate(inputs) {
+    const value = inputs.value ?? null;
+    if (value === null) throw new Error('Its parameter is gone');
+    return { result: asNumber(value, 'value') };
+  },
+};
+
 export const addNode = binary('math.add', 'Add', (a, b) => a + b);
 export const subtractNode = binary('math.subtract', 'Subtract', (a, b) => a - b);
 export const multiplyNode = binary('math.multiply', 'Multiply', (a, b) => a * b);
@@ -110,6 +130,7 @@ export const sumNode: NodeDefinition = {
 
 export const mathNodes: readonly NodeDefinition[] = [
   numberNode,
+  avatarNode,
   addNode,
   subtractNode,
   multiplyNode,

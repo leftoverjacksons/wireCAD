@@ -9,7 +9,19 @@ test*.
 
 ## To test
 
-### Adding a Number from the graph (this change)
+### Avatars (this change)
+
+- [ ] Right-click a Number → *Create avatar*: a dashed copy named *↪ <name>*
+      appears beside it, showing the value but not letting you type in it,
+      and with no input port to drag.
+- [ ] Drag the avatar somewhere far off and wire its *Result* into a feature's
+      dimension. No wire crosses the graph from the parameter; select either
+      and a faint dashed line shows where the other is.
+- [ ] Move the sidebar slider: the feature follows through the avatar.
+- [ ] Double-click the avatar's name: the parameter is selected and scrolled to.
+- [ ] Delete the parameter: its avatars go too, and Ctrl+Z brings all back.
+
+### Adding a Number from the graph (pull request 68)
 
 - [ ] Right-click empty space in the node editor: an *Add node* menu offers
       Number and the arithmetic nodes. Choosing one puts it where you clicked.

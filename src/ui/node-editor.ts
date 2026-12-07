@@ -16,6 +16,16 @@ import {
 } from '../core/groups.js';
 import { branchOf, removeAndHeal } from '../core/rewire.js';
 import { piecesOf } from '../core/pieces.js';
+import {
+  avatarName,
+  avatarReading,
+  avatarRoot,
+  avatarSource,
+  avatarsOf,
+  isAvatar,
+  isAvatarLink,
+  makeAvatar,
+} from '../core/avatars.js';
 import { describeList, expandList, expandedList, foldList, foldRefusal, foldableList } from '../core/lists.js';
 import type { Edge, EdgeId, GroupId, NodeId, NodeSchema, PortRef, Value, PortId } from '../core/types.js';
 import { isPlane } from '../core/types.js';
@@ -79,6 +89,8 @@ export interface NodeEditorCallbacks {
 
 interface NodeView {
   element: HTMLElement;
+  /** On an avatar, where its parameter's value is shown. */
+  readout?: HTMLElement;
   schema: NodeSchema;
   statusEl: HTMLElement;
   /** Every literal input drawn on the node, so a value set elsewhere is mirrored here. */
@@ -239,6 +251,10 @@ export class NodeEditor {
         break;
       }
       case 'input-changed': {
+        for (const avatar of avatarsOf(this.graph, change.nodeId)) {
+          const readout = this.views.get(avatar)?.readout;
+          if (readout !== undefined) readout.textContent = avatarReading(this.graph, avatar);
+        }
         // A node whose ports depend on its own inputs may have just grown one
         // or lost one — a sketch dimension added or removed. Only then is the
         // node rebuilt, because rebuilding on every value would take the field
@@ -485,6 +501,19 @@ export class NodeEditor {
         this.beginRename(nodeId);
         return;
       }
+      case 'avatar': {
+        // Beside the node it was made from, to be dragged where it is wanted.
+        const from = this.graph.requireNode(nodeId).position;
+        this.callbacks.onBeforeChange();
+        const made = makeAvatar(this.graph, nodeId, { x: from.x + NODE_WIDTH + 40, y: from.y });
+        this.callbacks.onDocumentChanged();
+        this.select(made);
+        this.reveal(made);
+        return;
+      }
+      case 'go-to-source':
+        this.goToSource(nodeId);
+        return;
       case 'hide':
       case 'show':
         this.callbacks.onBeforeChange();
@@ -569,6 +598,18 @@ export class NodeEditor {
     return holder;
   }
 
+  /** From an avatar to the parameter it shows. */
+  private goToSource(nodeId: NodeId): void {
+    const source = avatarRoot(this.graph, nodeId);
+    if (source === null || source === nodeId) return;
+    for (let hiding = this.boxOf(source); hiding !== undefined; hiding = this.boxOf(source)) {
+      this.setRolledUp(hiding, false);
+      this.rebuild();
+    }
+    this.select(source);
+    this.reveal(source);
+  }
+
   /**
    * Takes a node out and joins what it was reading to what was reading it.
    *
@@ -581,6 +622,9 @@ export class NodeEditor {
     // first, so what was built on the front is built on the whole body after,
     // as it would be with the split suppressed.
     for (const piece of piecesOf(this.graph, nodeId).values()) removeAndHeal(this.graph, piece);
+    // A parameter's avatars are it, shown elsewhere, and go with it. Healed
+    // out first, so what they fed is counted as what the parameter fed.
+    for (const avatar of avatarsOf(this.graph, nodeId)) removeAndHeal(this.graph, avatar);
     const { healed, stranded } = removeAndHeal(this.graph, nodeId);
     if (this.selected === nodeId) this.select(null);
     this.callbacks.onDocumentChanged();
@@ -672,13 +716,22 @@ export class NodeEditor {
     header.style.height = `${HEADER_HEIGHT}px`;
     header.dataset.dragHandle = 'true';
 
+    const avatar = isAvatar(this.graph, nodeId);
     const title = document.createElement('span');
     title.className = 'node-title';
-    title.textContent = node.label ?? schema.label;
-    title.title = 'Double-click to rename';
+    if (avatar) {
+      // Named by its parameter, and a way back to it.
+      element.classList.add('node-avatar');
+      title.textContent = avatarName(this.graph, nodeId);
+      title.title = 'Avatar — follows its parameter. Double-click to go to it';
+    } else {
+      title.textContent = node.label ?? schema.label;
+      title.title = 'Double-click to rename';
+    }
     title.addEventListener('dblclick', (event) => {
       event.stopPropagation();
-      this.beginRename(nodeId);
+      if (avatar) this.goToSource(nodeId);
+      else this.beginRename(nodeId);
     });
 
     // Colour and name the node by what it makes, so a Body reads as a Body.
@@ -766,6 +819,7 @@ export class NodeEditor {
     this.paintColourDot(element, nodeId);
 
     const fields = new Map<string, HTMLInputElement | HTMLSelectElement>();
+    let readout: HTMLElement | undefined;
     const layout = portLayout(schema);
     for (let row = 0; row < layout.rows; row++) {
       const rowEl = document.createElement('div');
@@ -774,7 +828,18 @@ export class NodeEditor {
       rowEl.style.height = `${ROW_HEIGHT}px`;
 
       const input = layout.inputAt[row];
-      if (input !== undefined) {
+      if (input !== undefined && avatar) {
+        // No port to grab: the link is not the person's to pull off. Only the
+        // value it brings is shown, and it cannot be typed over.
+        const label = document.createElement('span');
+        label.className = 'port-label';
+        label.textContent = input.label;
+        readout = document.createElement('span');
+        readout.className = 'port-value port-readout';
+        readout.title = avatarSource(this.graph, nodeId) === null ? 'Its parameter is gone' : 'Set on the parameter';
+        readout.textContent = avatarReading(this.graph, nodeId);
+        rowEl.append(label, readout);
+      } else if (input !== undefined) {
         const dot = document.createElement('div');
         dot.className = `port port-in type-${input.type}`;
         dot.dataset.nodeId = nodeId;
@@ -866,6 +931,7 @@ export class NodeEditor {
     this.canvas.append(element);
     this.views.set(nodeId, {
       element,
+      ...(readout === undefined ? {} : { readout }),
       schema,
       statusEl,
       fields,
@@ -1221,6 +1287,14 @@ export class NodeEditor {
 
     const visible = document.createElementNS('http://www.w3.org/2000/svg', 'path');
     visible.setAttribute('class', 'wire');
+    // The wire an avatar stands in for: there, but not drawn unless one of
+    // its ends is selected, and never there to be clicked off.
+    if (isAvatarLink(this.graph, edge)) {
+      hit.classList.add('wire-avatar');
+      visible.classList.add('wire-avatar');
+      visible.dataset.from = edge.from.node;
+      visible.dataset.to = edge.to.node;
+    }
 
     this.wireLayer.append(hit, visible);
     this.wires.set(edge.id, { visible, hit });
@@ -1742,6 +1816,12 @@ export class NodeEditor {
     }
     for (const [groupId, frame] of this.frames) {
       frame.classList.toggle('group-selected', groupId === this.selectedGroup);
+    }
+    // Selecting a parameter or one of its avatars shows where the others are.
+    const root = this.selected === null ? null : avatarRoot(this.graph, this.selected);
+    for (const { visible } of this.wires.values()) {
+      if (visible.dataset.from === undefined) continue;
+      visible.classList.toggle('wire-avatar-shown', root !== null && visible.dataset.from === root);
     }
   }
 

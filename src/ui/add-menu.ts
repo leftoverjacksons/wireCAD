@@ -12,7 +12,11 @@ import type { MenuItem } from './menu.js';
  * different: a Number is complete the moment it exists, and naming it is what
  * turns it into a parameter with a slider.
  */
-export const addableNodes: readonly NodeSchema[] = mathNodes;
+// An avatar is not offered: one of nothing stands for nothing. It is made
+// from the Number it shows, on that node's menu.
+export const addableNodes: readonly NodeSchema[] = mathNodes.filter(
+  (schema) => schema.type !== 'math.avatar',
+);
 
 const details: Record<string, string> = {
   'math.number': 'Name it to make it a parameter',

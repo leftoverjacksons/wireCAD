@@ -1,3 +1,4 @@
+import { avatarName, avatarRoot, avatarsOf, isAvatar, isAvatarLink } from '../core/avatars.js';
 import { piecesOf } from '../core/pieces.js';
 import type { Graph } from '../core/graph.js';
 import { betweenNode, canGroup, canLeaveGroup, groupName } from '../core/groups.js';
@@ -34,6 +35,8 @@ export type NodeMenuAction =
   | 'roll-back'
   | 'return'
   | 'rename'
+  | 'avatar'
+  | 'go-to-source'
   | 'hide'
   | 'show'
   | 'auto'
@@ -66,6 +69,7 @@ export interface NodeMenuState {
 }
 
 function nameOf(graph: Graph, nodeId: NodeId): string {
+  if (isAvatar(graph, nodeId)) return avatarName(graph, nodeId);
   return graph.getNode(nodeId)?.label ?? graph.schemaOf(nodeId).label;
 }
 
@@ -90,7 +94,11 @@ export interface DeleteOutcome {
  * itself, and the type it wants is the type coming down the wire either way.
  */
 export function deleteOutcome(graph: Graph, nodeId: NodeId): DeleteOutcome {
-  const wires = graph.outgoingEdges(nodeId);
+  // A parameter's avatars go with it, so what they fed is what it fed.
+  const wires = [
+    ...graph.outgoingEdges(nodeId).filter((edge) => !isAvatarLink(graph, edge)),
+    ...avatarsOf(graph, nodeId).flatMap((avatar) => graph.outgoingEdges(avatar)),
+  ];
   const through = passThroughOf(graph, nodeId);
   const upstream = through === null ? undefined : graph.incomingEdge(nodeId, through.input);
 
@@ -154,7 +162,22 @@ export function nodeMenu(graph: Graph, nodeId: NodeId, state: NodeMenuState): No
     items.push({ action: 'return', label: 'Return to now', detail: `from ${nameOf(graph, marker)}` });
   }
 
-  items.push({ action: 'rename', label: 'Rename' });
+  const avatar = isAvatar(graph, nodeId);
+  items.push(
+    avatar
+      ? { action: 'rename', label: 'Rename', refusal: 'An avatar goes by its parameter\'s name' }
+      : { action: 'rename', label: 'Rename' },
+  );
+  const root = avatarRoot(graph, nodeId);
+  if (root !== null) {
+    items.push({ action: 'avatar', label: 'Create avatar', detail: `another ${nameOf(graph, root)}, to wire elsewhere` });
+    const count = avatarsOf(graph, root).length;
+    if (avatar) {
+      items.push({ action: 'go-to-source', label: 'Go to parameter', detail: nameOf(graph, root) });
+    } else if (count > 0) {
+      items.push({ action: 'go-to-source', label: 'Go to parameter', refusal: `This is it · ${count === 1 ? '1 avatar' : `${count} avatars`}` });
+    }
+  }
   // What the document says, where it says anything; otherwise what is on
   // screen. The two part company all the time — a hidden node is drawn as a
   // ghost while it is selected — and the entry is about the setting, so

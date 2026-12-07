@@ -171,6 +171,11 @@ has tried.
   global `document` or `window`, and do not test its nodes or events with
   `instanceof`: the popup is another realm. A page-wide shortcut or a clock the
   editor depends on must be lent to the popup in `onOpen`.
+- **An avatar's link is a real edge, not drawn.** A `math.avatar` reads its
+  Number through an ordinary edge (`src/core/avatars.ts`), so evaluation,
+  groups and the layout see it like any other; only the editor hides it and
+  takes away the port that would pull it off. A probe counting drawn wires
+  will not see it, and one counting edges will.
 - **In the node editor the left button selects and the middle one pans.** A
   test that drags the background expects a marquee, not a pan.
 - **The camera's matrices are stale until something draws.** Call

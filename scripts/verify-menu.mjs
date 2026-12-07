@@ -326,6 +326,11 @@ check('escape closes the menu    ', closed === 0, `${closed} menus open`);
 
 // --------------------------------------------------- adding from the background
 
+// The starter model again, so the volumes below are the box and its bore.
+await page.evaluate(() => window.__reset());
+await page.evaluate(() => window.wirecad.editor.frame());
+await page.waitForTimeout(300);
+
 // Somewhere in the graph with nothing on it, found by asking what a click there
 // would land on rather than trusting the layout to leave a gap.
 const empty = await page.evaluate(() => {
@@ -375,6 +380,97 @@ check(
   JSON.stringify(added),
 );
 await page.screenshot({ path: process.env.SHOT ?? '/tmp/verify-menu-add.png' });
+
+// ------------------------------------------------------------------- avatars
+
+const wallMenu = await openMenu('Wall');
+check('a Number offers an avatar  ', entry(wallMenu, 'avatar') !== undefined, wallMenu.items.map((i) => i.action).join(','));
+await choose('avatar');
+const made = await page.evaluate(() => {
+  const avatar = window.wirecad.graph.allNodes().find((n) => n.type === 'math.avatar');
+  const view = document.querySelector(`.node[data-node-id="${avatar?.id}"]`);
+  const link = document.querySelector('path.wire.wire-avatar');
+  return {
+    id: avatar?.id ?? null,
+    title: view?.querySelector('.node-title')?.textContent ?? null,
+    inputPort: view?.querySelector('.port-in') !== null,
+    linkShown: link !== null && getComputedStyle(link).display !== 'none',
+  };
+});
+check(
+  'it is named for its parameter',
+  made.title === 'Wall' && !made.inputPort,
+  JSON.stringify(made),
+);
+check('selected, its link is shown', made.linkShown, String(made.linkShown));
+
+// Wire it by hand into the extrude's distance, as a person would. Every
+// point is checked to land on what it aims at before it is used.
+const centre = async (selector) => {
+  const box = await page.locator(selector).boundingBox();
+  if (box === null) throw new Error(`nothing at ${selector}`);
+  const at = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  const ok = await page.evaluate(
+    ({ x, y, selector }) => document.elementFromPoint(x, y)?.closest(selector) !== null,
+    { ...at, selector },
+  );
+  if (!ok) throw new Error(`${selector} is covered at ${at.x},${at.y}`);
+  return at;
+};
+const bodyId = await page.evaluate(() => window.__idOf('Body'));
+// Everything in view, then the avatar dragged by its header to just left of
+// the extrude, where it is used: the point of an avatar.
+await page.evaluate(() => window.wirecad.editor.frame());
+await page.waitForTimeout(300);
+const header = await centre(`.node[data-node-id="${made.id}"] .node-title`);
+const target = await centre(`.port-in[data-node-id="${bodyId}"][data-port-id="distance"]`);
+await page.mouse.move(header.x, header.y);
+await page.mouse.down();
+await page.mouse.move(target.x - 170, target.y + 60, { steps: 10 });
+await page.mouse.up();
+await page.waitForTimeout(450);
+const fromPort = await centre(`.node[data-node-id="${made.id}"] .port-out`);
+const toPort = await centre(`.port-in[data-node-id="${bodyId}"][data-port-id="distance"]`);
+await page.mouse.move(fromPort.x, fromPort.y);
+await page.mouse.down();
+await page.mouse.move(toPort.x, toPort.y, { steps: 8 });
+await page.mouse.up();
+const linked = await page.evaluate((body) => {
+  const edge = window.wirecad.graph.incomingEdge(body, 'distance');
+  return edge === undefined ? null : edge.from.node;
+}, bodyId);
+check('a wire from it reaches the extrude', linked === made.id, `distance reads ${linked}`);
+await page.evaluate(() => {
+  const wall = window.wirecad.graph.allNodes().find((n) => n.label === 'Wall');
+  window.wirecad.graph.setInput(wall.id, 'value', 25);
+});
+const driven = await page.evaluate(() => window.__volume());
+const expected = 60 * 40 * 25 - Math.PI * 8 * 8 * 25;
+check(
+  'the avatar drives the extrude',
+  Math.abs(driven - expected) / expected < 0.01,
+  `${Math.round(driven)} mm3, expected ${Math.round(expected)}`,
+);
+
+await page.evaluate(() => window.wirecad.select(null));
+const hiddenLink = await page.evaluate(() => {
+  const link = document.querySelector('path.wire.wire-avatar');
+  return link !== null && getComputedStyle(link).display === 'none';
+});
+check('unselected, its link is not drawn', hiddenLink, String(hiddenLink));
+await page.screenshot({ path: process.env.SHOT_AVATAR ?? '/tmp/verify-menu-avatar.png' });
+
+await openMenu('Wall');
+await choose('delete');
+const afterDelete = await page.evaluate((body) => ({
+  avatars: window.wirecad.graph.allNodes().filter((n) => n.type === 'math.avatar').length,
+  wired: window.wirecad.graph.incomingEdge(body, 'distance') !== undefined,
+}), bodyId);
+check(
+  'deleting the parameter takes its avatars',
+  afterDelete.avatars === 0 && !afterDelete.wired,
+  JSON.stringify(afterDelete),
+);
 
 console.log(pageErrors.length === 0 ? 'no page errors' : pageErrors.slice(0, 3));
 await browser.close();
