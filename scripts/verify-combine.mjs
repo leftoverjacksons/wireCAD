@@ -142,16 +142,26 @@ if (shots !== null) await page.screenshot({ path: `${shots}/union-made.png` });
 
 // --------------------------------------- the structure, rolled back
 
-for (const marker of ['plate', 'a', 'c', made.union, null]) {
+// What each point in the history had: the plate came first, then the blocks
+// one by one, then the union. A block made after the marker, and used only by
+// the union after it, had not happened yet.
+const expected = new Map([
+  ['plate', ['plate/solid']],
+  ['a', ['a/solid', 'plate/solid']],
+  ['c', ['a/solid', 'b/solid', 'c/solid', 'plate/solid']],
+  [made.union, [`${made.union}/result`]],
+  [null, [`${made.union}/result`]],
+]);
+for (const [marker, wanted] of expected) {
   const seen = await page.evaluate(async (m) => {
     window.wirecad.rollBack(m);
     await window.__settle();
     return { model: window.__model(), listed: window.__listed() };
   }, marker);
   check(
-    `rolled back to ${marker ?? 'nothing'}, the structure lists what is drawn`,
-    seen.listed.join() === seen.model.join() && seen.listed.length > 0,
-    `listed ${seen.listed.join()} · drawn ${seen.model.join()}`,
+    `rolled back to ${marker ?? 'nothing'}, what was built by then is drawn, and listed`,
+    seen.model.join() === wanted.join() && seen.listed.join() === wanted.join(),
+    `drawn ${seen.model.join()} · listed ${seen.listed.join()} · wanted ${wanted.join()}`,
   );
   if (shots !== null && marker === 'a') await page.screenshot({ path: `${shots}/rollback-a.png` });
 }

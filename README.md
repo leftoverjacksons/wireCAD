@@ -623,7 +623,11 @@ stays cached, so it is cheap to adjust a radius and try again.
   immediate. Because this is a graph rather than a list, the state at a node is
   exact and per-branch: a body built elsewhere is not affected by looking back
   along this one, and a sketch that exists only for an absent feature stays away
-  with it rather than reappearing as a ring floating in space. The Structure
+  with it rather than reappearing as a ring floating in space — when it was
+  made after the point looked at. Whatever was made before that point had
+  happened by then, and is shown even if it is only used later: rolled back
+  to a boss, the plate it is later joined to is there. A graph has no clock,
+  so "before" is the order the nodes were added in. The Structure
   panel lists the bodies as they were there, by the same rule as the view: a
   body made later is not listed, and one a later feature changed is listed as
   it stood.
