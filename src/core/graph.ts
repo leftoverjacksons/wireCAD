@@ -19,6 +19,8 @@ export type GraphChange =
   | { kind: 'node-added'; nodeId: NodeId }
   | { kind: 'node-removed'; nodeId: NodeId }
   | { kind: 'node-moved'; nodeId: NodeId }
+  /** The node's place in the document's order, which is its place in time. */
+  | { kind: 'node-ordered'; nodeId: NodeId }
   | { kind: 'node-renamed'; nodeId: NodeId }
   | { kind: 'node-visibility'; nodeId: NodeId }
   | { kind: 'node-suppressed'; nodeId: NodeId }
@@ -150,6 +152,28 @@ export class Graph {
     const group = this.groupOf(nodeId);
     if (group !== undefined) this.dropMembers(group, [nodeId]);
     this.emit({ kind: 'node-removed', nodeId });
+  }
+
+  /**
+   * Puts a node in the document's order right after another.
+   *
+   * The order nodes are kept in is the order they happened in: a view rolled
+   * back to a node shows what came before it (`absentAt`). A feature built
+   * while rolled back happens at that point, not at the end, so it is put
+   * there rather than left where adding it put it.
+   */
+  placeAfter(nodeId: NodeId, anchor: NodeId): void {
+    const node = this.requireNode(nodeId);
+    this.requireNode(anchor);
+    if (nodeId === anchor) return;
+    const reordered = new Map<NodeId, GraphNode>();
+    for (const [id, each] of this.nodes) {
+      if (id === nodeId) continue;
+      reordered.set(id, each);
+      if (id === anchor) reordered.set(nodeId, node);
+    }
+    this.nodes = reordered;
+    this.emit({ kind: 'node-ordered', nodeId });
   }
 
   getNode(nodeId: NodeId): GraphNode | undefined {

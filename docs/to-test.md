@@ -9,15 +9,26 @@ test*.
 
 ## To test
 
-### Rolling back shows everything built before that point (this change)
+### Rolling back is a strict timeline (this change)
+
+- [ ] Build a plate, then a boss, then union the boss onto the plate, then a
+      separate block somewhere else. *Roll back to here* on the boss: the
+      plate and the boss are solid; the union and the separate block are
+      outlines; the Structure panel lists the plate and the boss; in the
+      graph, the union and the block are dimmed.
+- [ ] Roll back to the plate: only the plate is solid and listed.
+- [ ] Rolled back to the boss, start a sketch on a face and extrude it: the
+      sketch is on screen while you draw, and afterwards rolling back to the
+      boss again shows the new extrude as an outline, rolling back to the
+      extrude shows plate, boss and extrude, with the separate block still an
+      outline (it was made later).
+- [ ] Rolled back, start a sketch and finish it empty: the view stays rolled
+      back where it was.
+
+### Rolling back shows everything built before that point (pull request 73)
 
 - [ ] Build a plate, then a boss, then union the boss onto the plate. *Roll
-      back to here* on the boss: the plate is there, solid, beside the boss,
-      and the Structure panel lists both. It used to show the boss alone.
-- [ ] Roll back to the plate: the boss, made after it, is gone from the view
-      and the panel; the union is outlined.
-- [ ] A bore's circle sketch still stays away when rolled back to the block
-      before the bore.
+      back to here* on the boss: the plate is there, solid, beside the boss.
 
 ### A plane lying in a face no longer streaks it (pull request 72)
 
