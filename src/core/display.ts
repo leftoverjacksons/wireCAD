@@ -64,22 +64,31 @@ export function displayablesOf(graph: Graph, nodeId: NodeId): PortDef[] {
  * Everything a view rolled back to `marker` treats as not having happened.
  *
  * Downstream of the marker, to begin with. But also whatever was only ever
- * drawn *for* something downstream: the circle a bore is cut with is not part
- * of the model before the bore — it exists for the bore, and with the bore
- * absent it would otherwise reappear as a ring floating in space, because
- * nothing is left consuming it.
+ * drawn *for* something downstream, and made after the marker: the circle a
+ * bore is cut with is not part of the model before the bore — it exists for
+ * the bore, and with the bore absent it would otherwise reappear as a ring
+ * floating in space, because nothing is left consuming it.
+ *
+ * What was made before the marker happened before it, whatever it went on to
+ * be used for: a plate built first and only joined to a boss later is still
+ * the plate when the view goes back to the boss. The graph has no clock, so
+ * "before" is the order the nodes were added in, which is the order the
+ * document keeps them in.
  *
  * Repeated passes, because a node is only left unused once everything reading
  * it is, and that can become true late.
  */
 export function absentAt(graph: Graph, marker: NodeId): Set<NodeId> {
   const absent = graph.downstreamOf(marker);
+  const nodes = graph.allNodes();
+  const made = nodes.findIndex((node) => node.id === marker);
+  const earlier = new Set(nodes.slice(0, made).map((node) => node.id));
 
   let changed = true;
   while (changed) {
     changed = false;
     for (const node of graph.allNodes()) {
-      if (node.id === marker || absent.has(node.id)) continue;
+      if (node.id === marker || absent.has(node.id) || earlier.has(node.id)) continue;
 
       const displayables = displayablesOf(graph, node.id);
       if (displayables.length === 0) continue;

@@ -9,7 +9,17 @@ test*.
 
 ## To test
 
-### A plane lying in a face no longer streaks it (this change)
+### Rolling back shows everything built before that point (this change)
+
+- [ ] Build a plate, then a boss, then union the boss onto the plate. *Roll
+      back to here* on the boss: the plate is there, solid, beside the boss,
+      and the Structure panel lists both. It used to show the boss alone.
+- [ ] Roll back to the plate: the boss, made after it, is gone from the view
+      and the panel; the union is outlined.
+- [ ] A bore's circle sketch still stays away when rolled back to the block
+      before the bore.
+
+### A plane lying in a face no longer streaks it (pull request 72)
 
 - [ ] A 60 × 40 × 10 plate with three 10 mm blocks standing on it, each
       sketched on an Offset Plane of 10, unioned on: the plate's top face is

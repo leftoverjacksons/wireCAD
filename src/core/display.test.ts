@@ -43,6 +43,17 @@ const nodes: NodeDefinition[] = [
     evaluate: () => ({ solid: null }),
   },
   {
+    type: 'test.union',
+    label: 'Union',
+    category: 'Test',
+    inputs: [
+      { id: 'base', label: 'Base', type: 'geometry' },
+      { id: 'tool', label: 'Tool', type: 'geometry' },
+    ],
+    outputs: [{ id: 'result', label: 'Result', type: 'geometry' }],
+    evaluate: () => ({ result: null }),
+  },
+  {
     // Reads a solid without standing in for it, like a face selector.
     type: 'test.reader',
     label: 'Reader',
@@ -259,6 +270,41 @@ describe('rolling the view back to a node', () => {
     });
   });
 
+  /** A plate, then a boss, then the boss unioned onto the plate. */
+  function plateAndBoss(graph: Graph) {
+    const plateSketch = graph.addNode('test.sketch', { label: 'Plate sketch' });
+    const plate = graph.addNode('test.extrude', { label: 'Plate' });
+    const bossSketch = graph.addNode('test.sketch', { label: 'Boss sketch' });
+    const boss = graph.addNode('test.extrude', { label: 'Boss' });
+    const union = graph.addNode('test.union', { label: 'Union' });
+    graph.connect({ node: plateSketch.id, port: 'profile' }, { node: plate.id, port: 'profile' });
+    graph.connect({ node: bossSketch.id, port: 'profile' }, { node: boss.id, port: 'profile' });
+    graph.connect({ node: plate.id, port: 'solid' }, { node: union.id, port: 'base' });
+    graph.connect({ node: boss.id, port: 'solid' }, { node: union.id, port: 'tool' });
+    return { plate: plate.id, boss: boss.id };
+  }
+
+  it('keeps what was made before the marker, though only something after it reads it', () => {
+    const graph = setup();
+    const { boss } = plateAndBoss(graph);
+
+    // The plate came first; going back to the boss is going back to a model
+    // that had both.
+    expect(modes(graph, { rolledBackTo: boss })).toEqual({
+      Plate: 'model',
+      Boss: 'model',
+      Union: 'outline',
+    });
+  });
+
+  it('leaves out what was made after the marker and read only by what is absent', () => {
+    const graph = setup();
+    const { plate } = plateAndBoss(graph);
+
+    // The boss was made after the plate, and exists only to be joined to it.
+    expect(modes(graph, { rolledBackTo: plate })).toEqual({ Plate: 'model', Union: 'outline' });
+  });
+
   it('shows a profile again when what extruded it is absent', () => {
     const graph = setup();
     const { sketch } = chain(graph);
@@ -346,11 +392,13 @@ describe('a node that makes more than one body', () => {
     graph.connect({ node: sketch.id, port: 'profile' }, { node: front.id, port: 'profile' });
     graph.connect({ node: sketch.id, port: 'profile' }, { node: back.id, port: 'profile' });
 
-    // Both bores are absent and nothing else reads the split, so it goes with
-    // them; the bores are outlined as what the model becomes, the split is not
-    // outlined as well, since it is not the model either way.
+    // Both bores are absent and read every half, but the split was made
+    // before the sketch the view is at, so it had happened: both halves are
+    // the model, and the bores are outlined as what it becomes.
     expect(modes(graph, { rolledBackTo: sketch.id })).toEqual({
       Round: 'model',
+      'Split.front': 'model',
+      'Split.back': 'model',
       'Bore sketch': 'model',
       'Front bore': 'outline',
       'Back bore': 'outline',
