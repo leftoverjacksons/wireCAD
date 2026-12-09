@@ -218,6 +218,62 @@ check(
 if (shots !== null) await page.screenshot({ path: `${shots}/timeline-mid.png` });
 await page.evaluate(() => window.wirecad.rollBack(null));
 
+// ------------------------------- a sketch started while rolled back
+
+await page.evaluate(async () => {
+  window.wirecad.select(null);
+  window.wirecad.rollBack('a');
+  await window.__settle();
+});
+await page.getByRole('button', { name: 'Create Sketch', exact: true }).click();
+await page.waitForTimeout(500);
+const top = await page.evaluate(() => {
+  const s = window.wirecad.viewport.screenPositionOf({ x: 10, y: 20, z: 20 });
+  return { ...s, on: document.elementFromPoint(s.x, s.y)?.tagName ?? null, hit: window.wirecad.viewport.faceAt(s.x, s.y)?.body ?? null };
+});
+if (top.on !== 'CANVAS' || top.hit !== 'a/solid') throw new Error(`A's top is under ${top.on}, hitting ${top.hit}`);
+await page.mouse.click(top.x, top.y);
+await page.waitForTimeout(400);
+await dialog.getByRole('button', { name: 'Create', exact: true }).click();
+await page.waitForTimeout(1500);
+const drawing = await page.evaluate(async () => {
+  await window.__settle();
+  const { graph } = window.wirecad;
+  const at = window.wirecad.rolledBackTo();
+  const order = graph.allNodes().map((n) => n.id);
+  return {
+    type: at === null ? null : graph.getNode(at)?.type,
+    afterA: order.indexOf(at) > order.indexOf('a') && order.indexOf(at) < order.indexOf('b'),
+    model: window.__model(),
+  };
+});
+check(
+  'a sketch started while rolled back to A is where the view now is, right after A',
+  drawing.type === 'sketch.constrained' && drawing.afterA,
+  `${drawing.type} · after A and before B: ${drawing.afterA}`,
+);
+check(
+  'and what had happened by A is still on screen under it',
+  drawing.model.join() === 'a/solid,plate/solid',
+  drawing.model.join(),
+);
+if (shots !== null) await page.screenshot({ path: `${shots}/timeline-sketch.png` });
+await page.getByRole('button', { name: 'Finish Sketch', exact: true }).click();
+await page.waitForTimeout(800);
+const finished = await page.evaluate(async () => {
+  await window.__settle();
+  return {
+    at: window.wirecad.rolledBackTo(),
+    sketches: window.wirecad.graph.allNodes().filter((n) => n.type === 'sketch.constrained').length,
+  };
+});
+check(
+  'finished empty, the sketch goes and the view is back at A',
+  finished.at === 'a' && finished.sketches === 0,
+  `rolled back to ${finished.at} · ${finished.sketches} sketches left`,
+);
+await page.evaluate(() => window.wirecad.rollBack(null));
+
 console.log(pageErrors.length === 0 ? 'no page errors' : pageErrors.slice(0, 3));
 await browser.close();
 if (failures > 0 || pageErrors.length > 0) process.exitCode = 1;
