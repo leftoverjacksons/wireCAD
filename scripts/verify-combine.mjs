@@ -166,6 +166,114 @@ for (const [marker, wanted] of expected) {
   if (shots !== null && marker === 'a') await page.screenshot({ path: `${shots}/rollback-a.png` });
 }
 
+// ------------------------------------- a strict timeline, built into
+
+// A body of its own made after everything else: rolled back to A, it had
+// not happened yet, so it is outlined and not listed.
+await page.evaluate(async () => {
+  const { graph } = window.wirecad;
+  window.wirecad.rollBack(null);
+  graph.addNode('sketch.rectangle', { id: 'lateRect', inputs: { width: 10, height: 10, u: 80, v: 0 } });
+  graph.addNode('solid.extrude', { id: 'late', label: 'Late', inputs: { distance: 5 } });
+  graph.connect({ node: 'xy', port: 'plane' }, { node: 'lateRect', port: 'plane' });
+  graph.connect({ node: 'lateRect', port: 'profile' }, { node: 'late', port: 'profile' });
+  await window.__settle();
+});
+const late = await page.evaluate(async () => {
+  window.wirecad.rollBack('a');
+  await window.__settle();
+  return { model: window.__model(), listed: window.__listed(), outlined: window.wirecad.outlined().sort() };
+});
+check(
+  'a body made later on its own is outlined at A, and not listed',
+  late.model.join() === 'a/solid,plate/solid' &&
+    late.listed.join() === 'a/solid,plate/solid' &&
+    late.outlined.includes('late/solid'),
+  `drawn ${late.model.join()} · listed ${late.listed.join()} · outlined ${late.outlined.join()}`,
+);
+
+// Built while rolled back to A, a body goes in at that point in time: after
+// A, before B. Rolled back to it, B, C and the union had not happened.
+const built = await page.evaluate(async () => {
+  const { graph } = window.wirecad;
+  graph.addNode('sketch.rectangle', { id: 'midRect', inputs: { width: 10, height: 10, u: 80, v: 30 } });
+  graph.addNode('solid.extrude', { id: 'mid', label: 'Mid', inputs: { distance: 5 } });
+  graph.connect({ node: 'xy', port: 'plane' }, { node: 'midRect', port: 'plane' });
+  graph.connect({ node: 'midRect', port: 'profile' }, { node: 'mid', port: 'profile' });
+  const order = graph.allNodes().map((n) => n.id);
+  window.wirecad.rollBack('mid');
+  await window.__settle();
+  return {
+    after: order.slice(order.indexOf('a') + 1, order.indexOf('a') + 3).join(),
+    model: window.__model(),
+    listed: window.__listed(),
+  };
+});
+check('a body built while rolled back to A goes in right after it', built.after === 'midRect,mid', built.after);
+check(
+  'and rolled back to it, what came before is there and what came after is not',
+  built.model.join() === 'a/solid,mid/solid,plate/solid' && built.listed.join() === built.model.join(),
+  `drawn ${built.model.join()} · listed ${built.listed.join()}`,
+);
+if (shots !== null) await page.screenshot({ path: `${shots}/timeline-mid.png` });
+await page.evaluate(() => window.wirecad.rollBack(null));
+
+// ------------------------------- a sketch started while rolled back
+
+await page.evaluate(async () => {
+  window.wirecad.select(null);
+  window.wirecad.rollBack('a');
+  await window.__settle();
+});
+await page.getByRole('button', { name: 'Create Sketch', exact: true }).click();
+await page.waitForTimeout(500);
+const top = await page.evaluate(() => {
+  const s = window.wirecad.viewport.screenPositionOf({ x: 10, y: 20, z: 20 });
+  return { ...s, on: document.elementFromPoint(s.x, s.y)?.tagName ?? null, hit: window.wirecad.viewport.faceAt(s.x, s.y)?.body ?? null };
+});
+if (top.on !== 'CANVAS' || top.hit !== 'a/solid') throw new Error(`A's top is under ${top.on}, hitting ${top.hit}`);
+await page.mouse.click(top.x, top.y);
+await page.waitForTimeout(400);
+await dialog.getByRole('button', { name: 'Create', exact: true }).click();
+await page.waitForTimeout(1500);
+const drawing = await page.evaluate(async () => {
+  await window.__settle();
+  const { graph } = window.wirecad;
+  const at = window.wirecad.rolledBackTo();
+  const order = graph.allNodes().map((n) => n.id);
+  return {
+    type: at === null ? null : graph.getNode(at)?.type,
+    afterA: order.indexOf(at) > order.indexOf('a') && order.indexOf(at) < order.indexOf('b'),
+    model: window.__model(),
+  };
+});
+check(
+  'a sketch started while rolled back to A is where the view now is, right after A',
+  drawing.type === 'sketch.constrained' && drawing.afterA,
+  `${drawing.type} · after A and before B: ${drawing.afterA}`,
+);
+check(
+  'and what had happened by A is still on screen under it',
+  drawing.model.join() === 'a/solid,plate/solid',
+  drawing.model.join(),
+);
+if (shots !== null) await page.screenshot({ path: `${shots}/timeline-sketch.png` });
+await page.getByRole('button', { name: 'Finish Sketch', exact: true }).click();
+await page.waitForTimeout(800);
+const finished = await page.evaluate(async () => {
+  await window.__settle();
+  return {
+    at: window.wirecad.rolledBackTo(),
+    sketches: window.wirecad.graph.allNodes().filter((n) => n.type === 'sketch.constrained').length,
+  };
+});
+check(
+  'finished empty, the sketch goes and the view is back at A',
+  finished.at === 'a' && finished.sketches === 0,
+  `rolled back to ${finished.at} · ${finished.sketches} sketches left`,
+);
+await page.evaluate(() => window.wirecad.rollBack(null));
+
 console.log(pageErrors.length === 0 ? 'no page errors' : pageErrors.slice(0, 3));
 await browser.close();
 if (failures > 0 || pageErrors.length > 0) process.exitCode = 1;

@@ -1,6 +1,7 @@
 import './styles.css';
 import { colourOf, setBodyColour } from './core/appearance.js';
 import { bodiesOf, originOf, renameBody } from './core/bodies.js';
+import { absentAt } from './core/display.js';
 import { bodyKey, bodyOf, nodeOfBody, type BodyKey } from './core/body.js';
 import { documentToText, parseDocument } from './core/document.js';
 import { Graph } from './core/graph.js';
@@ -265,6 +266,20 @@ let rolledBackTo: NodeId | null = null;
  */
 let markerBeforeDialog: NodeId | null | undefined = undefined;
 
+/**
+ * Where the next node made while rolled back goes in the document's order:
+ * after the marker, and after whatever was made there since, so a feature
+ * built at a point in the history is put at that point in time.
+ */
+let timelineCursor: NodeId | null = null;
+/** Where the view was rolled back to when a sketch was started there. */
+let markerBeforeSketch: NodeId | null = null;
+
+/** Dims in the editor what the view treats as not having happened yet. */
+function refreshRolledBackNodes(): void {
+  editor.setRolledBack(rolledBackTo, rolledBackTo === null ? new Set() : absentAt(graph, rolledBackTo));
+}
+
 /** Looks at the model as it was at a node, or stops. */
 function setRolledBack(nodeId: NodeId | null): void {
   const marker = nodeId !== null && graph.getNode(nodeId) === undefined ? null : nodeId;
@@ -272,7 +287,8 @@ function setRolledBack(nodeId: NodeId | null): void {
 
   rolledBackTo = marker;
   dialog.setSpliceAt(marker);
-  editor.setRolledBack(marker, marker === null ? new Set() : graph.downstreamOf(marker));
+  timelineCursor = marker;
+  refreshRolledBackNodes();
   statusEl.textContent =
     marker === null
       ? 'looking at the model as it stands'
@@ -479,7 +495,14 @@ function startSketch(choice: PlaneChoice): void {
 
   history.capture();
   try {
+    const before = rolledBackTo;
     const nodeId = createSketchNode(graph, choice);
+    // Drawn at a point in the history, the sketch is the next thing to have
+    // happened there; left behind the marker, it would not be on screen.
+    if (before !== null) {
+      markerBeforeSketch = before;
+      setRolledBack(nodeId);
+    }
     applySelection(nodeId, true);
     editor.reveal(nodeId);
     document.body.classList.add('sketching');
@@ -503,6 +526,12 @@ const sketchSession = new SketchSession(viewportEl, graph, viewport, {
     [...lastMeshes.values()].filter((mesh) => mesh.kind !== 'sketch').map((mesh) => mesh.body),
   onExit: () => {
     document.body.classList.remove('sketching');
+    // A sketch left empty is taken away, and the view goes back to where it
+    // was rather than out of the history altogether.
+    if (markerBeforeSketch !== null && graph.getNode(markerBeforeSketch) !== undefined) {
+      if (rolledBackTo === null) setRolledBack(markerBeforeSketch);
+    }
+    markerBeforeSketch = null;
     // Whatever was held on screen for the sketch to measure from can go.
     requestSolve();
     // Leaving a sketch nobody drew in takes the node with it.
@@ -1702,6 +1731,14 @@ graph.subscribe((change) => {
   scheduleAutosave();
 
   if (rolledBackTo !== null && graph.getNode(rolledBackTo) === undefined) setRolledBack(null);
+  if (rolledBackTo !== null) {
+    if (change.kind === 'node-added') {
+      const cursor = timelineCursor !== null && graph.getNode(timelineCursor) !== undefined ? timelineCursor : rolledBackTo;
+      timelineCursor = change.nodeId;
+      graph.placeAfter(change.nodeId, cursor);
+    }
+    refreshRolledBackNodes();
+  }
 
   if (change.kind === 'document-replaced') {
     rebuildControls();

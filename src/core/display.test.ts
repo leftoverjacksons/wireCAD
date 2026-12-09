@@ -211,19 +211,65 @@ describe('rolling the view back to a node', () => {
     expect(modes(graph, { rolledBackTo: block })).toEqual({ Block: 'model', Round: 'outline' });
   });
 
-  it('leaves another branch alone', () => {
+  it('outlines another branch made after it, as not having happened yet', () => {
     const graph = setup();
     const { block } = chain(graph);
     const other = graph.addNode('test.sketch', { label: 'Elsewhere' });
     const apart = graph.addNode('test.extrude', { label: 'Apart' });
     graph.connect({ node: other.id, port: 'profile' }, { node: apart.id, port: 'profile' });
 
-    // The state at a node is per-branch, not a suffix of one list.
+    // A strict timeline: it was made after the block, so going back to the
+    // block goes back to before it; it is outlined as part of the model now.
     expect(modes(graph, { rolledBackTo: block })).toEqual({
       Block: 'model',
       Round: 'outline',
-      Apart: 'model',
+      Apart: 'outline',
     });
+  });
+
+  it('keeps another branch made before it', () => {
+    const graph = setup();
+    const other = graph.addNode('test.sketch', { label: 'Elsewhere' });
+    const apart = graph.addNode('test.extrude', { label: 'Apart' });
+    graph.connect({ node: other.id, port: 'profile' }, { node: apart.id, port: 'profile' });
+    const { block } = chain(graph);
+
+    expect(modes(graph, { rolledBackTo: block })).toEqual({
+      Apart: 'model',
+      Block: 'model',
+      Round: 'outline',
+    });
+  });
+
+  it('puts a node placed after the marker at that point in time', () => {
+    const graph = setup();
+    const { block } = chain(graph);
+    const other = graph.addNode('test.sketch', { label: 'Elsewhere' });
+    const apart = graph.addNode('test.extrude', { label: 'Apart' });
+    graph.connect({ node: other.id, port: 'profile' }, { node: apart.id, port: 'profile' });
+    graph.placeAfter(other.id, block);
+    graph.placeAfter(apart.id, other.id);
+
+    // Rolled back to the block, it is after it; rolled back to it, the block
+    // had happened and what was built on the block had not.
+    expect(modes(graph, { rolledBackTo: block }).Apart).toBe('outline');
+    expect(modes(graph, { rolledBackTo: apart.id })).toEqual({
+      Block: 'model',
+      Apart: 'model',
+      Round: 'outline',
+    });
+  });
+
+  it('counts what an earlier node is made from as having happened, wherever it sits', () => {
+    const graph = setup();
+    const block = graph.addNode('test.extrude', { label: 'Block' });
+    const round = graph.addNode('test.fillet', { label: 'Round' });
+    graph.connect({ node: block.id, port: 'solid' }, { node: round.id, port: 'solid' });
+    // Its profile added afterwards and wired in under it.
+    const sketch = graph.addNode('test.sketch', { label: 'Sketch' });
+    graph.connect({ node: sketch.id, port: 'profile' }, { node: block.id, port: 'profile' });
+
+    expect(modes(graph, { rolledBackTo: block.id })).toEqual({ Block: 'model', Round: 'outline' });
   });
 
   it('is the ordinary view when rolled back to the end', () => {

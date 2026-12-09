@@ -63,53 +63,37 @@ export function displayablesOf(graph: Graph, nodeId: NodeId): PortDef[] {
 /**
  * Everything a view rolled back to `marker` treats as not having happened.
  *
- * Downstream of the marker, to begin with. But also whatever was only ever
- * drawn *for* something downstream, and made after the marker: the circle a
- * bore is cut with is not part of the model before the bore — it exists for
- * the bore, and with the bore absent it would otherwise reappear as a ring
- * floating in space, because nothing is left consuming it.
+ * A strict timeline: what was made after the marker had not happened yet,
+ * nor had anything built on the marker, whenever it was made. The graph has
+ * no clock, so "after" is the document's order, which is the order nodes
+ * were made in — or, for one built while the view was rolled back, the point
+ * it was built at (`Graph.placeAfter`).
  *
- * What was made before the marker happened before it, whatever it went on to
- * be used for: a plate built first and only joined to a boss later is still
- * the plate when the view goes back to the boss. The graph has no clock, so
- * "before" is the order the nodes were added in, which is the order the
- * document keeps them in.
- *
- * Repeated passes, because a node is only left unused once everything reading
- * it is, and that can become true late.
+ * What the marker, or anything that had happened, is made from had happened
+ * too, wherever it sits in the order: a plane added later and wired in under
+ * an earlier sketch is part of that sketch.
  */
 export function absentAt(graph: Graph, marker: NodeId): Set<NodeId> {
-  const absent = graph.downstreamOf(marker);
   const nodes = graph.allNodes();
   const made = nodes.findIndex((node) => node.id === marker);
-  const earlier = new Set(nodes.slice(0, made).map((node) => node.id));
+  const later = graph.downstreamOf(marker);
 
-  let changed = true;
-  while (changed) {
-    changed = false;
-    for (const node of graph.allNodes()) {
-      if (node.id === marker || absent.has(node.id) || earlier.has(node.id)) continue;
-
-      const displayables = displayablesOf(graph, node.id);
-      if (displayables.length === 0) continue;
-
-      // A node is left unused only when every body it makes is: one half of a
-      // split that nothing reads still stands on its own.
-      const unused = displayables.every((displayable) => {
-        const consumers = graph
-          .outgoingEdges(node.id)
-          .filter((edge) => edge.from.port === displayable.id);
-        // Nothing was reading it in the first place, so it stands on its own.
-        return consumers.length > 0 && consumers.every((edge) => absent.has(edge.to.node));
-      });
-      if (!unused) continue;
-
-      absent.add(node.id);
-      changed = true;
+  const happened = new Set<NodeId>();
+  const stack: NodeId[] = [];
+  for (const [index, node] of nodes.entries()) {
+    if (index > made || later.has(node.id)) continue;
+    happened.add(node.id);
+    stack.push(node.id);
+  }
+  while (stack.length > 0) {
+    for (const edge of graph.incomingEdges(stack.pop()!)) {
+      if (happened.has(edge.from.node)) continue;
+      happened.add(edge.from.node);
+      stack.push(edge.from.node);
     }
   }
 
-  return absent;
+  return new Set(nodes.filter((node) => !happened.has(node.id)).map((node) => node.id));
 }
 
 export function planDisplay(graph: Graph, options: DisplayOptions = {}): Map<BodyKey, Shown> {

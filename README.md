@@ -620,20 +620,20 @@ stays cached, so it is cheap to adjust a radius and try again.
   recomputed to do it. Every node's output is a value that already exists after
   a solve — the block before the bore did not stop existing when the bore was
   cut — so rolling back only changes what is drawn, and *Return to now* is
-  immediate. Because this is a graph rather than a list, the state at a node is
-  exact and per-branch: a body built elsewhere is not affected by looking back
-  along this one, and a sketch that exists only for an absent feature stays away
-  with it rather than reappearing as a ring floating in space — when it was
-  made after the point looked at. Whatever was made before that point had
-  happened by then, and is shown even if it is only used later: rolled back
-  to a boss, the plate it is later joined to is there. A graph has no clock,
-  so "before" is the order the nodes were added in. The Structure
-  panel lists the bodies as they were there, by the same rule as the view: a
-  body made later is not listed, and one a later feature changed is listed as
-  it stood.
+  immediate. The history is a strict timeline: what was made after the node
+  had not happened yet, wherever in the graph it sits, so a body on a branch
+  of its own made later is outlined along with what is built on the node, and
+  a sketch made later for some later feature is not there at all. A graph has
+  no clock, so the order is the order nodes were added in, kept in the
+  document; whatever an earlier node is made from counts as earlier, even an
+  input added later and wired in under it. The Structure panel lists the
+  bodies as they were there, and the node editor dims what had not happened.
 - **Building at a point in the history** — a feature made while the view is
   rolled back goes *in* at that point rather than onto the end of the chain, and
-  the view stays there so the next one follows it. This is the same splice that
+  the view stays there so the next one follows it. It goes in at that point in
+  time too: it is put in the document's order right after the node rolled back
+  to, before everything made later. A sketch started there moves the view on
+  to itself, so it is on screen while it is drawn. This is the same splice that
   moving a body uses, and it is the general answer to where a new feature
   belongs: at the marker, or at the end when there is no marker.
 - **Deleting from the middle** — *Delete* takes the node out and joins what it
