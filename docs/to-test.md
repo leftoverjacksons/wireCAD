@@ -9,7 +9,20 @@ test*.
 
 ## To test
 
-### Rolling back is a strict timeline (this change)
+### A body operand lights whole bodies (this change)
+
+- [ ] **Solid → Union** with the plate selected: the plate is tinted cyan all
+      over, as the dialog's base. Move the pointer over a block: the whole
+      block lights cyan, not the face under the pointer.
+- [ ] Click the block: no face lights. The preview then stands in for the
+      plate and the block; hovering it lights nothing, since a click there is
+      refused.
+- [ ] The same in Cut, Intersect, Split Body's *Body*, Mirror's *Body* and an
+      Extrude's *Target*. Thicken, and Mirror's *Faces*, still light the
+      face, which is what they take.
+- [ ] An ordinary click with no dialog up still selects as before.
+
+### Rolling back is a strict timeline (pull request 74)
 
 - [ ] Build a plate, then a boss, then union the boss onto the plate, then a
       separate block somewhere else. *Roll back to here* on the boss: the
@@ -24,11 +37,6 @@ test*.
       outline (it was made later).
 - [ ] Rolled back, start a sketch and finish it empty: the view stays rolled
       back where it was.
-
-### Rolling back shows everything built before that point (pull request 73)
-
-- [ ] Build a plate, then a boss, then union the boss onto the plate. *Roll
-      back to here* on the boss: the plate is there, solid, beside the boss.
 
 ### A plane lying in a face no longer streaks it (pull request 72)
 
@@ -123,14 +131,14 @@ test*.
 - [ ] Something it should refuse: a curved surface thickened inward by more
       than its radius says so in the node, rather than making a wrong solid.
 
-### A message in the node editor's corner stays up its full time (this change)
+### A message in the node editor's corner stays up its full time (pull request 65)
 
 - [ ] Pick Body profile and Bore (one inside a group, one outside), press
       Ctrl+G, then within two seconds pick a set that skips a node and press
       Ctrl+G again. The second refusal stays up about two seconds, rather
       than giving way to the zoom readout when the first one's time runs out.
 
-### A body's colour (this change)
+### A body's colour (pull request 64)
 
 - [ ] The round swatch on a body's row in the Structure panel opens the
       colour picker; the body changes colour as you drag in it.

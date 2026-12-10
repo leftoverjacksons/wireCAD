@@ -443,6 +443,8 @@ const dialog = new FeatureDialog(viewportEl, graph, {
     requestSolve();
   },
   onClosed: () => {
+    viewport.setPickedBodies([]);
+    viewport.setBodyPicking(false);
     editPins = [];
     pickedEdges = null;
     viewport.clearChosenEdges();
@@ -465,6 +467,7 @@ const dialog = new FeatureDialog(viewportEl, graph, {
     const profiles = armed ? dialog.profileCandidates : [];
     viewport.setProfilePicking(profiles.length > 0);
     viewport.setPlanePicking(armed && dialog.armedType === 'plane');
+    viewport.setBodyPicking(armed && dialog.wantsBody, dialog.previewNodes());
     if (profiles.join() !== profilePins.join()) {
       profilePins = profiles;
       requestSolve();
@@ -472,10 +475,15 @@ const dialog = new FeatureDialog(viewportEl, graph, {
   },
   // The preview is in the graph already, so showing it is an ordinary solve.
   onPreviewChanged: (nodeId) => {
+    viewport.setBodyPicking(dialog.isArmed && dialog.wantsBody, dialog.previewNodes());
     refreshDragHandle(nodeId);
     requestSolve();
   },
   onSketch: (choice) => startSketch(choice),
+  onPicksChanged: () => {
+    viewport.setPickedBodies(dialog.pickedBodies);
+    viewport.setBodyPicking(dialog.isArmed && dialog.wantsBody, dialog.previewNodes());
+  },
 });
 
 /**
@@ -1410,7 +1418,8 @@ viewport.canvas.addEventListener('pointermove', (event) => {
 });
 
 viewport.onPick((hit) => {
-  viewport.setFaceHighlight(hit);
+  // A click that hands a dialog a whole body lights the body, not the face.
+  viewport.setFaceHighlight(dialog.isArmed && dialog.wantsBody ? null : hit);
   if (hit === null) {
     applySelection(null, true);
     return;

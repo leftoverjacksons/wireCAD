@@ -37,6 +37,8 @@ export interface FeatureDialogCallbacks {
   onPreviewChanged(nodeId: NodeId | null): void;
   /** A sketch feature hands its plane off to interactive drawing. */
   onSketch(choice: PlaneChoice): void;
+  /** What is chosen, or what the armed slot wants, may have changed. */
+  onPicksChanged?(): void;
 }
 
 export interface PickedFace {
@@ -180,6 +182,39 @@ export class FeatureDialog {
     const operand = spec.operands.find((o) => o.id === this.armedOperand);
     if (operand?.type !== 'sketch') return [];
     return [...new Set(candidatesFor(this.graph, 'sketch', this.previewNodes()).map((c) => c.nodeId))];
+  }
+
+  /**
+   * True while the armed slot takes a whole body — a Union's base or tools —
+   * so a click anywhere on a body takes all of it. A slot that copies a face
+   * off a solid takes a face, and says so by lighting the face.
+   */
+  get wantsBody(): boolean {
+    const spec = this.spec;
+    if (spec === null || this.armedOperand === null) return false;
+    const operand = spec.operands.find((o) => o.id === this.armedOperand);
+    return operand?.type === 'geometry' && operand.copiesFace !== true;
+  }
+
+  /** The bodies chosen so far for the operands that take bodies. */
+  get pickedBodies(): { node: NodeId; port?: PortId }[] {
+    const spec = this.spec;
+    if (spec === null) return [];
+    const bodies: { node: NodeId; port?: PortId }[] = [];
+    for (const operand of spec.operands) {
+      if (operand.type !== 'geometry') continue;
+      const first = this.chosen.get(operand.id);
+      const all = [
+        ...(first === undefined ? [] : [first]),
+        ...(this.takesBodies(operand) ? this.moreBodies : []),
+      ];
+      for (const choice of all) {
+        if (choice.kind !== 'node') continue;
+        const source = outputPortFor(this.graph, choice.nodeId, 'geometry', choice.port);
+        bodies.push(source === null ? { node: choice.nodeId, port: choice.port } : source);
+      }
+    }
+    return bodies;
   }
 
   /** True while the armed slot wants edges rather than a body or a face. */
@@ -468,7 +503,8 @@ export class FeatureDialog {
   }
 
   /** Nodes the preview put in the graph, which are not operands to choose from. */
-  private previewNodes(): Set<NodeId> {
+  /** This feature's own nodes, which a click cannot hand back to it. */
+  previewNodes(): Set<NodeId> {
     if (this.editing !== null) return new Set([this.editing.nodeId]);
     return new Set(this.preview === null ? [] : [this.preview.nodeId, ...this.preview.created]);
   }
@@ -1179,6 +1215,7 @@ export class FeatureDialog {
   private render(): void {
     const spec = this.spec;
     if (spec === null) return;
+    this.callbacks.onPicksChanged?.();
 
     this.element.hidden = false;
     this.element.replaceChildren();
