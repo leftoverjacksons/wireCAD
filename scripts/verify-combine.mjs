@@ -98,6 +98,31 @@ await page.locator('.toolbar-tabs').getByRole('button', { name: 'Solid', exact: 
 await page.getByRole('button', { name: 'Union', exact: true }).click();
 await dialog.waitFor({ state: 'visible', timeout: 10_000 });
 
+// Asked for a body, the view lights bodies, not faces: the base taken from
+// the selection, the body under the pointer, and each body once clicked.
+{
+  const before = await page.evaluate(() => window.wirecad.viewport.tintsShown());
+  check(
+    'the base taken from the selection is lit whole',
+    before.picked.includes('plate/solid') && before.faces.length === 0,
+    JSON.stringify(before),
+  );
+  const at = await page.evaluate(() => window.wirecad.viewport.screenPositionOf({ x: 10, y: 20, z: 20 }));
+  await page.mouse.move(at.x - 3, at.y - 3);
+  await page.mouse.move(at.x, at.y, { steps: 2 });
+  await page.waitForTimeout(200);
+  const hover = await page.evaluate(() => ({
+    hovered: window.wirecad.viewport.hoveredBodyShown(),
+    tints: window.wirecad.viewport.tintsShown(),
+  }));
+  check(
+    'hovering a block while Tools waits lights the whole block',
+    hover.hovered === 'a/solid' && hover.tints.picked.includes('a/solid') && hover.tints.faces.length === 0,
+    JSON.stringify(hover),
+  );
+  if (shots !== null) await page.screenshot({ path: `${shots}/union-hover.png` });
+}
+
 for (const [id, centre] of [['a', { x: 10, y: 20, z: 20 }], ['b', { x: 30, y: 20, z: 20 }], ['c', { x: 50, y: 20, z: 20 }]]) {
   const at = await page.evaluate((p) => {
     const s = window.wirecad.viewport.screenPositionOf(p);
@@ -106,7 +131,28 @@ for (const [id, centre] of [['a', { x: 10, y: 20, z: 20 }], ['b', { x: 30, y: 20
   if (at.on !== 'CANVAS' || at.hit !== `${id}/solid`) throw new Error(`block ${id}'s top is under ${at.on}, hitting ${at.hit}`);
   await page.mouse.click(at.x, at.y);
   await page.waitForTimeout(400);
+  const tints = await page.evaluate(() => window.wirecad.viewport.tintsShown());
+  if (shots !== null && id === 'a') await page.screenshot({ path: `${shots}/union-first-tool.png` });
+  if (id === 'a') {
+    await page.waitForTimeout(800);
+    await page.evaluate(() => window.__settle());
+    const plate = await page.evaluate(() => window.wirecad.viewport.screenPositionOf({ x: 30, y: 5, z: 10 }));
+    await page.mouse.move(plate.x - 3, plate.y);
+    await page.mouse.move(plate.x, plate.y, { steps: 2 });
+    await page.waitForTimeout(200);
+    const over = await page.evaluate((p) => ({
+      hit: window.wirecad.viewport.faceAt(p.x, p.y)?.nodeId ?? null,
+      hovered: window.wirecad.viewport.hoveredBodyShown(),
+    }), plate);
+    check(
+      'the preview under the pointer is not lit, since a click there is refused',
+      over.hit !== null && over.hit.startsWith('n') && over.hovered === null,
+      JSON.stringify(over),
+    );
+  }
+  if (tints.faces.length > 0) throw new Error(`clicking block ${id} for a tool lit a face: ${tints.faces}`);
 }
+check('no click on a tool lit a face of it', true, 'faces stayed unlit');
 const chip = await row('Tools').locator('.feature-chip').textContent();
 check('three blocks clicked are three tools', chip === '3 bodies', chip);
 await page.waitForTimeout(800);

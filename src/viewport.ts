@@ -258,10 +258,17 @@ export class Viewport {
   private readonly faceTint = tint(0x5cecff, 0.8);
   /** The ghost's colour, for faces picked out on the model itself. */
   private readonly litTint = tint(0xa78bfa, 0.65);
+  /**
+   * A body a dialog has taken, or would take on a click: the picked face's
+   * colour, lighter, since it covers the whole body. The selection's warm
+   * tint is all but lost on the default orange.
+   */
+  private readonly pickTint = tint(0x5cecff, 0.45);
   private readonly tintOpacity = new Map<THREE.Material, number>([
     [this.bodyTint, 0.3],
     [this.faceTint, 0.8],
     [this.litTint, 0.65],
+    [this.pickTint, 0.45],
   ]);
   /**
    * Per body, the triangles to tint: its own geometry object sharing the body's
@@ -317,6 +324,17 @@ export class Viewport {
   /** While a dialog waits for a plane: a drawn plane wins over a body behind it. */
   private planePicking = false;
   private hoveredSketch: BodyKey | null = null;
+  /**
+   * While a dialog asks for a body rather than a face — what Union, Cut and
+   * Intersect take — the body under the pointer lights whole, and so do those
+   * already chosen: a click there takes the body, and a face lit on it would
+   * say otherwise.
+   */
+  private bodyPicking = false;
+  /** Nodes whose bodies a click would be refused: the dialog's own preview. */
+  private unpickable: ReadonlySet<NodeId> = new Set();
+  private hoveredBody: BodyKey | null = null;
+  private pickedBodies: readonly Highlight[] = [];
   /**
    * Pushed away from the camera, so a plane lying in a face is consistently
    * behind it. Without that the two tie in the depth test, and which wins
@@ -895,6 +913,9 @@ export class Viewport {
       this.setHoveredSketch(
         pointing && this.profilePicking ? (this.sketchAt(event.clientX, event.clientY)?.body ?? null) : null,
       );
+      this.setHoveredBody(
+        pointing && this.bodyPicking ? this.bodyUnder(event.clientX, event.clientY) : null,
+      );
     });
 
     const release = (event: PointerEvent) => {
@@ -1027,10 +1048,23 @@ export class Viewport {
 
   /** Whether the selection takes in this body. */
   private isHighlighted(body: BodyKey): boolean {
-    const highlighted = this.highlighted;
-    if (highlighted === null) return false;
     const { nodeId, portId } = this.ownerOf(body);
-    return nodeId === highlighted.node && (highlighted.port === undefined || highlighted.port === portId);
+    const takes = (target: Highlight | null): boolean =>
+      target !== null &&
+      nodeId === target.node &&
+      (target.port === undefined || target.port === portId);
+    return takes(this.highlighted);
+  }
+
+  /** Whether a dialog has taken this body, or would on a click. */
+  private isPicked(body: BodyKey): boolean {
+    const { nodeId, portId } = this.ownerOf(body);
+    return (
+      this.hoveredBody === body ||
+      this.pickedBodies.some(
+        (target) => nodeId === target.node && (target.port === undefined || target.port === portId),
+      )
+    );
   }
 
   onPick(listener: (hit: FaceHit | null) => void): void {
@@ -1176,6 +1210,70 @@ export class Viewport {
       this.applyMaterials(key);
       this.applyEdgeMaterials(key);
     }
+  }
+
+  /** Whether the armed operand wants a whole body, so hovering lights one. */
+  setBodyPicking(on: boolean, unpickable: ReadonlySet<NodeId> = new Set()): void {
+    this.bodyPicking = on;
+    this.unpickable = unpickable;
+    if (!on) this.setHoveredBody(null);
+  }
+
+  /** The bodies a dialog has chosen so far, lit whole while it is up. */
+  setPickedBodies(targets: readonly Highlight[]): void {
+    const signature = (list: readonly Highlight[]): string =>
+      list.map((target) => `${target.node}/${target.port ?? ''}`).join(',');
+    if (signature(targets) === signature(this.pickedBodies)) return;
+    this.pickedBodies = targets.map((target) => ({ ...target }));
+    for (const key of this.meshes.keys()) this.applyMaterials(key);
+  }
+
+  /** A solid or a sheet under the pointer: what a click would hand a body operand. */
+  private bodyUnder(clientX: number, clientY: number): BodyKey | null {
+    if (this.datumAt(clientX, clientY) !== null) return null;
+    const hit = this.faceAt(clientX, clientY);
+    if (hit === null || !this.isBody(hit.body) || this.unpickable.has(hit.nodeId)) return null;
+    return hit.body;
+  }
+
+  private setHoveredBody(body: BodyKey | null): void {
+    if (this.hoveredBody === body) return;
+    const previous = this.hoveredBody;
+    this.hoveredBody = body;
+    for (const key of [previous, body]) if (key !== null) this.applyMaterials(key);
+  }
+
+  /**
+   * What the overlay pass is tinting, for a test to ask: the bodies lit whole
+   * as selected, those lit whole as a dialog's picks, and the faces lit on
+   * their own, as `body#face`.
+   */
+  tintsShown(): { whole: BodyKey[]; picked: BodyKey[]; faces: string[] } {
+    const whole: BodyKey[] = [];
+    const picked: BodyKey[] = [];
+    const faces: string[] = [];
+    for (const [key, overlay] of this.tints) {
+      if (!overlay.visible) continue;
+      const lit = this.faces.get(key) ?? [];
+      const groups = overlay.geometry.groups;
+      const covers = (slot: number): boolean => {
+        const count = groups.filter((group) => group.materialIndex === slot).length;
+        return count > 0 && (lit.length === 0 || count === lit.length);
+      };
+      if (covers(0)) whole.push(key);
+      if (covers(3)) picked.push(key);
+      for (const group of groups) {
+        if (group.materialIndex !== 1) continue;
+        const index = lit.findIndex((face) => face.triangleStart * 3 === group.start);
+        faces.push(`${key}#${index}`);
+      }
+    }
+    return { whole: whole.sort(), picked: picked.sort(), faces: faces.sort() };
+  }
+
+  /** The body lit by the pointer, for a test to ask. */
+  hoveredBodyShown(): BodyKey | null {
+    return this.hoveredBody;
   }
 
   /** The sketch lit by the pointer, for a test to ask. */
@@ -2184,15 +2282,22 @@ export class Viewport {
         : -1;
     const lit =
       this.litFaces === nodeOfBody(key) ? new Set(this.featureFaces.get(key) ?? []) : null;
+    const picked = this.isPicked(key);
     const whole = this.isHighlighted(key);
-    const anything = highlightable && (whole || hot >= 0 || (lit !== null && lit.size > 0));
+    const anything =
+      highlightable && (picked || whole || hot >= 0 || (lit !== null && lit.size > 0));
 
     if (!anything) {
       if (overlay !== undefined) overlay.visible = false;
       return;
     }
     if (overlay === undefined) {
-      overlay = new THREE.Mesh(new THREE.BufferGeometry(), [this.bodyTint, this.faceTint, this.litTint]);
+      overlay = new THREE.Mesh(new THREE.BufferGeometry(), [
+        this.bodyTint,
+        this.faceTint,
+        this.litTint,
+        this.pickTint,
+      ]);
       // After the sketches, before the edges.
       overlay.renderOrder = 1;
       this.tints.set(key, overlay);
@@ -2210,11 +2315,12 @@ export class Viewport {
     }
     geometry.clearGroups();
     if (faces.length === 0) {
-      if (whole) geometry.addGroup(0, Infinity, 0);
+      if (picked || whole) geometry.addGroup(0, Infinity, picked ? 3 : 0);
     } else {
       for (let index = 0; index < faces.length; index++) {
         const face = faces[index]!;
-        const slot = index === hot ? 1 : (lit?.has(index) ?? false) ? 2 : whole ? 0 : -1;
+        const slot =
+          index === hot ? 1 : (lit?.has(index) ?? false) ? 2 : picked ? 3 : whole ? 0 : -1;
         if (slot >= 0) geometry.addGroup(face.triangleStart * 3, face.triangleCount * 3, slot);
       }
     }
