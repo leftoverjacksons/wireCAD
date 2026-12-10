@@ -9,7 +9,26 @@ test*.
 
 ## To test
 
-### A body operand lights whole bodies (this change)
+### Faces and edges are a list you can add to and take from (this change)
+
+- [ ] **Solid → Fillet**, click two edges: each is listed under *Edges*,
+      numbered, with a ×. × drops one; clicking an edge already in the list
+      drops it too, including the one you clicked last (the radius arrow
+      stands on it, and used to swallow that click).
+- [ ] Press *picking…* to stop, then *pick* again and click another edge:
+      it is added to the list rather than starting over.
+- [ ] Point at an entry in the list: its edge lights in the view.
+- [ ] Reopen the fillet (right-click → Edit): its edges are listed and lit.
+      Press *pick*, add an edge, drop another; the model follows as you go.
+      *Done* keeps the new set, *Cancel* puts the old one back.
+- [ ] The same for **Shell**'s open faces, new and reopened. Dropping every
+      face and pressing *Done* is refused with *Pick at least one face*.
+- [ ] A fillet whose list is out as an Edge Selection node (*expand* on the
+      node): editing it in the dialog changes that node's list.
+- [ ] While editing, clicking a different body is refused: what the feature
+      is built on is still rewired in the graph.
+
+### A body operand lights whole bodies (pull request 75)
 
 - [ ] **Solid → Union** with the plate selected: the plate is tinted cyan all
       over, as the dialog's base. Move the pointer over a block: the whole

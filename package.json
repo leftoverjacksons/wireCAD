@@ -41,7 +41,8 @@
     "verify:popout": "node scripts/verify-popout.mjs",
     "verify:stitch": "node scripts/verify-stitch.mjs",
     "verify:mirror": "node scripts/verify-mirror.mjs",
-    "verify:combine": "node scripts/verify-combine.mjs"
+    "verify:combine": "node scripts/verify-combine.mjs",
+    "verify:lists": "node scripts/verify-lists.mjs"
   },
   "devDependencies": {
     "@types/node": "^22.20.3",

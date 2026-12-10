@@ -54,7 +54,7 @@ import { SketchSession } from './ui/sketch-session.js';
 import { pickColour } from './ui/colour-picker.js';
 import { StructurePanel, type StructureEntry } from './ui/structure.js';
 import { PIECE_TYPE, ensurePieces } from './core/pieces.js';
-import { foldAllLists, listRefs } from './core/lists.js';
+import { foldAllLists } from './core/lists.js';
 import { LiveLayout } from './ui/live-layout.js';
 import { unitOfGroup } from './ui/rollup.js';
 import { actionGlyph, brandMark } from './ui/icons.js';
@@ -480,6 +480,14 @@ const dialog = new FeatureDialog(viewportEl, graph, {
     requestSolve();
   },
   onSketch: (choice) => startSketch(choice),
+  onEdgeHover: (edge) => {
+    if (edge === null) {
+      viewport.setHoveredEdge(null);
+      return;
+    }
+    const { node, port } = bodyOf(edge.body);
+    viewport.setHoveredEdge({ body: edge.body, nodeId: node, portId: port, edgeIndex: edge.index });
+  },
   onPicksChanged: () => {
     viewport.setPickedBodies(dialog.pickedBodies);
     viewport.setBodyPicking(dialog.isArmed && dialog.wantsBody, dialog.previewNodes());
@@ -1385,7 +1393,9 @@ function describePickedFace(hit: FaceHit): PickedFace | null {
 
 dialog.onEdgesChanged((choice) => {
   const body = choice === null ? null : bodyFor(graph, choice.nodeId, choice.port);
-  pickedEdges = body === null ? null : { body, indices: [...choice!.picks.keys()] };
+  // An edge read back for an edit and not yet found on the mesh has no index.
+  pickedEdges =
+    body === null ? null : { body, indices: [...choice!.picks.keys()].filter((index) => index >= 0) };
   viewport.clearChosenEdges();
   if (pickedEdges !== null) viewport.setChosenEdges(pickedEdges.body, pickedEdges.indices);
 
@@ -1834,24 +1844,15 @@ function dialogOperandNodes(): NodeId[] {
  * At the time they were picked this came from the picking itself. Reopened, it
  * has to be read back out of the graph and matched against the body as it
  * stands now — the same matching a solve does, so the set shown is the set the
- * feature will actually round.
+ * feature will actually round. Once placed, they are the dialog's own picks,
+ * clicked in and out like new ones.
  */
-function editedEdgeSelection(): { body: BodyKey; indices: number[] } | null {
-  const spec = dialog.feature;
-  const nodeId = dialog.previewNodeId;
-  if (!dialog.isEditing || spec === null || nodeId === null) return null;
-
-  const operand = spec.operands.find((candidate) => candidate.type === 'edges');
-  if (operand === undefined) return null;
-
-  const body = dialog.operandBody(operand.id);
-  if (body === null) return null;
-  const stored = listRefs(graph, nodeId, 'edges');
-  const edges = viewport.edgesOf(body);
-  if (stored.length === 0 || edges === undefined) return null;
-
-  const refs = unpackEdgeRefs(stored);
-  return { body, indices: matchEdgeRefs(edges, refs).filter((index) => index >= 0) };
+function placeEditedEdges(): void {
+  const unplaced = dialog.unplacedEdges;
+  if (unplaced === null) return;
+  const edges = viewport.edgesOf(unplaced.body);
+  if (edges === undefined) return;
+  dialog.placeEdges(matchEdgeRefs(edges, unplaced.refs));
 }
 
 function requestSolve(): void {
@@ -1979,11 +1980,7 @@ worker.onmessage = (event: MessageEvent<WorkerToMain>) => {
   // which is also where its arrow sits. Both need that body meshed, so this
   // waits for the solve that pinned it rather than happening as the dialog
   // opens.
-  const editedEdges = editedEdgeSelection();
-  if (editedEdges !== null) {
-    pickedEdges = editedEdges;
-    viewport.setChosenEdges(editedEdges.body, editedEdges.indices);
-  }
+  placeEditedEdges();
 
   // A handle placed against the model needs the model: the first mesh for a
   // preview arrives after the preview itself, and the arrows wait for it.

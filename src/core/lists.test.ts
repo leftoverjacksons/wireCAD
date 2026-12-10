@@ -8,6 +8,7 @@ import {
   foldList,
   foldRefusal,
   listRefs,
+  setListRefs,
 } from './lists.js';
 import { NodeRegistry } from './registry.js';
 import { edgeSchemas } from '../nodes/edges.js';
@@ -106,5 +107,33 @@ describe('a shell’s open faces, kept on the shell', () => {
   it('shows its four numbers as one row, not four', () => {
     const shown = shellSchema.inputs.filter((port) => port.hidden !== true).map((port) => port.id);
     expect(shown).toEqual(['solid', 'thickness', 'open']);
+  });
+});
+
+describe('a list changed from a dialog', () => {
+  const ONE_EDGE = TWO_EDGES.slice(0, 7);
+
+  it('is written to the feature while it is folded', () => {
+    const graph = setup();
+    const fillet = graph.addNode('solid.fillet', { inputs: { edges: TWO_EDGES } });
+    setListRefs(graph, fillet.id, 'edges', ONE_EDGE);
+    expect(listRefs(graph, fillet.id, 'edges')).toEqual(ONE_EDGE);
+  });
+
+  it('is written to its node while it is out, so the node and the feature agree', () => {
+    const graph = setup();
+    const fillet = graph.addNode('solid.fillet', { inputs: { edges: TWO_EDGES } });
+    const out = expandList(graph, fillet.id, 'edges')!;
+    setListRefs(graph, fillet.id, 'edges', ONE_EDGE);
+    expect(graph.inputValue(out, 'refs')).toEqual(ONE_EDGE);
+    expect(listRefs(graph, fillet.id, 'edges')).toEqual(ONE_EDGE);
+  });
+
+  it('of a shell’s faces, keeps the first in its own four inputs and the rest after', () => {
+    const graph = setup();
+    const shell = graph.addNode('solid.shell', {});
+    setListRefs(graph, shell.id, 'open', [0, 0, 1, 0, 1, 0, 0, 2]);
+    expect(listRefs(graph, shell.id, 'open')).toEqual([0, 0, 1, 0, 1, 0, 0, 2]);
+    expect(graph.inputValue(shell.id, 'faces')).toEqual([1, 0, 0, 2]);
   });
 });

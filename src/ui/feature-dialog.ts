@@ -2,14 +2,15 @@ import { givenName } from '../core/bodies.js';
 import { bodyKey, bodyOf, type BodyKey } from '../core/body.js';
 import type { Graph } from '../core/graph.js';
 import { removeAndHeal } from '../core/rewire.js';
-import { listRefs } from '../core/lists.js';
+import { listOfNode, listRefs, setListRefs } from '../core/lists.js';
 import { PIECE_TYPE, addPieces, defaultPieceName, piecesOf } from '../core/pieces.js';
 import type { NodeId, PortId, PortRef, Value, Vec3 } from '../core/types.js';
 import type { FeatureSpec, OperandSpec, PlaneChoice, TextSpec } from './features.js';
 import type { EdgeRef } from '../nodes/edges.js';
 import type { FaceRef } from '../nodes/faceref.js';
-import { packEdgeRefs } from '../nodes/edges.js';
+import { packEdgeRefs, unpackEdgeRefs } from '../nodes/edges.js';
 import {
+  FACE_SELECTOR_PORTS,
   buildFeature,
   candidatesFor,
   placeDownstream,
@@ -39,6 +40,8 @@ export interface FeatureDialogCallbacks {
   onSketch(choice: PlaneChoice): void;
   /** What is chosen, or what the armed slot wants, may have changed. */
   onPicksChanged?(): void;
+  /** The pointer is over a picked edge in the list, or has left the list. */
+  onEdgeHover?(edge: { body: BodyKey; index: number } | null): void;
 }
 
 export interface PickedFace {
@@ -59,6 +62,11 @@ interface EdgeChoice {
   nodeId: NodeId;
   /** Which of the node's bodies, for a node making more than one. */
   port?: PortId;
+  /**
+   * By the edge's index on the body's mesh. An edge read back from a node
+   * being edited has no index until the body is meshed and the reference
+   * matched to it; until then it is keyed by a negative number of its own.
+   */
   picks: Map<number, EdgeRef>;
 }
 
@@ -102,6 +110,8 @@ export class FeatureDialog {
   private armedOperand: string | null = null;
   private message: HTMLElement | null = null;
   private edges: EdgeChoice | null = null;
+  /** Whether the edges read back for an edit have been looked for on the mesh. */
+  private edgesPlaced = false;
   private edgeListener: ((choice: EdgeChoice | null) => void) | null = null;
   /** What the feature currently looks like, standing in the graph already. */
   private preview: { nodeId: NodeId; created: NodeId[] } | null = null;
@@ -112,7 +122,14 @@ export class FeatureDialog {
    * changed. So there is no preview to take back out, and Cancel is a matter of
    * putting the numbers back where they were.
    */
-  private editing: { nodeId: NodeId; before: Map<string, number | string> } | null = null;
+  private editing: {
+    nodeId: NodeId;
+    before: Map<string, number | string>;
+    /** The face or edge lists it held, by the port they are on. */
+    lists: Map<PortId, number[]>;
+    /** The body each of those lists was picked off, which picking stays on. */
+    sources: Map<string, { nodeId: NodeId; port?: PortId }>;
+  } | null = null;
   /** Whether the history snapshot taken before the first preview still stands. */
   private captured = false;
   private failure: string | null = null;
@@ -229,6 +246,42 @@ export class FeatureDialog {
   }
 
   /**
+   * The edges read back from a node being edited and not yet found on its
+   * body's mesh, with the body to look for them on.
+   */
+  get unplacedEdges(): { body: BodyKey; refs: EdgeRef[] } | null {
+    const edges = this.edges;
+    if (edges === null || this.edgesPlaced) return null;
+    const refs = [...edges.picks].filter(([key]) => key < 0).map(([, ref]) => ref);
+    if (refs.length === 0) return null;
+    const source = outputPortFor(this.graph, edges.nodeId, 'geometry', edges.port);
+    return source === null ? null : { body: bodyKey(source.node, source.port), refs };
+  }
+
+  /**
+   * Where on the mesh each of `unplacedEdges` is, in its order: -1 for one no
+   * longer there, which stays listed so it can be dropped.
+   */
+  placeEdges(indices: readonly number[]): void {
+    const edges = this.edges;
+    if (edges === null) return;
+    this.edgesPlaced = true;
+    let at = 0;
+    const picks = new Map<number, EdgeRef>();
+    for (const [key, ref] of edges.picks) {
+      if (key >= 0) {
+        picks.set(key, ref);
+        continue;
+      }
+      const index = indices[at++] ?? -1;
+      picks.set(index >= 0 && !picks.has(index) ? index : key, ref);
+    }
+    edges.picks = picks;
+    this.edgeListener?.(edges);
+    this.render();
+  }
+
+  /**
    * Where in the history a new feature belongs.
    *
    * Building while the view is rolled back to a node puts the feature in at
@@ -302,6 +355,7 @@ export class FeatureDialog {
     this.choices.clear();
     this.armedOperand = null;
     this.edges = null;
+    this.edgesPlaced = false;
     this.edgeListener?.(null);
 
     // The values as the node actually answers for them, which is its literal
@@ -325,10 +379,14 @@ export class FeatureDialog {
       before.set(text.id, value);
     }
 
-    this.editing = { nodeId, before };
+    const lists = new Map<PortId, number[]>();
+    const list = listOfNode(this.graph, nodeId);
+    if (list !== null) lists.set(list.port, listRefs(this.graph, nodeId, list.port));
+    this.editing = { nodeId, before, lists, sources: new Map() };
     this.loadOperands(spec, nodeId);
     this.render();
     this.callbacks.onArmedChanged(false);
+    if (this.edges !== null) this.edgeListener?.(this.edges);
     this.callbacks.onPreviewChanged(nodeId);
     return true;
   }
@@ -348,29 +406,33 @@ export class FeatureDialog {
       const wire = this.graph.incomingEdge(nodeId, operand.id);
       if (wire === undefined) continue;
 
+      this.editing?.sources.set(operand.id, { nodeId: wire.from.node, port: wire.from.port });
+
       if (operand.type === 'face') {
-        this.chosen.set(operand.id, {
-          kind: 'face',
-          nodeId: wire.from.node,
-          port: wire.from.port,
-          normal: {
-            x: Number(this.graph.inputValue(nodeId, 'nx') ?? 0),
-            y: Number(this.graph.inputValue(nodeId, 'ny') ?? 0),
-            z: Number(this.graph.inputValue(nodeId, 'nz') ?? 0),
-          },
-          rank: Number(this.graph.inputValue(nodeId, 'rank') ?? 0),
-        });
-        if (operand.many === true) {
-          const stored = this.graph.inputValue(nodeId, 'faces');
-          const list = Array.isArray(stored) ? stored.map((value) => Number(value)) : [];
-          this.moreFaces = [];
-          for (let i = 0; i + 3 < list.length; i += 4) {
-            this.moreFaces.push({
-              normal: { x: list[i]!, y: list[i + 1]!, z: list[i + 2]! },
-              rank: list[i + 3]!,
-            });
-          }
+        // Read where the node reads them: its own inputs, or the Face
+        // Selection wired in when the list is out.
+        const list = listOfNode(this.graph, nodeId);
+        const refs =
+          list === null
+            ? FACE_SELECTOR_PORTS.map((port) => Number(this.graph.inputValue(nodeId, port) ?? 0))
+            : listRefs(this.graph, nodeId, list.port);
+        const faces: PickedFace[] = [];
+        for (let i = 0; i + 3 < refs.length; i += 4) {
+          faces.push({ normal: { x: refs[i]!, y: refs[i + 1]!, z: refs[i + 2]! }, rank: refs[i + 3]! });
         }
+        const [first, ...rest] = faces;
+        if (first !== undefined) {
+          this.chosen.set(operand.id, { kind: 'face', nodeId: wire.from.node, port: wire.from.port, ...first });
+        }
+        this.moreFaces = operand.many === true ? rest : [];
+        continue;
+      }
+
+      if (operand.type === 'edges') {
+        const refs = unpackEdgeRefs(listRefs(this.graph, nodeId, 'edges'));
+        const picks = new Map<number, EdgeRef>(refs.map((ref, at) => [-(at + 1), ref]));
+        this.edges = { nodeId: wire.from.node, port: wire.from.port, picks };
+        if (picks.size > 0) this.chosen.set(operand.id, { kind: 'node', nodeId: wire.from.node, port: wire.from.port });
         continue;
       }
 
@@ -395,6 +457,7 @@ export class FeatureDialog {
       if (text !== undefined) this.writeText(editing.nodeId, text, String(value));
       else this.graph.setInput(editing.nodeId, portId, value);
     }
+    for (const [port, refs] of editing.lists) setListRefs(this.graph, editing.nodeId, port, refs);
     this.callbacks.onPreviewChanged(editing.nodeId);
   }
 
@@ -417,6 +480,33 @@ export class FeatureDialog {
     if (piece === undefined) return;
     const name = value.trim() === '' ? defaultPieceName(this.graph, piece) : value.trim();
     if (this.graph.getNode(piece)?.label !== name) this.graph.setLabel(piece, name);
+  }
+
+  /**
+   * The faces or edges picked, written to the list of the node being edited.
+   * An empty list is not written: a shell keeps a face open and a fillet
+   * needs an edge, and Done says so rather than leaving the node broken.
+   */
+  private writeLists(nodeId: NodeId): void {
+    const list = listOfNode(this.graph, nodeId);
+    const refs = this.pickedRefs();
+    if (list === null || refs === null || refs.length === 0) return;
+    setListRefs(this.graph, nodeId, list.port, refs);
+  }
+
+  /** The faces or edges picked, as the numbers a node's list holds; null when there is no such operand. */
+  private pickedRefs(): number[] | null {
+    const spec = this.spec;
+    if (spec === null) return null;
+    for (const operand of spec.operands) {
+      if (operand.type === 'edges') return packEdgeRefs([...(this.edges?.picks.values() ?? [])]);
+      if (operand.type === 'face' && operand.many === true) {
+        const first = this.chosen.get(operand.id);
+        const faces = [...(first?.kind === 'face' ? [first] : []), ...this.moreFaces];
+        return faces.flatMap((face) => [face.normal.x, face.normal.y, face.normal.z, face.rank]);
+      }
+    }
+    return null;
   }
 
   /** Every text field that names a piece, written to the pieces of this node. */
@@ -588,6 +678,7 @@ export class FeatureDialog {
       for (const [portId, value] of this.inputValues()) {
         this.graph.setInput(editing.nodeId, portId, value);
       }
+      this.writeLists(editing.nodeId);
       this.writePieceNames(editing.nodeId);
       this.callbacks.onPreviewChanged(editing.nodeId);
       return;
@@ -678,6 +769,7 @@ export class FeatureDialog {
         this.setMessage('Click a flat face of a solid');
         return false;
       }
+      if (this.offSource(armed, nodeId, port)) return false;
       if (outputPortFor(this.graph, nodeId, 'geometry') === null) {
         this.setMessage('That face is not on a solid');
         return false;
@@ -774,6 +866,20 @@ export class FeatureDialog {
     return true;
   }
 
+  /**
+   * Refuses a pick off any body but the one a feature being edited was built
+   * on: what it is built on is changed in the graph, not here.
+   */
+  private offSource(operandId: string, nodeId: NodeId, port?: PortId): boolean {
+    const source = this.editing?.sources.get(operandId);
+    if (source === undefined) return false;
+    const same =
+      source.nodeId === nodeId &&
+      (source.port === undefined || port === undefined || source.port === port);
+    if (!same) this.setMessage('Pick on the body this was built on; rewire it in the graph to change that');
+    return !same;
+  }
+
   /** Clicking an edge adds it; clicking it again takes it back out. */
   offerEdge(nodeId: NodeId, edge: PickedEdge, port?: PortId): boolean {
     const spec = this.spec;
@@ -789,6 +895,7 @@ export class FeatureDialog {
       this.setMessage('That edge is not on a solid');
       return false;
     }
+    if (this.offSource(armed, nodeId, port)) return false;
 
     if (this.edges !== null && (this.edges.nodeId !== nodeId || this.edges.port !== port)) {
       this.setMessage('All the edges have to be on one body');
@@ -949,33 +1056,19 @@ export class FeatureDialog {
    * sews off screen, as Create would.
    */
   private renderPicks(operand: OperandSpec): HTMLElement {
-    const list = document.createElement('div');
-    list.className = 'feature-picks';
     const first = this.chosen.get(operand.id);
     const all = [...(first === undefined ? [] : [first]), ...this.moreBodies];
-    for (const [at, choice] of all.entries()) {
-      const item = document.createElement('span');
-      item.className = 'feature-picked';
-      const name = document.createElement('span');
-      name.textContent = choice.kind === 'copy' ? this.describe(choice) : this.describePort(choice.nodeId, choice.port);
-      const drop = document.createElement('button');
-      drop.type = 'button';
-      drop.className = 'feature-drop';
-      drop.textContent = '\u00d7';
-      drop.title = 'Drop this one';
-      drop.addEventListener('click', () => {
-        const rest = all.filter((_, index) => index !== at);
-        const [head, ...tail] = rest;
-        if (head === undefined) this.chosen.delete(operand.id);
-        else this.chosen.set(operand.id, head);
-        this.moreBodies = tail;
-        this.render();
-        this.refreshPreview();
-      });
-      item.append(name, drop);
-      list.append(item);
-    }
-    return list;
+    return this.renderItems(
+      all.map((choice, at) => ({
+        label: choice.kind === 'copy' ? this.describe(choice) : this.describePort(choice.nodeId, choice.port),
+        drop: () => {
+          const [head, ...tail] = all.filter((_, index) => index !== at);
+          if (head === undefined) this.chosen.delete(operand.id);
+          else this.chosen.set(operand.id, head);
+          this.moreBodies = tail;
+        },
+      })),
+    );
   }
 
   /** An operand taking any number of bodies, rather than faces of one. */
@@ -1088,7 +1181,10 @@ export class FeatureDialog {
     row.append(label);
 
     const editing = this.editing;
-    if (editing !== null) {
+    // Faces and edges are the feature's own, so they are picked again here;
+    // what it is built on is wires, moved in the graph.
+    const ownList = operand.type === 'edges' || (operand.type === 'face' && operand.many === true);
+    if (editing !== null && !ownList) {
       const chip = document.createElement('span');
       chip.className = 'feature-chip';
       chip.textContent = this.wiredDescription(operand, editing.nodeId);
@@ -1122,6 +1218,8 @@ export class FeatureDialog {
         });
         row.append(clear);
       }
+      row.append(this.pickButton(operand));
+      if (count > 0) row.append(this.renderEdgeList(operand));
       return row;
     }
 
@@ -1154,6 +1252,10 @@ export class FeatureDialog {
       chip.textContent = choice === undefined ? 'none picked' : this.describe(choice);
       if (choice === undefined) chip.classList.add('feature-chip-empty');
       row.append(chip);
+      if (operand.many === true && choice?.kind === 'face') {
+        row.append(this.pickButton(operand), this.renderFaceList(operand));
+        return row;
+      }
     } else {
       const select = document.createElement('select');
       select.className = 'feature-select';
@@ -1192,6 +1294,12 @@ export class FeatureDialog {
       row.append(select);
     }
 
+    row.append(this.pickButton(operand));
+    return row;
+  }
+
+  /** Arms the operand, or disarms it when it is already armed. */
+  private pickButton(operand: OperandSpec): HTMLButtonElement {
     const pick = document.createElement('button');
     pick.type = 'button';
     pick.className = 'feature-pick';
@@ -1200,16 +1308,97 @@ export class FeatureDialog {
       if (this.armedOperand === operand.id) {
         this.armedOperand = null;
       } else {
-        // Several are added to, not replaced: `clear` is how they are emptied.
-        if (!this.takesBodies(operand)) this.chosen.delete(operand.id);
+        // Several are added to, not replaced: `clear` and each one's × are
+        // how they are taken away. One of a kind is picked afresh.
+        const several = operand.many === true || operand.type === 'edges';
+        if (!several) this.chosen.delete(operand.id);
         this.armedOperand = operand.id;
       }
       this.render();
       this.callbacks.onArmedChanged(this.armedOperand !== null);
     });
-    row.append(pick);
+    return pick;
+  }
 
-    return row;
+  /** A row of picked things, each with a × that drops it. */
+  private renderItems(
+    items: readonly { label: string; title?: string; drop: () => void; hover?: () => void }[],
+  ): HTMLElement {
+    const list = document.createElement('div');
+    list.className = 'feature-picks';
+    for (const item of items) {
+      const entry = document.createElement('span');
+      entry.className = 'feature-picked';
+      const name = document.createElement('span');
+      name.textContent = item.label;
+      if (item.title !== undefined) entry.title = item.title;
+      const drop = document.createElement('button');
+      drop.type = 'button';
+      drop.className = 'feature-drop';
+      drop.textContent = '\u00d7';
+      drop.title = 'Drop this one';
+      drop.addEventListener('click', () => {
+        item.drop();
+        this.render();
+        this.refreshPreview();
+      });
+      entry.append(name, drop);
+      if (item.hover !== undefined) {
+        const hover = item.hover;
+        entry.addEventListener('mouseenter', hover);
+        entry.addEventListener('mouseleave', () => this.callbacks.onEdgeHover?.(null));
+      }
+      list.append(entry);
+    }
+    return list;
+  }
+
+  /** The faces of a several-face operand, one entry each. */
+  private renderFaceList(operand: OperandSpec): HTMLElement {
+    const first = this.chosen.get(operand.id);
+    if (first?.kind !== 'face') return this.renderItems([]);
+    const faces: PickedFace[] = [first, ...this.moreFaces];
+    return this.renderItems(
+      faces.map((face, at) => ({
+        label: describeFace(face),
+        drop: () => {
+          const rest = faces.filter((_, index) => index !== at);
+          const [head, ...tail] = rest;
+          if (head === undefined) this.chosen.delete(operand.id);
+          else this.chosen.set(operand.id, { ...first, normal: head.normal, rank: head.rank });
+          this.moreFaces = tail;
+        },
+      })),
+    );
+  }
+
+  /** The picked edges, one entry each. */
+  private renderEdgeList(operand: OperandSpec): HTMLElement {
+    const edges = this.edges;
+    if (edges === null) return this.renderItems([]);
+    const source = outputPortFor(this.graph, edges.nodeId, 'geometry', edges.port);
+    const body = source === null ? null : bodyKey(source.node, source.port);
+    // Edges of one body often read alike; pointing at an entry lights its edge.
+    this.callbacks.onEdgeHover?.(null);
+    return this.renderItems(
+      [...edges.picks].map(([key, ref], at) => ({
+        label: `${at + 1} · ${describeEdge(ref)}` + (key < 0 && this.edgesPlaced ? ' (not found)' : ''),
+        ...(key >= 0 && body !== null
+          ? { hover: () => this.callbacks.onEdgeHover?.({ body, index: key }) }
+          : {}),
+        ...(key < 0 && this.edgesPlaced
+          ? { title: 'No longer on the body: dropping it lets the feature build again' }
+          : {}),
+        drop: () => {
+          edges.picks.delete(key);
+          if (edges.picks.size === 0) {
+            this.edges = null;
+            this.chosen.delete(operand.id);
+          }
+          this.edgeListener?.(this.edges);
+        },
+      })),
+    );
   }
 
   private render(): void {
@@ -1475,6 +1664,12 @@ export class FeatureDialog {
     // on the node. Keeping them is a matter of not putting the old ones back.
     const editing = this.editing;
     if (editing !== null) {
+      const refs = this.pickedRefs();
+      if (refs !== null && refs.length === 0) {
+        const operand = spec.operands.find((each) => each.type === 'edges' || each.type === 'face');
+        this.setMessage(operand?.type === 'edges' ? 'Pick at least one edge' : 'Pick at least one face');
+        return;
+      }
       this.editing = null;
       this.captured = false;
       this.finish();
@@ -1523,4 +1718,30 @@ export class FeatureDialog {
     this.finish();
     this.callbacks.onCommit(nodeId, true);
   }
+}
+
+/** Which way a face looks, in words: an axis where it is one. */
+function describeFace(face: PickedFace): string {
+  return `Facing ${describeDirection(face.normal)} (rank ${face.rank})`;
+}
+
+/** An edge by its length, and its direction where it is straight. */
+function describeEdge(ref: EdgeRef): string {
+  const length = `${Number(ref.length.toFixed(2))} mm`;
+  const { x, y, z } = ref.direction;
+  if (Math.hypot(x, y, z) < 1e-9) return `Curve, ${length}`;
+  // Either way along an axis is the same line.
+  return `${length} along ${describeDirection(ref.direction).replace(/^[+−-]/, '')}`;
+}
+
+function describeDirection(v: Vec3): string {
+  const axes: Array<[string, number]> = [
+    ['X', v.x],
+    ['Y', v.y],
+    ['Z', v.z],
+  ];
+  const along = axes.find(([, value]) => Math.abs(Math.abs(value) - 1) < 1e-6);
+  if (along !== undefined) return `${along[1] > 0 ? '+' : '−'}${along[0]}`;
+  const round = (value: number): string => String(Number(value.toFixed(2)));
+  return `(${round(v.x)}, ${round(v.y)}, ${round(v.z)})`;
 }
