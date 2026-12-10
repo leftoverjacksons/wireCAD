@@ -100,6 +100,29 @@ export function listRefs(graph: Graph, nodeId: NodeId, port: PortId): number[] {
   return numbers(graph.inputValue(wire.from.node, list.refsPort));
 }
 
+/** The list a node of this type keeps, if any: where it lives and how it is laid out. */
+export function listOfNode(graph: Graph, nodeId: NodeId): FoldableList | null {
+  const type = graph.getNode(nodeId)?.type;
+  return type === undefined ? null : (LISTS[type] ?? null);
+}
+
+/**
+ * Gives the node these numbers to act on, wherever its list is: in the node
+ * wired in when the list is out, or in the node itself when it is folded.
+ */
+export function setListRefs(graph: Graph, nodeId: NodeId, port: PortId, refs: readonly number[]): void {
+  const list = foldableList(graph, nodeId, port);
+  if (list === null) return;
+  const out = expandedList(graph, nodeId, port);
+  if (out !== null) {
+    graph.setInput(out, list.refsPort, [...refs]);
+    return;
+  }
+  // Wired from anything else, the list is not this node's to change.
+  if (graph.incomingEdge(nodeId, port) !== undefined) return;
+  list.write(graph, nodeId, refs);
+}
+
 /** "3 edges", as the row says it. */
 export function describeList(graph: Graph, nodeId: NodeId, port: PortId): string {
   const list = foldableList(graph, nodeId, port);

@@ -869,6 +869,7 @@ export class Viewport {
     let downX = 0;
     let downY = 0;
     let armed = false;
+    let handleMoved = false;
 
     canvas.addEventListener('pointerdown', (event) => {
       downX = event.clientX;
@@ -881,7 +882,10 @@ export class Viewport {
       if (taken !== null) {
         const started = this.beginHandleDrag(taken, event.clientX, event.clientY);
         if (started) {
-          armed = false;
+          // Still a click until it moves: a fillet's arrow stands on the edge
+          // last picked, and clicking that edge again is how it is dropped.
+          armed = this.pickingEnabled;
+          handleMoved = false;
           this.controls.enabled = false;
           canvas.setPointerCapture(event.pointerId);
           event.preventDefault();
@@ -892,6 +896,9 @@ export class Viewport {
     canvas.addEventListener('pointermove', (event) => {
       const drag = this.drag;
       if (drag !== null) {
+        if (!handleMoved && Math.hypot(event.clientX - downX, event.clientY - downY) <= 4) return;
+        handleMoved = true;
+        armed = false;
         const along =
           ((event.clientX - drag.x) * drag.dirX + (event.clientY - drag.y) * drag.dirY) / drag.scale;
         const distance = Math.max(drag.distance + along, drag.handle.minimum ?? -Infinity);
@@ -1269,6 +1276,11 @@ export class Viewport {
       }
     }
     return { whole: whole.sort(), picked: picked.sort(), faces: faces.sort() };
+  }
+
+  /** The edge lit by the pointer or by the dialog's list, for a test to ask. */
+  hoveredEdgeShown(): EdgeHit | null {
+    return this.hoveredEdge;
   }
 
   /** The body lit by the pointer, for a test to ask. */

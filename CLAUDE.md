@@ -23,11 +23,11 @@ architecture is in `README.md`.
   CHROMIUM_PATH=/opt/pw-browsers/chromium npm run verify:browser
   ```
 
-  There are thirty, one `verify:<name>` script each: `browser edges
+  There are thirty-one, one `verify:<name>` script each: `browser edges
   profile links constraints preview ghost drag glyphs datums menu move edit
   rollback viewport-menu references operation offset spacemouse trace groups
   split surface picking popout appearance thicken
-  stitch mirror combine`. They take several minutes together. A geometric fact that needs no
+  stitch mirror combine lists`. They take several minutes together. A geometric fact that needs no
   interface belongs in a kernel test instead; the browser suites keep what
   only a browser can show — dialogs, clicks, previews — and the volumes that
   prove a dialog wired the graph as it should.
