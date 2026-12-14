@@ -468,6 +468,7 @@ const dialog = new FeatureDialog(viewportEl, graph, {
     viewport.setProfilePicking(profiles.length > 0);
     viewport.setPlanePicking(armed && dialog.armedType === 'plane');
     viewport.setBodyPicking(armed && dialog.wantsBody, dialog.previewNodes());
+    refreshFacePickSource();
     if (profiles.join() !== profilePins.join()) {
       profilePins = profiles;
       requestSolve();
@@ -489,6 +490,7 @@ const dialog = new FeatureDialog(viewportEl, graph, {
     viewport.setHoveredEdge({ body: edge.body, nodeId: node, portId: port, edgeIndex: edge.index });
   },
   onPicksChanged: () => {
+    refreshFacePickSource();
     viewport.setPickedBodies(dialog.pickedBodies);
     viewport.setBodyPicking(dialog.isArmed && dialog.wantsBody, dialog.previewNodes());
   },
@@ -1802,6 +1804,22 @@ let editPins: NodeId[] = [];
 /** The body the open sketch measures from, if a sketch is open and has one. */
 function sketchBody(): BodyKey | null {
   return sketchSession.isActive ? sketchSession.referenceBody() : null;
+}
+
+let lastFacePickSource: string | null = null;
+
+/**
+ * Faces picked off a body its feature now stands over come off that body,
+ * which only a solve can put back on screen. Arming the slot changes nothing
+ * in the graph, so nothing else would ask for one, and until something did
+ * every click landed on the feature itself.
+ */
+function refreshFacePickSource(): void {
+  const source = dialog.isOpen ? dialog.facePickSource : null;
+  const key = source === null ? null : `${source.node}/${source.port ?? ''}`;
+  if (key === lastFacePickSource) return;
+  lastFacePickSource = key;
+  requestSolve();
 }
 
 /** Everything the view is being asked to show beyond the model itself. */

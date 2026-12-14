@@ -43,6 +43,20 @@ await page.evaluate(() => {
     }
     throw new Error(`solve did not settle (pending=${window.wirecad.pending()})`);
   };
+  /**
+   * Waits for whatever solves are under way to finish, without asking for
+   * one: what a click needs on screen has to be asked for by the click
+   * before it, as nobody calls solve() for a person.
+   */
+  window.__quiet = async () => {
+    let seen = window.wirecad.solves();
+    for (let i = 0; i < 40; i++) {
+      await new Promise((r) => setTimeout(r, 250));
+      const now = window.wirecad.solves();
+      if (now === seen && !window.wirecad.pending()) return;
+      seen = now;
+    }
+  };
   window.__errors = () => window.wirecad.reports().filter((r) => r.error !== undefined).map((r) => r.error);
 });
 
@@ -210,8 +224,9 @@ await editNode('solid.shell');
 listed = await items();
 check('reopened, its faces are listed', listed.length === 2, listed.join(' | '));
 await pickButton().click();
-// Armed, the body it was built on comes back to be clicked once the view has caught up.
-await page.evaluate(() => window.__settle());
+// Armed, the body it was built on comes back to be clicked, with no solve
+// asked for by anything but the arming.
+await page.evaluate(() => window.__quiet());
 await clickAt({ x: 60, y: 20, z: 5 }, 'the right side');
 await dialog.locator('.feature-picked').first().locator('.feature-drop').click();
 await page.waitForTimeout(300);

@@ -9,7 +9,14 @@ test*.
 
 ## To test
 
-### Faces and edges are a list you can add to and take from (this change)
+### A face picked while editing a Shell is taken (this change)
+
+- [ ] Reopen a Shell built on a Move (or anything), press *pick*, and click
+      a face it does not yet open: the face is added. It used to say *That is
+      this feature's own preview*, because the body under the shell was not
+      put back to click until something else refreshed the view.
+
+### Faces and edges are a list you can add to and take from (pull request 76)
 
 - [ ] **Solid → Fillet**, click two edges: each is listed under *Edges*,
       numbered, with a ×. × drops one; clicking an edge already in the list
