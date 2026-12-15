@@ -1135,6 +1135,15 @@ export class Viewport {
     return this.datums.visible;
   }
 
+  /**
+   * The origin squares on or off, for a picture: beside a part seen square
+   * on, they read as part of it.
+   */
+  setDatumsShown(shown: boolean): void {
+    this.datums.visible = shown;
+    this.occlusion.invalidate();
+  }
+
   /** Told which origin plane was clicked, when one was. */
   onPickDatum(listener: (axis: DatumAxis) => void): void {
     this.datumListener = listener;
@@ -2591,6 +2600,17 @@ export class Viewport {
     if (this.savedView !== null) return;
     this.camera.up.set(0, 0, 1);
     this.frameModel(ISOMETRIC);
+  }
+
+  /**
+   * Framed from a chosen direction, with a chosen up. For a picture taken
+   * without a person at the controls: a top view needs an up other than the
+   * world's, which it looks straight along.
+   */
+  viewFrom(direction: { x: number; y: number; z: number }, up: { x: number; y: number; z: number }): boolean {
+    if (this.savedView !== null) return false;
+    this.camera.up.set(up.x, up.y, up.z).normalize();
+    return this.frameModel(new THREE.Vector3(direction.x, direction.y, direction.z).normalize());
   }
 
   /**

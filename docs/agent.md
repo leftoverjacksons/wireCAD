@@ -10,7 +10,9 @@ appear in wireCAD as it is built. Read this before doing it.
   every command is its own process and nothing else carries over.
 - Every change prints the design as it now is: each body with its volume,
   extent, faces and edges, and every node in error. Read it after each step.
-  The numbers are the check; there is no picture.
+- `look` draws it as wireCAD does (the same viewport, in headless Chromium)
+  from four directions into `.wirecad/look.png`. Read that file to see it.
+  It takes about ten seconds, so look after each feature, not each command.
 - `publish` commits the design to the owner's design library (a GitHub
   repository of theirs) with `git push`. A wireCAD tab that has that design
   open checks the library every four seconds and loads a new version in
@@ -44,6 +46,7 @@ Those messages are the version history the owner sees.
 | `connect <node/port> <node/port>` | a bare node means its first port |
 | `faces <node>` / `edges <node>` | a body's faces and edges, with the references features take |
 | `show` | the whole design |
+| `look [view…]` | a picture: iso, front, top, right, or the views named (iso rear front back left right top bottom) |
 | `publish [-m message]` | the next version |
 
 Give nodes short ids and labels. A label is what the body is called in
@@ -83,6 +86,13 @@ that geometry.
   the arithmetic (a 60 × 40 × 10 plate with two Ø10 through holes is
   24000 − 2·785.398 = 22429.204 mm³), extent against the intended size, face
   and edge counts against what the shape should have.
+- Then look. The numbers say how much; the picture says where. A hole on the
+  wrong face, a boss on the wrong side, a fillet on the wrong edges all
+  measure plausibly and look wrong. Check each view against its label: the
+  front view looks along +Y, so X runs right and Z up.
+- Pictures show only outer surfaces: a hole through a plate is invisible from
+  the front. Look from where the feature can be seen, name views to choose
+  them (`look top rear`), or split a copy to see inside.
 - A node in error prints `ERROR`. The kernel does not always error when it
   fails: a feature that did nothing usually shows as an unchanged volume.
 - Do not publish a step that is in error; fix it first, or the owner watches
@@ -91,9 +101,12 @@ that geometry.
 
 ## What it cannot do yet
 
-- No picture. A design published by command has no thumbnail in the library
-  until the owner saves it from wireCAD; an old thumbnail is removed rather
-  than left showing an earlier shape.
+- The library's picture of a design is the last `look`'s isometric view,
+  published only if nothing has changed since; otherwise the version has no
+  picture until the owner saves it from wireCAD, rather than one of an
+  earlier shape. So `look` last, then `publish`.
+- `look` needs Chromium and Playwright, which a cloud session has. Set
+  `CHROMIUM_PATH` if Playwright's own browser is not installed.
 - Drawing a constrained sketch (`sketch.constrained`) by hand is possible
   (points, entities, constraints, dims as its type lists) but unforgiving;
   prefer the simple sketches.

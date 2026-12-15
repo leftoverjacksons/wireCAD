@@ -1,21 +1,17 @@
-import { bodiesOf } from "../core/bodies.js";
-import { bodyOf, type BodyKey } from "../core/body.js";
-import { LruCache } from "../core/cache.js";
-import { documentToText, parseDocument } from "../core/document.js";
-import { Evaluator, type NodeResult } from "../core/evaluator.js";
-import { Graph } from "../core/graph.js";
-import { foldAllLists } from "../core/lists.js";
-import { ensurePieces } from "../core/pieces.js";
-import type { NodeRegistry } from "../core/registry.js";
-import type { NodeId, PortDef, Value, Vec3 } from "../core/types.js";
-import { formOf } from "../geometry/forms.js";
-import type { OpenCascadeInstance, Shape } from "../geometry/kernel.js";
-import {
-  disposeCacheEntry,
-  isGeometry,
-  tessellate,
-} from "../geometry/kernel.js";
-import { matchingFaces } from "../nodes/face.js";
+import { bodiesOf } from '../core/bodies.js';
+import { bodyOf, type BodyKey } from '../core/body.js';
+import { LruCache } from '../core/cache.js';
+import { documentToText, parseDocument } from '../core/document.js';
+import { Evaluator, type NodeResult } from '../core/evaluator.js';
+import { Graph } from '../core/graph.js';
+import { foldAllLists } from '../core/lists.js';
+import { ensurePieces } from '../core/pieces.js';
+import type { NodeRegistry } from '../core/registry.js';
+import type { NodeId, PortDef, Value, Vec3 } from '../core/types.js';
+import { formOf } from '../geometry/forms.js';
+import type { OpenCascadeInstance, Shape } from '../geometry/kernel.js';
+import { disposeCacheEntry, isGeometry, tessellate } from '../geometry/kernel.js';
+import { matchingFaces } from '../nodes/face.js';
 
 /**
  * A design worked on without a browser, for a model building one by command.
@@ -32,7 +28,7 @@ export interface BodyReport {
   /** `node/port`, as the app keys bodies. */
   body: string;
   name: string;
-  form: "solid" | "sheet" | "other";
+  form: 'solid' | 'sheet' | 'other';
   volume: number;
   area: number;
   min: Vec3;
@@ -119,10 +115,7 @@ export class DesignSession {
     readonly registry: NodeRegistry,
   ) {
     this.graph = new Graph(registry);
-    this.evaluator = new Evaluator(
-      registry,
-      new LruCache(256, disposeCacheEntry),
-    );
+    this.evaluator = new Evaluator(registry, new LruCache(256, disposeCacheEntry));
     this.graph.subscribe(() => {
       this.results = null;
     });
@@ -151,38 +144,24 @@ export class DesignSession {
   types(only?: readonly string[]): TypeSummary[] {
     return this.registry
       .list()
-      .filter(
-        (schema) =>
-          only === undefined || only.length === 0 || only.includes(schema.type),
-      )
+      .filter((schema) => only === undefined || only.length === 0 || only.includes(schema.type))
       .map((schema) => ({
         type: schema.type,
         label: schema.label,
         category: schema.category,
         inputs: schema.inputs.map(summarisePort),
-        outputs: schema.outputs
-          .filter((port) => port.echoes === undefined)
-          .map(summarisePort),
+        outputs: schema.outputs.filter((port) => port.echoes === undefined).map(summarisePort),
         grows: schema.expand !== undefined || schema.grows !== undefined,
       }));
   }
 
   // ------------------------------------------------------------ editing
 
-  add(
-    type: string,
-    inputs: Record<string, Value>,
-    options: { id?: string; label?: string } = {},
-  ): NodeId {
+  add(type: string, inputs: Record<string, Value>, options: { id?: string; label?: string } = {}): NodeId {
     if (this.registry.get(type) === undefined) {
-      throw new Error(
-        `There is no node type "${type}" — list them with \`types\``,
-      );
+      throw new Error(`There is no node type "${type}" — list them with \`types\``);
     }
-    if (
-      options.id !== undefined &&
-      this.graph.getNode(options.id) !== undefined
-    ) {
+    if (options.id !== undefined && this.graph.getNode(options.id) !== undefined) {
       throw new Error(`There is already a node "${options.id}"`);
     }
     const node = this.graph.addNode(type, {
@@ -197,14 +176,12 @@ export class DesignSession {
     this.requireNode(id);
     for (const [port, value] of Object.entries(inputs)) {
       // Checked after each, since setting one can grow the ports the next is on.
-      const known = this.graph
-        .schemaOf(id)
-        .inputs.some((input) => input.id === port);
+      const known = this.graph.schemaOf(id).inputs.some((input) => input.id === port);
       if (!known) {
         const ports = this.graph
           .schemaOf(id)
           .inputs.map((input) => input.id)
-          .join(", ");
+          .join(', ');
         throw new Error(`${id} has no input "${port}" — it has ${ports}`);
       }
       this.graph.setInput(id, port, value);
@@ -217,13 +194,13 @@ export class DesignSession {
   }
 
   connect(from: string, to: string): void {
-    const source = this.portRef(from, "outputs");
-    const target = this.portRef(to, "inputs");
+    const source = this.portRef(from, 'outputs');
+    const target = this.portRef(to, 'inputs');
     this.graph.connect(source, target);
   }
 
   disconnect(to: string): void {
-    const target = this.portRef(to, "inputs");
+    const target = this.portRef(to, 'inputs');
     const edge = this.graph.incomingEdge(target.node, target.port);
     if (edge === undefined) throw new Error(`Nothing is wired into ${to}`);
     this.graph.disconnect(edge.id);
@@ -243,7 +220,7 @@ export class DesignSession {
 
   report(): Report {
     const results = this.evaluate();
-    const errors: Report["errors"] = [];
+    const errors: Report['errors'] = [];
     for (const node of this.graph.allNodes()) {
       const error = results.get(node.id)?.error;
       if (error !== undefined) {
@@ -269,18 +246,13 @@ export class DesignSession {
 
   /** The faces of a body, each with the references the nodes that pick faces take. */
   faces(body: string): FaceSummary[] {
-    const { mesh, faceHandles, edgeHandles } = tessellate(
-      this.oc,
-      this.requireShape(body),
-    );
+    const { mesh, faceHandles, edgeHandles } = tessellate(this.oc, this.requireShape(body));
     for (const handle of [...faceHandles, ...edgeHandles]) handle.delete?.();
     return mesh.faces.map((face, index) => {
-      let byDirection: FaceSummary["byDirection"] = null;
+      let byDirection: FaceSummary['byDirection'] = null;
       if (face.planar) {
         const normal = roundVec(face.normal, 6);
-        const rank = matchingFaces(mesh.faces, normal).findIndex(
-          (match) => match.face === face,
-        );
+        const rank = matchingFaces(mesh.faces, normal).findIndex((match) => match.face === face);
         if (rank >= 0) byDirection = [normal.x, normal.y, normal.z, rank];
       }
       return {
@@ -302,10 +274,7 @@ export class DesignSession {
 
   /** The edges of a body, each with the reference Fillet and Chamfer keep. */
   edges(body: string): EdgeSummary[] {
-    const { mesh, faceHandles, edgeHandles } = tessellate(
-      this.oc,
-      this.requireShape(body),
-    );
+    const { mesh, faceHandles, edgeHandles } = tessellate(this.oc, this.requireShape(body));
     for (const handle of [...faceHandles, ...edgeHandles]) handle.delete?.();
     return mesh.edges.map((edge, index) => ({
       index,
@@ -327,29 +296,18 @@ export class DesignSession {
   // ------------------------------------------------------------ helpers
 
   private requireNode(id: NodeId): void {
-    if (this.graph.getNode(id) === undefined)
-      throw new Error(`There is no node "${id}"`);
+    if (this.graph.getNode(id) === undefined) throw new Error(`There is no node "${id}"`);
   }
 
   /** `node/port`, or a bare node for its first port of that side. */
-  private portRef(
-    text: string,
-    side: "inputs" | "outputs",
-  ): { node: NodeId; port: string } {
-    const [node, port] = text.split("/") as [string, string | undefined];
+  private portRef(text: string, side: 'inputs' | 'outputs'): { node: NodeId; port: string } {
+    const [node, port] = text.split('/') as [string, string | undefined];
     this.requireNode(node);
-    const ports = this.graph
-      .schemaOf(node)
-      [side].filter((candidate) => candidate.echoes === undefined);
+    const ports = this.graph.schemaOf(node)[side].filter((candidate) => candidate.echoes === undefined);
     const chosen = port ?? ports[0]?.id;
-    if (
-      chosen === undefined ||
-      !this.graph
-        .schemaOf(node)
-        [side].some((candidate) => candidate.id === chosen)
-    ) {
+    if (chosen === undefined || !this.graph.schemaOf(node)[side].some((candidate) => candidate.id === chosen)) {
       throw new Error(
-        `${node} has no ${side === "inputs" ? "input" : "output"} "${chosen ?? ""}" — it has ${ports.map((p) => p.id).join(", ")}`,
+        `${node} has no ${side === 'inputs' ? 'input' : 'output'} "${chosen ?? ''}" — it has ${ports.map((p) => p.id).join(', ')}`,
       );
     }
     return { node, port: chosen };
@@ -358,31 +316,24 @@ export class DesignSession {
   private shapeAt(body: string): Shape | null {
     const { node, port } = bodyOf(body as BodyKey);
     const value = this.evaluate().get(node)?.outputs[port];
-    return value !== undefined && isGeometry(value)
-      ? (value.handle as Shape)
-      : null;
+    return value !== undefined && isGeometry(value) ? (value.handle as Shape) : null;
   }
 
   private requireShape(body: string): Shape {
-    const key = body.includes("/")
-      ? body
-      : `${body}/${this.firstGeometryPort(body)}`;
+    const key = body.includes('/') ? body : `${body}/${this.firstGeometryPort(body)}`;
     const shape = this.shapeAt(key);
-    if (shape === null)
-      throw new Error(`${key} has no body — has it failed? See \`show\``);
+    if (shape === null) throw new Error(`${key} has no body — has it failed? See \`show\``);
     return shape;
   }
 
   private firstGeometryPort(node: NodeId): string {
     this.requireNode(node);
-    const port = this.graph
-      .schemaOf(node)
-      .outputs.find((candidate) => candidate.type === "geometry");
+    const port = this.graph.schemaOf(node).outputs.find((candidate) => candidate.type === 'geometry');
     if (port === undefined) throw new Error(`${node} makes no body`);
     return port.id;
   }
 
-  private measure(shape: Shape): Omit<BodyReport, "body" | "name"> {
+  private measure(shape: Shape): Omit<BodyReport, 'body' | 'name'> {
     const oc = this.oc;
     const volumeProps = new oc.GProp_GProps_1();
     oc.BRepGProp.VolumeProperties_1(shape, volumeProps, false, false, false);
@@ -407,11 +358,7 @@ export class DesignSession {
     // Distinct ones: an explorer meets an edge once for each face it bounds.
     // The kernel's own shape map is not bound in this build, so it is done here.
     const count = (kind: unknown): number => {
-      const explorer = new oc.TopExp_Explorer_2(
-        shape,
-        kind as never,
-        oc.TopAbs_ShapeEnum.TopAbs_SHAPE,
-      );
+      const explorer = new oc.TopExp_Explorer_2(shape, kind as never, oc.TopAbs_ShapeEnum.TopAbs_SHAPE);
       const seen: Shape[] = [];
       while (explorer.More()) {
         const current = explorer.Current();
@@ -425,7 +372,7 @@ export class DesignSession {
     };
     const form = formOf(oc, shape);
     return {
-      form: form === "solid" || form === "sheet" ? form : "other",
+      form: form === 'solid' || form === 'sheet' ? form : 'other',
       volume: round(volume, 3),
       area: round(area, 3),
       min: roundVec(min),

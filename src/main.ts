@@ -2331,6 +2331,16 @@ if (import.meta.env.DEV) {
     outlined: () => lastOutlined,
     pending: () => inFlight,
     starter: buildStarterModel,
+    /** A design put on screen as if opened from a file: how `wirecad look` shows one. */
+    load: (text: string) => loadDocument(text, null),
+    /** A picture of the view as the library would keep it, for `wirecad look`. */
+    snapshot: async (width: number, height: number) => {
+      const bytes = await viewport.snapshot(width, height);
+      if (bytes === null) return null;
+      let binary = '';
+      for (const byte of bytes) binary += String.fromCharCode(byte);
+      return btoa(binary);
+    },
     rejected: readRejected,
     autosaveProblem: () => autosaveProblem,
     /** The design on screen, as the library knows it, and the graph now, for a test to compare. */

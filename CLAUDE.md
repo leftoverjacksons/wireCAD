@@ -48,9 +48,10 @@ architecture is in `README.md`.
 ## Designing for the owner
 
 Asked to design a part rather than change wireCAD, read `docs/agent.md`:
-build with `npm run -s wirecad`, check every step's numbers, publish to the
-owner's library, and they watch it in wireCAD. `npm run verify:wirecad`
-checks the command itself, without a browser.
+build with `npm run -s wirecad`, check every step's numbers and look at its
+picture (`look`), publish to the owner's library, and they watch it in
+wireCAD. `npm run verify:wirecad` checks the command itself; it needs
+Chromium for `look`, but no dev server.
 
 ## What the owner has to test
 
