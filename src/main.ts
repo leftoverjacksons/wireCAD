@@ -17,6 +17,7 @@ import { edgeSchemas, matchEdgeRefs, unpackEdgeRefs } from './nodes/edges.js';
 import type { FaceRef } from './nodes/faceref.js';
 import { modifySchemas } from './nodes/modify.js';
 import { mirrorSchemas } from './nodes/mirror.js';
+import { revolveSchemas } from './nodes/revolve.js';
 import { splitSchemas } from './nodes/split.js';
 import { surfaceSchemas } from './nodes/surface.js';
 import { planeNodes } from './nodes/plane.js';
@@ -81,6 +82,7 @@ registry.registerAll(faceSchemas);
 registry.registerAll(modifySchemas);
 registry.registerAll(splitSchemas);
 registry.registerAll(mirrorSchemas);
+registry.registerAll(revolveSchemas);
 registry.registerAll(surfaceSchemas);
 registry.registerAll(edgeSchemas);
 registry.registerAll(constrainedSchemas);
@@ -2151,7 +2153,13 @@ worker.onmessage = (event: MessageEvent<WorkerToMain>) => {
 
   // A handle placed against the model needs the model: the first mesh for a
   // preview arrives after the preview itself, and the arrows wait for it.
-  if (dialog.isOpen) refreshDragHandle(dialog.previewNodeId);
+  if (dialog.isOpen) {
+    refreshDragHandle(dialog.previewNodeId);
+    const preview = dialog.previewNodeId;
+    dialog.setProblem(
+      preview === null ? null : (message.reports.find((entry) => entry.nodeId === preview)?.error ?? null),
+    );
+  }
   viewport.frameOnce();
   editor.setStatuses(message.reports);
   // A plane is drawn without being a body, and its eye has to say so too.

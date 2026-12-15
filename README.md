@@ -142,11 +142,11 @@ is ready, typically around two seconds.
   mark the sketch draws for that rule, so the icon also teaches what the bar,
   ∥, ⊥, =, diamond, ring and triangle mean when they turn up on a drawing.
 - **Toolbar** — the **Solid** tab's groups are *Create* (Create Sketch, Edit
-  Sketch, Extrude), *Modify* (Fillet, Chamfer, Shell, Move, Split Body,
+  Sketch, Extrude, Revolve), *Modify* (Fillet, Chamfer, Shell, Move, Split Body,
   Mirror), *Combine* (Cut, Union, Intersect) and *Construct* (XY/XZ/YZ datum
   planes, Offset Plane, Mid Plane). The **Surface** tab holds *Extrude Surface* — the same Extrude,
   starting from a surface instead of deciding, so a closed outline becomes an
-  open tube — *Offset Surface*, *Thicken* and *Stitch*. Each
+  open tube — *Revolve Surface*, *Offset Surface*, *Thicken* and *Stitch*. Each
   button opens a dialog. A sketch comes first because it is what an extrude is
   made from, and drawing a rectangle or a circle is done in one. The older
   ready-made Rectangle and Circle profile nodes — the starter model is built
@@ -178,7 +178,9 @@ is ready, typically around two seconds.
   what it needs, and keeps it up to date as you type, pick or choose. Create
   keeps what is on screen; Cancel takes it back out and leaves nothing behind,
   not even an undo step. A fillet appears as the edges are picked, an extrude as
-  the distance is typed.
+  the distance is typed. When what is described cannot be built — a profile
+  across its axis, a join with nothing to join — the dialog says why, in red,
+  under its fields.
 - **Dragging a distance** — a preview comes with an arrow along whatever
   direction its number runs: an extrude travels along its profile's normal, a
   fillet or chamfer grows outward from the edge it rounds, a shell thickens
@@ -197,6 +199,16 @@ is ready, typically around two seconds.
   already exist together: a base and any number of tools, clicked one after
   another, so three bosses unioned onto a plate are one Union. The node keeps
   one free *Tool* slot beside the last one wired.
+- **Revolve** — turns a sketch about an axis, all the way round (360°) or by
+  any angle either way. The axis is a straight line drawn in the sketch that
+  closes nothing — the centre line beside a half-section — or the world's X, Y
+  or Z axis through the origin; a line used as the axis is not itself turned.
+  *Operation* is Extrude's: **New body**, **Join**, **Cut**, **Intersect**, or
+  **New surface**, which turns the sketch's curves into a sheet (an arc
+  becomes a dome, a line a tube). Refused, each with the reason: a profile
+  reaching across its axis, which would turn through itself (touching it is
+  fine); an axis not lying along the sketch's plane; and a sketch with two
+  lines, either of which could be the axis.
 - **What an extrude does, by default** — the dialog works it out from what the
   extrusion would meet. One that runs into a body cuts it; one standing on a
   body's face and reaching away from it joins it; one that meets nothing is a

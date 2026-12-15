@@ -1,4 +1,4 @@
-import type { NodeDefinition, NodeSchema, PortDef } from '../core/types.js';
+import type { NodeDefinition, NodeSchema, PortDef, Value } from '../core/types.js';
 import { circleFace, polygonFace, rectangleFace } from '../geometry/build.js';
 import type { OpenCascadeInstance, Shape } from '../geometry/kernel.js';
 import { geometry, geometryOf, kernelCall, shapeOf } from '../geometry/kernel.js';
@@ -9,7 +9,7 @@ import { echoDimensions } from './echo.js';
 
 type ExtrudeOperation = (typeof EXTRUDE_OPERATIONS)[number];
 
-function asOperation(value: unknown): ExtrudeOperation {
+export function asOperation(value: unknown): ExtrudeOperation {
   if (value === null || value === undefined || value === '') return 'New body';
   if (typeof value !== 'string' || !EXTRUDE_OPERATIONS.includes(value as ExtrudeOperation)) {
     throw new Error(`Operation must be one of ${EXTRUDE_OPERATIONS.join(', ')}`);
@@ -159,6 +159,38 @@ export const geometrySchemas: readonly NodeSchema[] = [
   ...booleanOperations.map((operation) => operation.schema),
 ];
 
+/**
+ * What a feature made, joined to, cut from or intersected with the body wired
+ * to its Target. What it made is consumed; the target belongs to its node.
+ */
+export function combineWithTarget(
+  oc: OpenCascadeInstance,
+  operation: 'Join' | 'Cut' | 'Intersect',
+  made: Shape,
+  target: Value | null,
+): Shape {
+  if (target === null) {
+    throw new Error(`${operation} needs a target body — wire one into Target`);
+  }
+  const constructors = {
+    Join: 'BRepAlgoAPI_Fuse_3',
+    Cut: 'BRepAlgoAPI_Cut_3',
+    Intersect: 'BRepAlgoAPI_Common_3',
+  } as const;
+
+  const into = shapeOf(target, 'target');
+  requireSolid(oc, into, operation);
+  const combine = new oc[constructors[operation]](into, made);
+  kernelCall(operation, 'this shape cannot be combined with the target', () => combine.Build());
+  if (!combine.IsDone()) {
+    combine.delete?.();
+    throw new Error(`${operation} failed to build`);
+  }
+  const result = combine.Shape();
+  combine.delete?.();
+  return result;
+}
+
 export function createGeometryNodes(oc: OpenCascadeInstance): NodeDefinition[] {
   const rectangle: NodeDefinition = {
     ...rectangleSchema,
@@ -268,28 +300,7 @@ export function createGeometryNodes(oc: OpenCascadeInstance): NodeDefinition[] {
 
       // Cutting a bore is the same feature as raising a boss, pointed the other
       // way, so the combine lives here rather than in a node of its own.
-      const target = inputs.target ?? null;
-      if (target === null) {
-        throw new Error(`${operation} needs a target body — wire one into Target`);
-      }
-
-      const constructors = {
-        Join: 'BRepAlgoAPI_Fuse_3',
-        Cut: 'BRepAlgoAPI_Cut_3',
-        Intersect: 'BRepAlgoAPI_Common_3',
-      } as const;
-
-      const into = shapeOf(target, 'target');
-      requireSolid(oc, into, operation);
-      const combine = new oc[constructors[operation]](into, solid);
-      kernelCall(operation, 'this shape cannot be combined with the target', () => combine.Build());
-      if (!combine.IsDone()) {
-        combine.delete?.();
-        throw new Error(`${operation} failed to build`);
-      }
-      const result = combine.Shape();
-      combine.delete?.();
-      return { solid: geometry(result) };
+      return { solid: geometry(combineWithTarget(oc, operation, solid, inputs.target ?? null)) };
     },
   };
 

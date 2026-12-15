@@ -674,12 +674,55 @@ function circle(): string {
   );
 }
 
+/**
+ * A ring turned about its axis, shaded like the other solids, with the rim
+ * its section traces drawn round while hovered. For a surface, an open tube:
+ * the wall a straight line makes, seen through its open top.
+ */
+function revolveDrawing(surface: boolean): string {
+  const R = 1.5;
+  const r = 0.6;
+  const H = 1.4;
+  const [cx, top] = iso([0, 0, H]);
+  const [, bottom] = iso([0, 0, 0]);
+  const rx = R * S * Math.sqrt(1.5);
+  const ry = R * S * Math.SQRT1_2;
+  const left = cx - rx;
+  const right = cx + rx;
+  // The wall: down the left, round the near half of the bottom, up the right.
+  const wall =
+    `M${fmt(left)},${fmt(top)} L${fmt(left)},${fmt(bottom)} ` +
+    `A${fmt(rx)},${fmt(ry)} 0 0 0 ${fmt(right)},${fmt(bottom)} L${fmt(right)},${fmt(top)} Z`;
+  const ellipse = (cls: string, scale: number, extra = ''): string =>
+    `<ellipse class="${cls}" cx="${fmt(cx)}" cy="${fmt(top)}" rx="${fmt(rx * scale)}" ry="${fmt(ry * scale)}"${extra}>`;
+  const rim =
+    `${ellipse('ic-stroke', 1, ' pathLength="100" stroke-dasharray="100" stroke-dashoffset="0"')}` +
+    `${animate('stroke-dashoffset', '100', '0')}</ellipse>`;
+  const [ax, ay] = iso([0, 0, -0.5]);
+  const [bx, by] = iso([0, 0, H + 0.7]);
+  const axis = `<line class="ic-guide" x1="${fmt(ax)}" y1="${fmt(ay)}" x2="${fmt(bx)}" y2="${fmt(by)}"/>`;
+  if (surface) {
+    return `<path class="ic-sheet" d="${wall}"/>` + `${ellipse('ic-cavity', 1)}</ellipse>` + axis + rim;
+  }
+  return (
+    `<path class="ic-front" d="${wall}"/>` +
+    `${ellipse('ic-top', 1)}</ellipse>` +
+    `${ellipse('ic-cavity', r / R)}</ellipse>` +
+    axis +
+    rim
+  );
+}
+
+const revolve = (): string => revolveDrawing(false);
+const revolveSurface = (): string => revolveDrawing(true);
+
 const DRAWINGS: Record<string, () => string> = {
   sketch: createSketch,
   'edit-sketch': editSketch,
   rectangle,
   circle,
   extrude,
+  revolve,
   fillet,
   chamfer,
   shell,
@@ -690,6 +733,7 @@ const DRAWINGS: Record<string, () => string> = {
   thicken,
   stitch,
   'extrude-surface': extrudeSurface,
+  'revolve-surface': revolveSurface,
   cut,
   union,
   intersect,

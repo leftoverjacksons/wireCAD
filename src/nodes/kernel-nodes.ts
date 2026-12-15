@@ -7,6 +7,7 @@ import { mathNodes } from './math.js';
 import { createMirrorNodes } from './mirror.js';
 import { createModifyNodes } from './modify.js';
 import { planeNodes } from './plane.js';
+import { createRevolveNodes } from './revolve.js';
 import { createGeometryNodes } from './solid.js';
 import { createSplitNodes } from './split.js';
 import { createSurfaceNodes } from './surface.js';
@@ -26,6 +27,7 @@ export function createKernelRegistry(oc: OpenCascadeInstance): NodeRegistry {
   registry.registerAll(createModifyNodes(oc));
   registry.registerAll(createSplitNodes(oc));
   registry.registerAll(createMirrorNodes(oc));
+  registry.registerAll(createRevolveNodes(oc));
   registry.registerAll(createSurfaceNodes(oc));
   registry.registerAll(createEdgeNodes(oc));
   registry.registerAll(createConstrainedNodes(oc));

@@ -109,6 +109,8 @@ export class FeatureDialog {
   private readonly choices = new Map<string, string>();
   private armedOperand: string | null = null;
   private message: HTMLElement | null = null;
+  /** Why the preview failed to build, as the last solve said. */
+  private problem: string | null = null;
   private edges: EdgeChoice | null = null;
   /** Whether the edges read back for an edit have been looked for on the mesh. */
   private edgesPlaced = false;
@@ -529,6 +531,7 @@ export class FeatureDialog {
 
   private finish(): void {
     this.spec = null;
+    this.problem = null;
     this.editing = null;
     this.armedOperand = null;
     this.edges = null;
@@ -1046,8 +1049,59 @@ export class FeatureDialog {
     this.callbacks.onArmedChanged(this.armedOperand !== null);
   }
 
+  /** What the message line says: a problem, a prompt to click, or why something was chosen. */
+  private fillMessage(message: HTMLElement): void {
+    message.textContent = '';
+    message.classList.remove('is-problem');
+    if (this.autoReason !== null) message.textContent = this.autoReason;
+    if (this.problem !== null && !this.awaitsRequired()) {
+      message.textContent = this.problem;
+      message.classList.add('is-problem');
+    } else if (this.armedOperand !== null) {
+      const operand = this.spec?.operands.find((candidate) => candidate.id === this.armedOperand);
+      if (operand?.type === 'edges') {
+        message.textContent = 'Click edges in the view. Click one again to drop it.';
+      } else if (operand?.type === 'face') {
+        message.textContent =
+          operand.many === true
+            ? 'Click the faces to leave open. Click one again to drop it.'
+            : 'Click the face to leave open.';
+      } else if (operand !== undefined && this.takesBodies(operand)) {
+        message.textContent =
+          operand.copiesFace === true
+            ? 'Click surfaces or faces in the view, one after another. Click one again to drop it.'
+            : 'Click bodies in the view, one after another. Click one again to drop it.';
+      } else if (operand?.type === 'plane') {
+        message.textContent = 'Click a flat face in the view, or a plane node below.';
+      } else {
+        message.textContent = 'Click a body or sketch in the view, or a node below.';
+      }
+    }
+  }
+
+  /** Whether the dialog is waiting for a click on an operand it cannot do without. */
+  private awaitsRequired(): boolean {
+    if (this.armedOperand === null) return false;
+    const operand = this.spec?.operands.find((candidate) => candidate.id === this.armedOperand);
+    return operand !== undefined && operand.optional !== true;
+  }
+
   private setMessage(text: string): void {
     if (this.message !== null) this.message.textContent = text;
+  }
+
+  /**
+   * Why the preview did not build, shown where the person is looking rather
+   * than only on a node below — a profile across its axis, a join with no
+   * target. Only the message line changes: rebuilding the dialog would take
+   * the caret out of a number being typed. A prompt to click a required
+   * operand comes first: a failure while one is still missing is for want of
+   * it. An optional one stays armed all along, and says nothing about why.
+   */
+  setProblem(text: string | null): void {
+    if (text === this.problem) return;
+    this.problem = text;
+    if (this.message !== null) this.fillMessage(this.message);
   }
 
   /**
@@ -1503,27 +1557,7 @@ export class FeatureDialog {
 
     const message = document.createElement('div');
     message.className = 'feature-message';
-    if (this.autoReason !== null) message.textContent = this.autoReason;
-    if (this.armedOperand !== null) {
-      const operand = spec.operands.find((candidate) => candidate.id === this.armedOperand);
-      if (operand?.type === 'edges') {
-        message.textContent = 'Click edges in the view. Click one again to drop it.';
-      } else if (operand?.type === 'face') {
-        message.textContent =
-          operand.many === true
-            ? 'Click the faces to leave open. Click one again to drop it.'
-            : 'Click the face to leave open.';
-      } else if (operand !== undefined && this.takesBodies(operand)) {
-        message.textContent =
-          operand.copiesFace === true
-            ? 'Click surfaces or faces in the view, one after another. Click one again to drop it.'
-            : 'Click bodies in the view, one after another. Click one again to drop it.';
-      } else if (operand?.type === 'plane') {
-        message.textContent = 'Click a flat face in the view, or a plane node below.';
-      } else {
-        message.textContent = 'Click a body or sketch in the view, or a node below.';
-      }
-    }
+    this.fillMessage(message);
     this.message = message;
     this.element.append(message);
 
