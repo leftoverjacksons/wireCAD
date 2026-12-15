@@ -1,7 +1,7 @@
-import { describe, expect, it } from "vitest";
-import { createKernelRegistry } from "../nodes/kernel-nodes.js";
-import { loadTestKernel } from "../testing/kernel.js";
-import { DesignSession } from "./session.js";
+import { describe, expect, it } from 'vitest';
+import { createKernelRegistry } from '../nodes/kernel-nodes.js';
+import { loadTestKernel } from '../testing/kernel.js';
+import { DesignSession } from './session.js';
 
 async function session(): Promise<DesignSession> {
   const oc = await loadTestKernel();
@@ -11,26 +11,22 @@ async function session(): Promise<DesignSession> {
 /** A 60 × 40 × 10 plate, as a model would build it by command. */
 async function plate(): Promise<DesignSession> {
   const design = await session();
-  design.add("sketch.rectangle", { width: 60, height: 40 }, { id: "base" });
-  design.add(
-    "solid.extrude",
-    { distance: 10 },
-    { id: "plate", label: "Plate" },
-  );
-  design.connect("base", "plate");
+  design.add('sketch.rectangle', { width: 60, height: 40 }, { id: 'base' });
+  design.add('solid.extrude', { distance: 10 }, { id: 'plate', label: 'Plate' });
+  design.connect('base', 'plate');
   return design;
 }
 
-describe("a design built by command, on the real kernel", () => {
-  it("reports each body by name, with its kind, volume, extent and distinct faces and edges", async () => {
+describe('a design built by command, on the real kernel', () => {
+  it('reports each body by name, with its kind, volume, extent and distinct faces and edges', async () => {
     const report = (await plate()).report();
     expect(report.errors).toEqual([]);
     expect(report.bodies).toHaveLength(1);
     const [body] = report.bodies;
     expect(body).toMatchObject({
-      body: "plate/solid",
-      name: "Plate",
-      form: "solid",
+      body: 'plate/solid',
+      name: 'Plate',
+      form: 'solid',
       faces: 6,
       edges: 12,
     });
@@ -39,77 +35,63 @@ describe("a design built by command, on the real kernel", () => {
     expect(body!.max).toEqual({ x: 60, y: 40, z: 10 });
   });
 
-  it("says which node failed and why, rather than leaving a body out without a word", async () => {
+  it('says which node failed and why, rather than leaving a body out without a word', async () => {
     const design = await plate();
-    design.set("plate", { distance: 0 });
+    design.set('plate', { distance: 0 });
     const report = design.report();
     expect(report.errors).toEqual([
       {
-        node: "plate",
-        label: "Plate",
+        node: 'plate',
+        label: 'Plate',
         error: expect.stringMatching(/non-zero/) as unknown as string,
       },
     ]);
     expect(report.bodies).toEqual([]);
   });
 
-  it("refuses an input the node does not have, naming the ones it does", async () => {
+  it('refuses an input the node does not have, naming the ones it does', async () => {
     const design = await plate();
-    expect(() => design.set("plate", { length: 5 })).toThrow(
-      /no input "length" — it has profile, distance/,
-    );
-    expect(() => design.add("solid.nonsense", {})).toThrow(/no node type/);
-    expect(() => design.connect("base/nothing", "plate")).toThrow(
-      /no output "nothing"/,
-    );
+    expect(() => design.set('plate', { length: 5 })).toThrow(/no input "length" — it has profile, distance/);
+    expect(() => design.add('solid.nonsense', {})).toThrow(/no node type/);
+    expect(() => design.connect('base/nothing', 'plate')).toThrow(/no output "nothing"/);
   });
 
-  it("gives each edge the reference Fillet takes, and a fillet built from it rounds that edge", async () => {
+  it('gives each edge the reference Fillet takes, and a fillet built from it rounds that edge', async () => {
     const design = await plate();
     const top = design
-      .edges("plate")
+      .edges('plate')
       .filter((edge) => edge.midpoint.z === 10)
       .map((edge) => edge.ref);
     expect(top).toHaveLength(4);
-    design.add(
-      "solid.fillet",
-      { radius: 2, edges: top.flat() },
-      { id: "round" },
-    );
-    design.connect("plate", "round");
+    design.add('solid.fillet', { radius: 2, edges: top.flat() }, { id: 'round' });
+    design.connect('plate', 'round');
     const report = design.report();
     expect(report.errors).toEqual([]);
-    const rounded = report.bodies.find(
-      (body) => body.body === "round/result" || body.body.startsWith("round/"),
-    );
+    const rounded = report.bodies.find((body) => body.body === 'round/result' || body.body.startsWith('round/'));
     // Each of the four top edges loses (1 − π/4)·r² of section along its length.
     const lost = (1 - Math.PI / 4) * 4 * (2 * 60 + 2 * 40);
     expect(rounded?.volume).toBeLessThan(24000 - lost * 0.9);
     expect(rounded?.volume).toBeGreaterThan(24000 - lost * 1.1);
   });
 
-  it("names the top face by its direction and rank, the way Shell takes it", async () => {
+  it('names the top face by its direction and rank, the way Shell takes it', async () => {
     const design = await plate();
-    const top = design.faces("plate").find((face) => face.normal.z === 1);
+    const top = design.faces('plate').find((face) => face.normal.z === 1);
     expect(top?.byDirection).toEqual([0, 0, 1, 0]);
     expect(top?.byPlace).toMatchObject({ fx: 0.5, fy: 0.5, fz: 1, area: 2400 });
   });
 
-  it("comes back the same from the text it saves", async () => {
+  it('comes back the same from the text it saves', async () => {
     const design = await plate();
     const again = await session();
     again.load(design.text());
     expect(again.report()).toEqual(design.report());
   });
 
-  it("lists node types with their inputs, defaults and choices", async () => {
-    const [extrude] = (await session()).types(["solid.extrude"]);
-    expect(
-      extrude?.inputs.find((port) => port.id === "operation")?.options,
-    ).toContain("Cut");
-    expect(
-      extrude?.inputs.find((port) => port.id === "distance")?.default,
-    ).toBe(10);
-    expect(extrude?.outputs.map((port) => port.id)).toEqual(["solid"]);
+  it('lists node types with their inputs, defaults and choices', async () => {
+    const [extrude] = (await session()).types(['solid.extrude']);
+    expect(extrude?.inputs.find((port) => port.id === 'operation')?.options).toContain('Cut');
+    expect(extrude?.inputs.find((port) => port.id === 'distance')?.default).toBe(10);
+    expect(extrude?.outputs.map((port) => port.id)).toEqual(['solid']);
   });
 });

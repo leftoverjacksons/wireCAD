@@ -729,7 +729,7 @@ recomputed, blue for served from cache, red for failed.
 | `npm run verify:picking` | Checks every plane the design makes is drawn and clicked wherever a plane is asked for, that a sketch is clicked by region or line wherever a profile is, an extruded one included, and that a Structure row hides and shows its body |
 | `npm run verify:rollback` | Checks the view rolls back to a node, outlines what is built on it, and builds new features in at that point |
 | `npm run wirecad -- <command>` | Builds a design by command on the real kernel and publishes it to the design library, for a model working in a terminal (`docs/agent.md`) |
-| `npm run verify:wirecad` | Checks `wirecad` measures what it builds, publishes into folders as versions, removes an older thumbnail, and refuses to write over a design changed elsewhere. Needs no browser; uses a repository on disk |
+| `npm run verify:wirecad` | Checks `wirecad` measures what it builds, publishes into folders as versions, removes an older thumbnail, and refuses to write over a design changed elsewhere; and that `look` draws it, the picture travelling with the version it is of. Uses a repository on disk, and Chromium for `look` |
 
 Both `verify:` scripts need `npm run dev` already running. Set `CHROMIUM_PATH`
 if Playwright's bundled browser is not available.
@@ -1244,7 +1244,8 @@ was born.
 
 `npm run wirecad -- <command>` is wireCAD without the window: the same
 nodes evaluated on the same kernel, driven one command at a time, each
-printing every body's volume, extent, faces and edges. It is there so a
+printing every body's volume, extent, faces and edges, and `look` draws it
+with wireCAD's own viewport in headless Chromium from four directions. It is there so a
 model in a terminal — a Claude Code session, in the cloud or not — can build a
 design while the owner watches. `publish` commits it to the owner's library
 with `git push`, not through GitHub's API, because a cloud session's proxy
