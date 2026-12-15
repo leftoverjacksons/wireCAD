@@ -80,3 +80,36 @@ describe('Combine nodes with several tools, on the real kernel', () => {
     expect(model.error('combine')).toMatch(/needs a tool/);
   });
 });
+
+describe('Combining leaves no seam where faces meet in one plane', () => {
+  it('unions a block flush with the end of the plate into one box of six faces', async () => {
+    const model = await plateAndBlocks('solid.union', []);
+    const { graph } = model;
+    graph.addNode('sketch.rectangle', { id: 'endRect', inputs: { width: 10, height: 40, u: 60, v: 0 } });
+    graph.addNode('solid.extrude', { id: 'end', inputs: { distance: 10 } });
+    graph.connect({ node: 'endRect', port: 'profile' }, { node: 'end', port: 'profile' });
+    graph.connect({ node: 'end', port: 'solid' }, { node: 'combine', port: 'tool' });
+    expect(model.volume('combine')).toBeCloseTo(28000, 6);
+    expect(model.faceCount('combine')).toBe(6);
+    expect(model.edges('combine')).toHaveLength(12);
+  });
+
+  it('joins an extruded wall onto a plate as an L of eight faces', async () => {
+    const model = await kernelModel();
+    const { graph } = model;
+    graph.addNode('sketch.rectangle', { id: 'baseRect', inputs: { width: 60, height: 40 } });
+    graph.addNode('solid.extrude', { id: 'base', inputs: { distance: 6 } });
+    graph.connect({ node: 'baseRect', port: 'profile' }, { node: 'base', port: 'profile' });
+    // The XZ plane looks along −Y, so a positive distance stands the wall
+    // outside the plate, against its front face.
+    graph.addNode('plane.xz', { id: 'xz' });
+    graph.addNode('sketch.rectangle', { id: 'wallRect', inputs: { width: 60, height: 40 } });
+    graph.connect({ node: 'xz', port: 'plane' }, { node: 'wallRect', port: 'plane' });
+    graph.addNode('solid.extrude', { id: 'wall', inputs: { distance: 6, operation: 'Join' } });
+    graph.connect({ node: 'wallRect', port: 'profile' }, { node: 'wall', port: 'profile' });
+    graph.connect({ node: 'base', port: 'solid' }, { node: 'wall', port: 'target' });
+    expect(model.volume('wall')).toBeCloseTo(28800, 6);
+    expect(model.faceCount('wall')).toBe(8);
+    expect(model.edges('wall')).toHaveLength(18);
+  });
+});

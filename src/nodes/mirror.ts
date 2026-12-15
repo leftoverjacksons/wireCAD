@@ -3,6 +3,7 @@ import { compoundOf } from '../geometry/build.js';
 import { formOf } from '../geometry/forms.js';
 import type { OpenCascadeInstance, Shape } from '../geometry/kernel.js';
 import { geometry, kernelCall, shapeOf } from '../geometry/kernel.js';
+import { withoutSeams } from '../geometry/seams.js';
 import { stitch } from '../geometry/stitch.js';
 import { asPlane } from './coerce.js';
 
@@ -118,15 +119,9 @@ export function createMirrorNodes(oc: OpenCascadeInstance): NodeDefinition[] {
     }
     const joined: Shape = fuse.Shape();
     fuse.delete?.();
-
     // Fusing across the mirror plane leaves each face that crosses it in two,
-    // split along the plane; one face is what a modeller would have made.
-    const unify = new oc.ShapeUpgrade_UnifySameDomain_2(joined, true, true, false);
-    unify.Build();
-    const unified: Shape = unify.Shape();
-    unify.delete?.();
-    joined.delete?.();
-    return unified;
+    // split along the plane.
+    return withoutSeams(oc, joined);
   }
 
   const mirror: NodeDefinition = {

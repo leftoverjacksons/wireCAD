@@ -130,6 +130,13 @@ export class KernelModel {
     return extent;
   }
 
+  /** How many faces the body has: a seam left by a combine shows as one too many. */
+  faceCount(id: NodeId, port?: string): number {
+    const { faceHandles, edgeHandles } = tessellate(this.oc, this.shape(id, port));
+    for (const handle of [...faceHandles, ...edgeHandles]) handle.delete?.();
+    return faceHandles.length;
+  }
+
   /** The body's edges as the viewport sees them: what an edge reference picks from. */
   edges(id: NodeId, port?: string): EdgeInfo[] {
     const { mesh, faceHandles, edgeHandles } = tessellate(this.oc, this.shape(id, port));

@@ -2,6 +2,7 @@ import type { NodeDefinition, NodeSchema, PortDef, Value } from '../core/types.j
 import { circleFace, polygonFace, rectangleFace } from '../geometry/build.js';
 import type { OpenCascadeInstance, Shape } from '../geometry/kernel.js';
 import { geometry, geometryOf, kernelCall, shapeOf } from '../geometry/kernel.js';
+import { withoutSeams } from '../geometry/seams.js';
 import { gathered, profileCurves, profileFaces, requireSolid } from '../geometry/forms.js';
 import { WORLD_XY } from '../geometry/plane.js';
 import { asList, asNumber, asPlane, asPositive } from './coerce.js';
@@ -188,7 +189,7 @@ export function combineWithTarget(
   }
   const result = combine.Shape();
   combine.delete?.();
-  return result;
+  return withoutSeams(oc, result);
 }
 
 export function createGeometryNodes(oc: OpenCascadeInstance): NodeDefinition[] {
@@ -338,7 +339,7 @@ export function createGeometryNodes(oc: OpenCascadeInstance): NodeDefinition[] {
         if (result !== base) result.delete?.();
         result = next;
       }
-      return { result: geometry(result) };
+      return { result: geometry(result === base ? result : withoutSeams(oc, result)) };
     },
   }));
 
