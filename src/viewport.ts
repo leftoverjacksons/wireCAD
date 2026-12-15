@@ -847,6 +847,48 @@ export class Viewport {
     return this.grid.visible;
   }
 
+  /**
+   * A picture of the model for a design's thumbnail, as PNG bytes: the part of
+   * the view below the toolbar, where the camera centres what it frames,
+   * cropped to the thumbnail's shape and drawn without the grid.
+   *
+   * Read straight after drawing, in the same task: the canvas does not keep
+   * its buffer, so a read at any other moment could find it cleared.
+   */
+  async snapshot(width = 320, height = 200): Promise<Uint8Array | null> {
+    const gridShown = this.grid.visible;
+    this.grid.visible = false;
+    let url: string;
+    const canvas = this.renderer.domElement;
+    const out = document.createElement('canvas');
+    out.width = width;
+    out.height = height;
+    try {
+      this.syncCamera();
+      this.draw();
+      const scale = canvas.width / Math.max(canvas.clientWidth, 1);
+      const top = Math.min(this.topInset, canvas.clientHeight * 0.5) * scale;
+      const available = { w: canvas.width, h: canvas.height - top };
+      const fit = Math.min(available.w / width, available.h / height);
+      const w = width * fit;
+      const h = height * fit;
+      const context = out.getContext('2d');
+      if (context === null) return null;
+      context.fillStyle = '#080d1f';
+      context.fillRect(0, 0, width, height);
+      context.drawImage(canvas, (available.w - w) / 2, top + (available.h - h) / 2, w, h, 0, 0, width, height);
+      url = out.toDataURL('image/png');
+    } finally {
+      this.grid.visible = gridShown;
+      this.draw();
+    }
+    const data = url.slice(url.indexOf(',') + 1);
+    const binary = atob(data);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+    return bytes;
+  }
+
   /** The grid is an overlay, drawn after occlusion and tracing, so nothing under it needs redoing. */
   setGridShown(shown: boolean): void {
     this.grid.visible = shown;

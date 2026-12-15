@@ -525,6 +525,24 @@ index.json                names, descriptions and thumbnails, for browsing
 The format is plain files whatever the store, so that a designer's library can
 outlive any one place it is kept.
 
+**What was built first (designs, not yet components).** The store
+(`src/library/github.ts`) writes every save as one commit through the Git Data
+API and refuses a save whose files have changed since they were read; the
+library (`src/library/library.ts`) and its panel (`src/ui/library-panel.ts`)
+add folders, moves, deletes and versions. Where it departs from the plan above:
+
+- **Layout.** `designs/<folders>/<name>.json`, each with `<name>.png` beside
+  it. No `index.json`: the branch's tree already lists everything in one
+  request, and an index would be a second thing to keep in step. An empty
+  folder holds a `.keep`.
+- **Versions across moves.** GitHub's per-path history stops at a rename, so a
+  move's commit message carries `wirecad-moved: <from> -> <to>` lines, and the
+  version list follows them back.
+- **No IndexedDB cache yet.** Blobs are cached in memory by hash for the
+  session; the library is not readable offline.
+- **An old version is restored by saving it**, which makes it the newest; there
+  is no separate restore that rewrites history.
+
 ## The structure tree
 
 The tree on the left lists the product: components, the instances in them, the
@@ -580,7 +598,7 @@ read-only stage is where it can be judged before the work of editing is spent.
 | 10 | Joint solver: rigid, slider, revolute, cylindrical, planar, ball, with limits; pose saved | 8 | not started |
 | 11 | Insertion joint | 10 | not started |
 | 12 | Configurations | 8 | not started |
-| 13 | Library in a GitHub repository: save designs; take a component with its dependencies, by copy | 6 | not started |
+| 13 | Library in a GitHub repository: save designs; take a component with its dependencies, by copy | 6 | designs built (folders, versions, moves); components not started |
 | 14 | Library links: versions by hash, offered updates | 13 | not started |
 | 15 | Alternatives: declared interfaces, checked swaps | 9, 12 | not started |
 | 16 | STEP import as a reference component, not editable | 6 | not started |
