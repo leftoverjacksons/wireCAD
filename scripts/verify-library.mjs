@@ -256,8 +256,63 @@ const recent = await panel.locator('.library-recent .library-name').allTextConte
 check('and the library is still connected, with what was opened last listed as recent', recent[0] === 'Bracket mine', recent.join(', '));
 if (shots !== null) await page.screenshot({ path: `${shots}/library-recent.png` });
 
+// ---------------------------------------------------------------- follow
+
+// A version saved somewhere else — here, written straight into the fake
+// repository, as a model building by command would publish one — appears on
+// its own, with the camera left where it was.
+await page.keyboard.press('Escape');
+const view = () =>
+  page.evaluate(() => {
+    const camera = window.wirecad.viewport.camera;
+    return { x: camera.position.x, y: camera.position.y, z: camera.position.z, zoom: camera.zoom };
+  });
+const before = await view();
+const publishElsewhere = (value, message) => {
+  const doc = JSON.parse(github.filesText().get('designs/Parts/Bracket mine.json'));
+  doc.graph.nodes.find((n) => n.type === 'solid.extrude').inputs.distance = value;
+  github.writeDirect('designs/Parts/Bracket mine.json', JSON.stringify(doc, null, 2), message);
+};
+const waitFor = async (test, ms) => {
+  for (let waited = 0; waited < ms; waited += 250) {
+    if (await test()) return true;
+    await page.waitForTimeout(250);
+  }
+  return false;
+};
+publishElsewhere(33, 'Built by command');
+const followed = await waitFor(async () => (await distance()) === 33, 12_000);
+await waitForTitle(/^Bracket mine v2$/);
+check('a version published elsewhere appears on its own, saved, as the next version', followed && /^Bracket mine v2$/.test(await titleText()), `distance ${await distance()} · ${await titleText()}`);
+if (shots !== null) await page.screenshot({ path: `${shots}/library-followed.png` });
+const after = await view();
+check(
+  'and the camera stays where it was',
+  ['x', 'y', 'z', 'zoom'].every((k) => Math.abs(after[k] - before[k]) < 1e-6),
+  `${JSON.stringify(before)} → ${JSON.stringify(after)}`,
+);
+await page.keyboard.press('Control+z');
+const undone = await distance();
+await page.keyboard.press('Control+Shift+z');
+check('it can be undone, like any change', undone === 18 && (await distance()) === 33, `undo → ${undone}, redo → ${await distance()}`);
+
+// With changes of the person's own, a newer version is not put over them.
+await setDistance(44);
+await waitForTitle(/unsaved/);
+publishElsewhere(55, 'Built by command again');
+await page.waitForTimeout(9_000);
+const status = (await page.locator('#kernel-status').textContent()) ?? '';
+check(
+  'unsaved changes here are never overwritten; it says a newer version is waiting',
+  (await distance()) === 44 && status.includes('newer version'),
+  `distance ${await distance()} · ${status}`,
+);
+if (shots !== null) await page.screenshot({ path: `${shots}/library-follow.png` });
+
 // ---------------------------------------------------------------- delete
 
+await openPanel();
+await idle();
 await tile('Parts').click();
 await tileMenu('Bracket', 'Delete…');
 await ask.getByRole('button', { name: 'Delete', exact: true }).click();

@@ -229,6 +229,11 @@ export class GitHubLibrary {
     return response.text();
   }
 
+  /** The commit the branch is at, in one request once connected: what a follower polls. */
+  async head(): Promise<string | null> {
+    return this.headOf(await this.connect());
+  }
+
   private async headOf(branch: string): Promise<string | null> {
     try {
       const ref = await this.json<{ object: { sha: string } }>(

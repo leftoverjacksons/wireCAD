@@ -1022,6 +1022,26 @@ const library = new LibraryPanel(document.body, {
   status: (text) => {
     statusEl.textContent = text;
   },
+  follow: (text, design) => {
+    let restored: ReturnType<typeof parseDocument>;
+    try {
+      restored = parseDocument(text);
+    } catch (thrown) {
+      statusEl.textContent = `the library's newer version could not be read — ${thrown instanceof Error ? thrown.message : String(thrown)}`;
+      return;
+    }
+    // Undoable, like any change; and unlike opening a design, the camera and
+    // the node editor stay where they are, so a model's steps are watched
+    // from one place.
+    history.capture();
+    graph.restore(restored);
+    ensurePieces(graph);
+    foldAllLists(graph);
+    if (rolledBackTo !== null && graph.getNode(rolledBackTo) === undefined) setRolledBack(null);
+    applySelection(null, true);
+    setOpenDesign(design, documentToText(graph.toJSON()));
+    requestSolve();
+  },
 });
 readOpenDesign();
 refreshTitle();

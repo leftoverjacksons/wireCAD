@@ -49,6 +49,11 @@ export interface LibraryHost {
   download(): void;
   openFromDisk(): void;
   status(text: string): void;
+  /**
+   * A newer version of the open design, saved elsewhere, put on screen in
+   * place of the one shown: the camera stays, and it can be undone.
+   */
+  follow(text: string, design: OpenDesign): void;
 }
 
 interface Settings {
@@ -66,6 +71,8 @@ interface Recent {
 const SETTINGS_KEY = 'wirecad.library.v1';
 const RECENT_KEY = 'wirecad.library.recent.v1';
 const RECENT_COUNT = 6;
+/** How often the open design is looked for in the library, in milliseconds. */
+const FOLLOW_MS = 4000;
 const TOKEN_PAGE = 'https://github.com/settings/personal-access-tokens/new';
 
 interface Ask {
@@ -100,6 +107,14 @@ export class LibraryPanel {
     container.append(this.element);
     if (this.settings !== null) this.library = this.libraryFor(this.settings);
 
+    // Following the open design: a version saved somewhere else — by a model
+    // building it by command, or on another computer — appears here on its
+    // own. One request a poll while nothing has changed, and none while the
+    // page is hidden.
+    window.setInterval(() => {
+      if (document.visibilityState === 'visible') void this.checkForUpdate();
+    }, FOLLOW_MS);
+
     document.addEventListener('keydown', (event) => {
       if (event.key !== 'Escape' || this.element.hidden) return;
       if (this.ask !== null) this.setAsk(null);
@@ -114,6 +129,55 @@ export class LibraryPanel {
   /** `owner/repo`, while connected. */
   get libraryName(): string | null {
     return this.settings === null ? null : `${this.settings.owner}/${this.settings.repo}`;
+  }
+
+  private followedHead: string | null = null;
+  /** A newer version already reported as held back by unsaved changes, so it is said once. */
+  private heldBack: string | null = null;
+  private following = false;
+
+  /**
+   * Puts a newer version of the open design on screen, if the library has
+   * one. Unsaved changes here are never overwritten: they are said to be in
+   * the way instead, once for each version that arrives.
+   */
+  async checkForUpdate(): Promise<void> {
+    const library = this.library;
+    const current = this.host.current();
+    if (library === null || current === null || current.library !== this.libraryName) return;
+    if (this.following || this.busy !== null) return;
+    this.following = true;
+    try {
+      const head = await library.store.head();
+      if (head === null || head === this.followedHead) return;
+      const snapshot = await library.refresh();
+      this.followedHead = head;
+      const sha = snapshot.files.get(current.path);
+      // Gone or moved elsewhere: nothing to follow until it is opened again.
+      if (sha === undefined || sha === current.sha) return;
+      // The open design may have changed while the library was being read.
+      const now = this.host.current();
+      if (now === null || now.path !== current.path || now.sha !== current.sha) return;
+      const name = nameOf(current.path);
+      if (this.host.isDirty()) {
+        if (this.heldBack !== sha) {
+          this.heldBack = sha;
+          this.host.status(
+            `${name} has a newer version in the library, not shown because of your unsaved changes — save as a copy to keep them, or reopen ${name} to see it`,
+          );
+        }
+        return;
+      }
+      const text = await library.read(sha);
+      this.host.follow(text, { ...current, sha });
+      this.host.status(`${name} updated from the library`);
+      void this.countVersions(current.path);
+      if (this.isOpen) this.render();
+    } catch {
+      // Following is a nicety: a failed poll is tried again at the next.
+    } finally {
+      this.following = false;
+    }
   }
 
   open(): void {
