@@ -6,6 +6,7 @@ import { piecesOf } from '../core/pieces.js';
 import type { DataType, NodeId, PortId, PortRef, Value, Vec3 } from '../core/types.js';
 import { EXTRUDE_OPERATIONS } from '../nodes/solid.js';
 import { MIRROR_OPERATIONS } from '../nodes/mirror.js';
+import { REVOLVE_AXES } from '../nodes/revolve.js';
 import { THICKEN_DIRECTIONS } from '../nodes/surface.js';
 import { COLUMN_GAP, NODE_WIDTH, ROW_GAP, nodeHeight } from './metrics.js';
 
@@ -131,6 +132,31 @@ const sketchPlane: OperandSpec = {
   optional: true,
 };
 
+/**
+ * A profile turned about an axis: a line drawn in its sketch, or one of the
+ * world's. The Solid tab's starts as a new body; the Surface tab's sweeps the
+ * sketch's curves instead of filling its outlines.
+ */
+function revolveFeature(id: string, label: string, operation: string): FeatureSpec {
+  return {
+    id,
+    label,
+    nodeType: 'solid.revolve',
+    operands: [
+      { id: 'profile', label: 'Profile', type: 'sketch' },
+      // A surface is not combined with anything, as on Extrude Surface.
+      ...(operation === 'New surface'
+        ? []
+        : [{ id: 'target', label: 'Target body', type: 'geometry', optional: true } as const]),
+    ],
+    numbers: [{ id: 'angle', label: 'Angle', value: 360 }],
+    choices: [
+      { id: 'axis', label: 'Axis', options: REVOLVE_AXES, value: 'Line in sketch' },
+      { id: 'operation', label: 'Operation', options: EXTRUDE_OPERATIONS, value: operation },
+    ],
+  };
+}
+
 function combine(id: string, label: string): FeatureSpec {
   return {
     id,
@@ -215,6 +241,7 @@ export const tabs: readonly FeatureTab[] = [
               },
             ],
           },
+          revolveFeature('revolve', 'Revolve', 'New body'),
         ],
       },
       {
@@ -353,6 +380,7 @@ export const tabs: readonly FeatureTab[] = [
               },
             ],
           },
+          revolveFeature('revolve-surface', 'Revolve Surface', 'New surface'),
         ],
       },
       {

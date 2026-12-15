@@ -588,7 +588,7 @@ read-only stage is where it can be judged before the work of editing is spent.
 | 5 | Split Body by a surface; refusing a surface that does not cross | 3, 4 | **done** |
 | 5a | Thicken and Stitch | 4 | **done** |
 | 5b | Trim, Extend, Reverse normal, Delete face on sheets | 4, 5 | not started |
-| 5c | Arcs in sketches; Revolve (solid and surface), Ruled, Loft, Patch | 4 | arcs and Tangent **done** (pull requests 47, 48); the rest not started |
+| 5c | Arcs in sketches; Revolve (solid and surface), Ruled, Loft, Patch | 4 | arcs and Tangent **done** (pull requests 47, 48); Revolve **done**; Ruled, Loft, Patch not started |
 | 5d | Splines in sketches; Sweep; Replace face | 5c | splines and spline end tangency with a weight **done**; the rest not started |
 | 5e | Boundary fill | 5a | not started |
 | 6 | Components: promote a group; local origin; interface; multi-body; tool-only flag | 2 | not started |
