@@ -47,11 +47,15 @@ architecture is in `README.md`.
 
 ## What the owner has to test
 
-`docs/to-test.md` holds what is merged and waiting for the owner to try, and
-their reports with where each stands. When the owner asks what to test, answer
-from it. Keep it current as part of finishing a change: add what can now be
-seen, move a report to done when its fix merges, and take out what the owner
-has tried.
+Each merged change the owner can see gets a GitHub issue labelled `to-test`:
+*To test: <what> (pull request N)*, a checklist the owner ticks on GitHub, and
+comments for what goes wrong. Opening it is part of finishing a change, after
+the merge, with the footer GitHub comments need. When the owner asks what to
+test, or to look at their reports, read the open `to-test` issues: ticks with
+`gh api repos/leftoverjacksons/wireCAD/issues?labels=to-test`, reports from
+each issue's comments. A fix for a report names its issue in the pull request
+(`Fixes #N` only when it settles the whole issue). `docs/to-test.md` keeps
+only what the owner has confirmed.
 
 ## The kernel lies quietly
 
