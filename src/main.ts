@@ -44,6 +44,9 @@ import {
   timestampedName,
   writeAutosave,
 } from './ui/file-io.js';
+import { hash64 as hashText } from './core/hash.js';
+import { LibraryPanel, type OpenDesign } from './ui/library-panel.js';
+import { nameOf } from './library/library.js';
 import type { MenuItem } from './ui/menu.js';
 import { showMenu } from './ui/menu.js';
 import { NodeEditor } from './ui/node-editor.js';
@@ -850,35 +853,176 @@ function actionButton(
 function newDocument(): void {
   // Clearing is an ordinary document edit, so Ctrl+Z brings the model back.
   history.capture();
+  if (rolledBackTo !== null) setRolledBack(null);
   graph.restore({ version: 1, nodes: [], edges: [] });
   applySelection(null, true);
+  setOpenDesign(null);
   requestSolve();
   statusEl.textContent = 'new document';
 }
 
-function saveDocument(): void {
-  download(documentToText(graph.toJSON()), timestampedName('json'), 'application/json');
-  statusEl.textContent = 'document saved';
+function downloadDocument(): void {
+  const name = openDesign === null ? timestampedName('json') : `${nameOf(openDesign.path)}.json`;
+  download(documentToText(graph.toJSON()), name, 'application/json');
+  statusEl.textContent = 'document downloaded';
 }
 
-async function openDocument(): Promise<void> {
+/**
+ * Puts a saved document on screen, wherever it came from. Returns why it could
+ * not, or null. An ordinary document edit, so Ctrl+Z brings back what was
+ * there before.
+ */
+function loadDocument(text: string, design: OpenDesign | null): string | null {
+  let restored: ReturnType<typeof parseDocument>;
+  try {
+    restored = parseDocument(text);
+  } catch (thrown) {
+    return thrown instanceof Error ? thrown.message : String(thrown);
+  }
+  history.capture();
+  if (rolledBackTo !== null) setRolledBack(null);
+  graph.restore(restored);
+  ensurePieces(graph);
+  foldAllLists(graph);
+  applySelection(null, true);
+  editor.frame();
+  setOpenDesign(design, documentToText(graph.toJSON()));
+  requestSolve();
+  return null;
+}
+
+async function openDocumentFile(): Promise<void> {
   const file = await pickFile('.json,application/json');
   if (file === null) return;
+  // A file from disk is not in the library: saving it asks where it goes.
+  const refusal = loadDocument(await file.text(), null);
+  statusEl.textContent = refusal ?? `opened ${file.name}`;
+  if (refusal === null) library.close();
+}
 
+// ------------------------------------------------------------------ library
+
+/**
+ * Which library design is on screen, and the document as it was when opened
+ * or last saved there, by a hash of its graph: whether there is anything to
+ * save is a comparison with that. Kept beside the autosave, so a refresh that
+ * brings the document back also brings back where it saves to.
+ */
+const OPEN_KEY = 'wirecad.library.open.v1';
+let openDesign: OpenDesign | null = null;
+let savedGraph: string | null = null;
+let openVersion: number | null = null;
+let unsaved = false;
+
+/**
+ * What a design is, for telling whether it has changed since it was saved.
+ * Where the editor's layout put a node is left out: the layout moves nodes on
+ * its own after a solve, and a design that only moved there is not edited.
+ */
+function designOf(data: unknown): string {
+  return JSON.stringify(data, (key, value) => (key === 'position' ? undefined : value));
+}
+
+function graphHash(text: string): string | null {
   try {
-    const restored = parseDocument(await file.text());
-    history.capture();
-    graph.restore(restored);
-    ensurePieces(graph);
-    foldAllLists(graph);
-    applySelection(null, true);
-    editor.frame();
-    requestSolve();
-    statusEl.textContent = `opened ${file.name}`;
-  } catch (thrown) {
-    statusEl.textContent = thrown instanceof Error ? thrown.message : String(thrown);
+    return hashText(designOf(parseDocument(text)));
+  } catch {
+    return null;
   }
 }
+
+function setOpenDesign(design: OpenDesign | null, savedText?: string): void {
+  if (design?.path !== openDesign?.path || design === null) openVersion = null;
+  openDesign = design;
+  if (savedText !== undefined) savedGraph = graphHash(savedText);
+  if (design === null) savedGraph = null;
+  rememberOpenDesign();
+  refreshTitle();
+}
+
+function rememberOpenDesign(): void {
+  try {
+    if (openDesign === null) window.localStorage.removeItem(OPEN_KEY);
+    else window.localStorage.setItem(OPEN_KEY, JSON.stringify({ design: openDesign, savedGraph, version: openVersion }));
+  } catch {
+    // Without storage, a refresh forgets where the design saves to; it still saves as new.
+  }
+}
+
+function readOpenDesign(): void {
+  try {
+    const stored = JSON.parse(window.localStorage.getItem(OPEN_KEY) ?? 'null') as {
+      design?: OpenDesign;
+      savedGraph?: string | null;
+      version?: number | null;
+    } | null;
+    if (stored?.design === undefined) return;
+    openDesign = stored.design;
+    savedGraph = stored.savedGraph ?? null;
+    openVersion = stored.version ?? null;
+  } catch {
+    // A design not remembered saves as a new one; nothing is lost.
+  }
+}
+
+function refreshTitle(): void {
+  unsaved = savedGraph === null || hashText(designOf(graph.toJSON())) !== savedGraph;
+  titleEl.replaceChildren();
+  const name = document.createElement('span');
+  name.className = 'document-name';
+  name.textContent = openDesign === null ? 'Untitled' : nameOf(openDesign.path);
+  titleEl.append(name);
+  if (openDesign !== null && openVersion !== null) {
+    const version = document.createElement('span');
+    version.className = 'document-version';
+    version.textContent = `v${openVersion}`;
+    titleEl.append(version);
+  }
+  if (unsaved && (openDesign !== null || graph.allNodes().length > 0)) {
+    const mark = document.createElement('span');
+    mark.className = 'document-unsaved';
+    mark.textContent = 'unsaved';
+    mark.title = openDesign === null ? 'Not in the library yet' : 'Changes not yet saved to the library';
+    titleEl.append(mark);
+  }
+  titleEl.title =
+    openDesign === null ? 'Not saved to the library' : `${openDesign.library} · ${openDesign.path}`;
+}
+
+const titleEl = document.createElement('button');
+titleEl.type = 'button';
+titleEl.className = 'document-title';
+titleEl.addEventListener('click', () => library.toggle());
+
+const library = new LibraryPanel(document.body, {
+  documentText: () => documentToText(graph.toJSON()),
+  thumbnail: async () => {
+    try {
+      return await viewport.snapshot();
+    } catch {
+      return null;
+    }
+  },
+  load: (text, design) => loadDocument(text, design),
+  isDirty: () => {
+    refreshTitle();
+    return unsaved && graph.allNodes().length > 0;
+  },
+  current: () => openDesign,
+  setCurrent: (design, savedText) => setOpenDesign(design, savedText),
+  setVersion: (version) => {
+    openVersion = version;
+    rememberOpenDesign();
+    refreshTitle();
+  },
+  download: downloadDocument,
+  openFromDisk: () => void openDocumentFile(),
+  status: (text) => {
+    statusEl.textContent = text;
+  },
+});
+readOpenDesign();
+refreshTitle();
 
 /**
  * Writes the bodies out, in the format named.
@@ -914,9 +1058,12 @@ function bodiesOfNode(nodeId: NodeId): BodyKey[] {
     .map((port) => bodyKey(nodeId, port.id));
 }
 
+toolbar.appendAction(titleEl);
 toolbar.appendAction(actionButton('New', 'Empty document', newDocument, 'new'));
-toolbar.appendAction(actionButton('Open', 'Open a saved document', () => void openDocument(), 'open'));
-toolbar.appendAction(actionButton('Save', 'Download this document', saveDocument, 'save'));
+toolbar.appendAction(actionButton('Library', 'Browse and open designs (Ctrl+O)', () => library.toggle(), 'open'));
+toolbar.appendAction(
+  actionButton('Save', 'Save to the library as a new version (Ctrl+S); Ctrl+Shift+S saves a copy', () => void library.save(), 'save'),
+);
 
 const undoButton = actionButton('Undo', 'Ctrl+Z', () => applyHistory('undo'), 'undo');
 const redoButton = actionButton('Redo', 'Ctrl+Shift+Z', () => applyHistory('redo'), 'redo');
@@ -1243,10 +1390,11 @@ function onShortcut(event: KeyboardEvent): void {
     applyHistory('redo');
   } else if (key === 's') {
     event.preventDefault();
-    saveDocument();
+    if (event.shiftKey) library.saveAs();
+    else void library.save();
   } else if (key === 'o') {
     event.preventDefault();
-    void openDocument();
+    library.toggle();
   }
 }
 
@@ -1736,6 +1884,7 @@ let autosaveTimer = 0;
 function scheduleAutosave(): void {
   window.clearTimeout(autosaveTimer);
   autosaveTimer = window.setTimeout(() => {
+    refreshTitle();
     if (!writeAutosave(documentToText(graph.toJSON()))) {
       statusEl.textContent = 'autosave unavailable — save to a file instead';
     }
@@ -2156,6 +2305,8 @@ if (import.meta.env.DEV) {
     starter: buildStarterModel,
     rejected: readRejected,
     autosaveProblem: () => autosaveProblem,
+    /** The design on screen, as the library knows it, and the graph now, for a test to compare. */
+    openDesign: () => ({ design: openDesign, savedGraph, now: hashText(designOf(graph.toJSON())), unsaved }),
     select: (nodeId: NodeId) => applySelection(nodeId, true),
     dialog,
     faceAt: (x: number, y: number) => viewport.faceAt(x, y),

@@ -9,7 +9,39 @@ test*.
 
 ## To test
 
-### A face picked while editing a Shell is taken (this change)
+### The library: designs in a GitHub repository (this change)
+
+Setting up, once:
+
+- [ ] On GitHub, make a new **private** repository for designs (for example
+      `wirecad-library`). It may be empty.
+- [ ] Make a fine-grained token (Settings → Developer settings → Personal
+      access tokens → Fine-grained): *Only select repositories* → that one;
+      *Repository permissions* → *Contents: Read and write*; nothing else.
+- [ ] In wireCAD press *Library*, fill in owner, repository and token, and
+      connect. It should say nothing is saved yet.
+
+Then:
+
+- [ ] Ctrl+S asks for a name; the toolbar then says *Name v1*. In the
+      repository there is the `.json` and a `.png` of the model, in one commit.
+- [ ] Change something: the toolbar says *unsaved*. Ctrl+S: *v2*, no dialog.
+- [ ] Dragging nodes around in the editor does not mark it unsaved.
+- [ ] *New folder*, then a design's ⋯ → *Move to…* that folder; the next
+      Ctrl+S saves into the folder. ⋯ → *Versions…* still lists every version.
+- [ ] Open an old version: it shows as unsaved, and Ctrl+S makes it the newest.
+- [ ] On a second computer (or by editing the file on GitHub), change a design,
+      then save it from the first without reopening: it is refused, and *Save as
+      a copy…* keeps both.
+- [ ] Refresh the page: the design is still the open one, with its version,
+      and the library still connected; *Recent* lists what was opened.
+- [ ] Rename and delete a design and a folder.
+
+Known limits: components cannot yet be taken from one design into another;
+the library is not readable offline; the token is kept in this browser's
+storage, so connect only on computers you trust.
+
+### A face picked while editing a Shell is taken (pull request 77)
 
 - [ ] Reopen a Shell built on a Move (or anything), press *pick*, and click
       a face it does not yet open: the face is added. It used to say *That is

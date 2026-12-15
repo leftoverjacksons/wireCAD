@@ -23,11 +23,11 @@ architecture is in `README.md`.
   CHROMIUM_PATH=/opt/pw-browsers/chromium npm run verify:browser
   ```
 
-  There are thirty-one, one `verify:<name>` script each: `browser edges
+  There are thirty-two, one `verify:<name>` script each: `browser edges
   profile links constraints preview ghost drag glyphs datums menu move edit
   rollback viewport-menu references operation offset spacemouse trace groups
   split surface picking popout appearance thicken
-  stitch mirror combine lists`. They take several minutes together. A geometric fact that needs no
+  stitch mirror combine lists library`. They take several minutes together. A geometric fact that needs no
   interface belongs in a kernel test instead; the browser suites keep what
   only a browser can show — dialogs, clicks, previews — and the volumes that
   prove a dialog wired the graph as it should.
@@ -87,6 +87,10 @@ has tried.
   bytes as `wasmBinary` (left to `fetch` them, it fails). The kernel suite's
   global setup writes that copy to `node_modules/.cache/wirecad/` each run, so
   probing a binding is a kernel test away; nothing patched is committed.
+
+- `verify:library` talks to a fake GitHub (`src/testing/fake-github.ts`)
+  through Playwright's routing; the library's unit tests use the same fake.
+  Nothing in the suites reaches `api.github.com`.
 
 - Do not switch branches or reset the checkout while a browser suite runs:
   the dev server serves `src/` live, a rewritten file reloads the page, and

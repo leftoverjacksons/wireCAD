@@ -373,11 +373,24 @@ is ready, typically around two seconds.
   parameter.
 - **Undo** — Ctrl+Z and Ctrl+Shift+Z, or the toolbar buttons. A slider drag is
   one undo step.
-- **Files** — *New*, *Open* (Ctrl+O) and *Save* (Ctrl+S) work on a `.json`
-  document containing the whole graph. The document also autosaves to browser
-  storage as you work, so a refresh resumes where you left off rather than
-  reopening the starter model. *New* is an ordinary edit, so Ctrl+Z brings the
-  previous model back.
+- **Library** — designs are kept in a private GitHub repository of your own,
+  browsed like a file manager: folders, a picture of each design, what was
+  opened recently. *Library* (Ctrl+O) or the design's name in the toolbar
+  opens it. Connecting takes the repository's name and a fine-grained token
+  limited to it, with *Contents: read and write* only; the panel says how to
+  make one. *Save* (Ctrl+S) writes the open design back where it came from as
+  its next version, one commit with its picture; Ctrl+Shift+S saves a copy
+  under another name. Each design's versions are listed, newest first, and an
+  old one opens as an unsaved change, so saving it makes it the newest again.
+  Designs and folders are renamed, moved and deleted from the panel, and a
+  design keeps its versions across a move. A save over a change made somewhere
+  else (another computer, or GitHub itself) is refused, and the panel offers a
+  copy instead. The toolbar names the open design and its version, and marks
+  it *unsaved* until it is; where the node editor's layout puts nodes is not a
+  change. *Open file…* and *Download* in the panel still read and write a
+  plain `.json`. The document also autosaves to browser storage as you work,
+  so a refresh resumes where you left off. *New* is an ordinary edit, so
+  Ctrl+Z brings the previous model back.
 - **Fillet** rounds the edges you pick, at one radius, and **Chamfer** bevels
   them at one distance. Press either, then click edges in the 3D view — they
   light up as you hover and turn blue once taken; clicking a picked edge again
