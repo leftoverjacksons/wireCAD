@@ -44,7 +44,9 @@
     "verify:combine": "node scripts/verify-combine.mjs",
     "verify:lists": "node scripts/verify-lists.mjs",
     "verify:library": "node scripts/verify-library.mjs",
-    "verify:revolve": "node scripts/verify-revolve.mjs"
+    "verify:revolve": "node scripts/verify-revolve.mjs",
+    "verify:wirecad": "node scripts/verify-wirecad.mjs",
+    "wirecad": "node scripts/wirecad.mjs"
   },
   "devDependencies": {
     "@types/node": "^22.20.3",

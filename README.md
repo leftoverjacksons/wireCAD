@@ -728,6 +728,8 @@ recomputed, blue for served from cache, red for failed.
 | `npm run verify:groups` | Checks nodes roll up into one box whose wires meet its ports, open out marking only their own nodes, refuse to skip a node in between, and survive undo and reload without touching the model |
 | `npm run verify:picking` | Checks every plane the design makes is drawn and clicked wherever a plane is asked for, that a sketch is clicked by region or line wherever a profile is, an extruded one included, and that a Structure row hides and shows its body |
 | `npm run verify:rollback` | Checks the view rolls back to a node, outlines what is built on it, and builds new features in at that point |
+| `npm run wirecad -- <command>` | Builds a design by command on the real kernel and publishes it to the design library, for a model working in a terminal (`docs/agent.md`) |
+| `npm run verify:wirecad` | Checks `wirecad` measures what it builds, publishes into folders as versions, removes an older thumbnail, and refuses to write over a design changed elsewhere. Needs no browser; uses a repository on disk |
 
 Both `verify:` scripts need `npm run dev` already running. Set `CHROMIUM_PATH`
 if Playwright's bundled browser is not available.
@@ -1237,6 +1239,19 @@ Which body a body *is*, through the features that change it, is worked out in
 `src/core/bodies.ts`: born where a solid is made from something that is not
 one, carried through every node by its first solid input, and named where it
 was born.
+
+## Designing by command
+
+`npm run wirecad -- <command>` is wireCAD without the window: the same
+nodes evaluated on the same kernel, driven one command at a time, each
+printing every body's volume, extent, faces and edges. It is there so a
+model in a terminal — a Claude Code session, in the cloud or not — can build a
+design while the owner watches. `publish` commits it to the owner's library
+with `git push`, not through GitHub's API, because a cloud session's proxy
+lets git push to an attached repository and refuses API writes. wireCAD,
+with that design open, checks the library every four seconds and loads a new
+version in place, camera kept, unless the owner has unsaved changes. How a
+session should go about it is in `docs/agent.md`.
 
 ## Where this is going
 

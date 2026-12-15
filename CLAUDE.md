@@ -45,6 +45,13 @@ architecture is in `README.md`.
   that ray-casts the canvas still has to ask `elementFromPoint` whether a click
   there would reach it.
 
+## Designing for the owner
+
+Asked to design a part rather than change wireCAD, read `docs/agent.md`:
+build with `npm run -s wirecad`, check every step's numbers, publish to the
+owner's library, and they watch it in wireCAD. `npm run verify:wirecad`
+checks the command itself, without a browser.
+
 ## What the owner has to test
 
 Each merged change the owner can see gets a GitHub issue labelled `to-test`:
