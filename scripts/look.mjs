@@ -127,7 +127,11 @@ const browser = await chromium.launch(
   process.env.CHROMIUM_PATH === undefined ? {} : { executablePath: process.env.CHROMIUM_PATH },
 );
 try {
-  const page = await browser.newPage({ viewport: { width: 1280, height: 900 }, deviceScaleFactor: 1 });
+  // Wide enough that the canvas below the toolbar is wider than a tile: a
+  // snapshot then crops only the sides, and a tile shows the whole height
+  // framed. At 1280 it was narrower (1.29 against 1.33), and every tile lost
+  // 3.5% of its height, nearly all of a detail's margin.
+  const page = await browser.newPage({ viewport: { width: 1800, height: 900 }, deviceScaleFactor: 1 });
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await page.goto(url);
@@ -162,7 +166,7 @@ try {
         const framed =
           detail === null
             ? viewport.viewFrom(v(view.from), v(view.up))
-            : viewport.viewBox(v(detail.at), detail.size, v(view.from), v(view.up));
+            : viewport.viewBox(v(detail.at), detail.size, v(view.from), v(view.up), size.width / size.height);
         if (!framed) return null;
         // Two frames: occlusion is worked out on the first after the camera moves.
         for (let i = 0; i < 2; i++) await new Promise((r) => requestAnimationFrame(r));
