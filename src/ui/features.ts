@@ -6,6 +6,7 @@ import { piecesOf } from '../core/pieces.js';
 import type { DataType, NodeId, PortId, PortRef, Value, Vec3 } from '../core/types.js';
 import { EXTRUDE_OPERATIONS } from '../nodes/solid.js';
 import { MIRROR_OPERATIONS } from '../nodes/mirror.js';
+import { PATTERN_AXES, PATTERN_OPERATIONS } from '../nodes/pattern.js';
 import { REVOLVE_AXES } from '../nodes/revolve.js';
 import { THICKEN_DIRECTIONS } from '../nodes/surface.js';
 import { COLUMN_GAP, NODE_WIDTH, ROW_GAP, nodeHeight } from './metrics.js';
@@ -317,6 +318,49 @@ export const tabs: readonly FeatureTab[] = [
             numbers: [],
             choices: [
               { id: 'operation', label: 'Operation', options: MIRROR_OPERATIONS, value: 'New body' },
+            ],
+          },
+          {
+            // A body repeated along a plane's two axes — the XY plane's unless
+            // another is given — as one body, or cut from or joined to a
+            // target: four corner holes from one pin.
+            id: 'pattern',
+            label: 'Rectangular Pattern',
+            nodeType: 'solid.pattern',
+            operands: [
+              { id: 'body', label: 'Body', type: 'geometry' },
+              { id: 'target', label: 'Target body', type: 'geometry', optional: true },
+              { id: 'plane', label: 'Plane', type: 'plane', optional: true },
+            ],
+            numbers: [
+              { id: 'xCount', label: 'X count', value: 2 },
+              { id: 'xSpacing', label: 'X spacing', value: 20 },
+              { id: 'yCount', label: 'Y count', value: 1 },
+              { id: 'ySpacing', label: 'Y spacing', value: 20 },
+            ],
+            choices: [
+              { id: 'operation', label: 'Operation', options: PATTERN_OPERATIONS, value: 'New body' },
+            ],
+          },
+          {
+            // A body repeated about an axis: a world axis, or square to a
+            // plane through its middle — a face clicked for it turns the
+            // copies about that face's centre.
+            id: 'circularpattern',
+            label: 'Circular Pattern',
+            nodeType: 'solid.circularpattern',
+            operands: [
+              { id: 'body', label: 'Body', type: 'geometry' },
+              { id: 'target', label: 'Target body', type: 'geometry', optional: true },
+              { id: 'plane', label: 'Axis plane', type: 'plane', optional: true },
+            ],
+            numbers: [
+              { id: 'count', label: 'Count', value: 4 },
+              { id: 'angle', label: 'Angle', value: 360 },
+            ],
+            choices: [
+              { id: 'axis', label: 'Axis', options: PATTERN_AXES, value: 'Z axis' },
+              { id: 'operation', label: 'Operation', options: PATTERN_OPERATIONS, value: 'New body' },
             ],
           },
         ],

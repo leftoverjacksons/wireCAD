@@ -42,6 +42,7 @@
     "verify:stitch": "node scripts/verify-stitch.mjs",
     "verify:mirror": "node scripts/verify-mirror.mjs",
     "verify:combine": "node scripts/verify-combine.mjs",
+    "verify:pattern": "node scripts/verify-pattern.mjs",
     "verify:lists": "node scripts/verify-lists.mjs",
     "verify:library": "node scripts/verify-library.mjs",
     "verify:revolve": "node scripts/verify-revolve.mjs",

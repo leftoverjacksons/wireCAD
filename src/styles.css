@@ -245,6 +245,9 @@ main {
 .group-buttons {
   display: flex;
   gap: 1px;
+  /* Fills the group's height, so every group's label sits on one line even
+     where one group's tiles have labels a line shorter than another's. */
+  flex: 1 0 auto;
 }
 
 .group-label {
@@ -1541,6 +1544,14 @@ input[type='range'] {
 
 .toolbar.is-compact .tool-group {
   padding: 0 3px;
+}
+
+/* Each word on a line of its own, so a tile is as wide as its longest word. */
+.toolbar.is-stacked .tool-tile-label {
+  white-space: normal;
+  width: min-content;
+  text-align: center;
+  line-height: 1.1;
 }
 
 .toolbar.is-compact .group-label {

@@ -149,7 +149,17 @@ export class DesignSession {
         type: schema.type,
         label: schema.label,
         category: schema.category,
-        inputs: schema.inputs.map(summarisePort),
+        // Ports a node grows from what it holds are listed as a fresh node has
+        // them: Mirror's and Pattern's bodies come from `expand`, and a model
+        // building by command cannot connect what it is never told exists.
+        inputs: [
+          ...schema.inputs,
+          ...(schema.expand?.(
+            Object.fromEntries(
+              schema.inputs.filter((port) => port.default !== undefined).map((port) => [port.id, port.default!]),
+            ),
+          ).inputs ?? []),
+        ].map(summarisePort),
         outputs: schema.outputs.filter((port) => port.echoes === undefined).map(summarisePort),
         grows: schema.expand !== undefined || schema.grows !== undefined,
       }));

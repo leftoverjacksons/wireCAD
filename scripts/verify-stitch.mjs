@@ -105,22 +105,14 @@ const clickable = (body, candidates) =>
         const at = window.wirecad.viewport.screenPositionOf(point);
         const on = document.elementFromPoint(at.x, at.y)?.tagName ?? null;
         const hit = window.wirecad.viewport.faceAt(at.x, at.y)?.body ?? null;
-        if (on === 'CANVAS' && hit === body) return at;
+        // An origin square in front of the body takes the click before it.
+        const square = window.wirecad.viewport.datumAt(at.x, at.y);
+        if (on === 'CANVAS' && hit === body && square === null) return at;
       }
       return null;
     },
     { body, candidates },
   );
-const near = await clickable('near/solid', [
-  { x: 20, y: 0, z: 5 },
-  { x: 40, y: 10, z: 5 },
-]);
-const far = await clickable('far/solid', [
-  { x: 0, y: 10, z: 5 },
-  { x: 20, y: 20, z: 5 },
-  { x: 10, y: 20, z: 8 },
-]);
-if (near === null || far === null) throw new Error(`no clear click: near ${JSON.stringify(near)}, far ${JSON.stringify(far)}`);
 
 await openTab('Surface');
 const button = page.getByRole('button', { name: 'Stitch', exact: true });
@@ -128,9 +120,28 @@ check('Stitch is on the Surface tab', (await button.count()) === 1, `${await but
 await button.click();
 await dialog.waitFor({ state: 'visible', timeout: 10_000 });
 
+// Each point is found just before it is clicked. The Surface tab's toolbar is
+// not the Solid tab's height, and the camera frames the view below whichever
+// is up; and the first pick's preview takes that surface off screen, which
+// resizes the origin squares, so one may then stand in front of the second.
+// Each wall has a leg in an origin plane, where the square and the wall tie
+// for the click; the legs clear of them are tried first.
+const near = await clickable('near/solid', [
+  { x: 40, y: 10, z: 5 },
+  { x: 20, y: 0, z: 5 },
+]);
+if (near === null) throw new Error('no clear click on the near surface');
 const chip = () => row('Surfaces').locator('.feature-chip').textContent();
 await page.mouse.click(near.x, near.y);
 await page.waitForTimeout(300);
+await page.evaluate(() => window.__settle());
+const far = await clickable('far/solid', [
+  { x: 20, y: 20, z: 5 },
+  { x: 30, y: 20, z: 8 },
+  { x: 10, y: 20, z: 8 },
+  { x: 0, y: 10, z: 5 },
+]);
+if (far === null) throw new Error('no clear click on the far surface');
 await page.mouse.click(far.x, far.y);
 await page.waitForTimeout(300);
 check('clicking one surface then another takes both', (await chip()) === '2 bodies', await chip());
@@ -143,9 +154,10 @@ await page.waitForTimeout(300);
 const dropped = await chip();
 await page.evaluate(() => window.__settle());
 const back = await clickable('far/solid', [
-  { x: 0, y: 10, z: 5 },
   { x: 20, y: 20, z: 5 },
+  { x: 30, y: 20, z: 8 },
   { x: 10, y: 20, z: 8 },
+  { x: 0, y: 10, z: 5 },
 ]);
 if (back !== null) await page.mouse.click(back.x, back.y);
 await page.waitForTimeout(300);

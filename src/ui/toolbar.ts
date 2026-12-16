@@ -174,8 +174,9 @@ export class Toolbar {
    * Keeps the tools on one row where they can be. A second row of tiles takes
    * a band off the top of the view as tall as the first, and on a laptop-sized
    * window that is close to half of it — so when the full-size tiles would
-   * wrap, they are drawn smaller first, and only wrap if even that is not
-   * enough.
+   * wrap, they are drawn smaller first, then with labels of two words broken
+   * onto two lines — a line of text taller, not a row of tiles — and only wrap
+   * if even that is not enough.
    */
   private fit(): void {
     const wraps = (): boolean => {
@@ -184,8 +185,9 @@ export class Toolbar {
       const last = tiles[tiles.length - 1];
       return first !== undefined && last !== undefined && last.offsetTop > first.offsetTop + 4;
     };
-    this.element.classList.remove('is-compact');
+    this.element.classList.remove('is-compact', 'is-stacked');
     if (wraps()) this.element.classList.add('is-compact');
+    if (wraps()) this.element.classList.add('is-stacked');
     this.remeasure?.();
   }
 
