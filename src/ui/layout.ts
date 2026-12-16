@@ -257,7 +257,39 @@ function planLevel(
   }
 
   const order = orderOf(graph, units, unitOf, outgoing, incoming);
-  const rel = arrange(units, order, incoming, outgoing, options.fresh);
+  const band = valueBand(graph, units, unitOf);
+  let rel: Map<string, Position>;
+  if (band.length === 0 || band.length === units.size) {
+    rel = arrange(units, order, incoming, outgoing, options.fresh);
+  } else {
+    // The groups that only hold numbers go in a row along the top, in the
+    // order they read each other through avatars, and the parts go under them:
+    // the way a person lays out Parameters, Derived and then the parts. Their
+    // only links to the rest are avatars, which the arrangement ignores, so
+    // left to it they would be stacked down the first column with everything
+    // else.
+    const inBand = new Set(band);
+    const rest = new Map([...units].filter(([id]) => !inBand.has(id)));
+    rel = arrange(
+      rest,
+      order.filter((id) => !inBand.has(id)),
+      incoming,
+      outgoing,
+      options.fresh,
+    );
+    let left = Infinity;
+    let top = Infinity;
+    for (const at of rel.values()) {
+      left = Math.min(left, at.x);
+      top = Math.min(top, at.y);
+    }
+    const tallest = Math.max(...band.map((id) => units.get(id)!.height));
+    let x = left;
+    for (const id of band) {
+      rel.set(id, { x, y: top - BAND_GAP - tallest });
+      x += units.get(id)!.width + COLUMN_GAP;
+    }
+  }
 
   const finish = (shift: Position, width: number, height: number, fixedAt: Position | null): Level => {
     const shifted = new Map([...rel].map(([id, at]) => [id, { x: at.x - shift.x, y: at.y - shift.y }]));
@@ -296,6 +328,52 @@ function planLevel(
     bottom - top + GROUP_PAD * 2 + GROUP_HEADER,
     anyFixed ? { x: origin.x + corner.x, y: origin.y + corner.y } : null,
   );
+}
+
+/** Between the row of number groups and the parts under it. */
+const BAND_GAP = ROW_GAP * 3;
+
+/**
+ * The groups at this level that only hold numbers — parameters, expressions
+ * and their avatars — and are joined to everything else only by avatar links,
+ * ordered so a group comes after the groups it reads. A group placed by hand
+ * keeps its place and is left out.
+ */
+function valueBand(graph: Graph, units: ReadonlyMap<string, Unit>, unitOf: ReadonlyMap<NodeId, string>): string[] {
+  const band = new Set<string>();
+  for (const unit of units.values()) {
+    if (!unit.id.startsWith('group:') || unit.fixedAt !== null) continue;
+    const members = graph.nodesIn(unit.id.slice('group:'.length));
+    if (members.length === 0 || !members.every((id) => graph.requireNode(id).type.startsWith('math.'))) continue;
+    const inside = new Set(members);
+    const joined = graph
+      .allEdges()
+      .some((edge) => inside.has(edge.from.node) !== inside.has(edge.to.node) && !isAvatarLink(graph, edge));
+    if (!joined) band.add(unit.id);
+  }
+  // What reads what through avatars, between groups in the row.
+  const reads = new Map<string, Set<string>>();
+  for (const edge of graph.allEdges()) {
+    if (!isAvatarLink(graph, edge)) continue;
+    const from = unitOf.get(edge.from.node);
+    const to = unitOf.get(edge.to.node);
+    if (from === undefined || to === undefined || from === to || !band.has(from) || !band.has(to)) continue;
+    (reads.get(to) ?? reads.set(to, new Set()).get(to)!).add(from);
+  }
+  // In the document's order where nothing decides, so the row is stable.
+  const first = new Map<string, number>();
+  graph.allNodes().forEach((node, index) => {
+    const unit = unitOf.get(node.id);
+    if (unit !== undefined && band.has(unit) && !first.has(unit)) first.set(unit, index);
+  });
+  const waiting = [...band].sort((a, b) => first.get(a)! - first.get(b)!);
+  const ordered: string[] = [];
+  while (waiting.length > 0) {
+    const index = waiting.findIndex((id) => [...(reads.get(id) ?? [])].every((other) => ordered.includes(other)));
+    // A loop between groups is let loose by groupDisplay; take the next anyway.
+    ordered.push(...waiting.splice(index < 0 ? 0 : index, 1));
+  }
+  return ordered;
 }
 
 /** One thing a level places: a node, a rolled-up box, or an open group's frame. */
@@ -546,9 +624,7 @@ function groupsOf(
  * that leaves them apart. A pinned member's weight dwarfs the rest, so a block
  * holding one stays where that node is.
  */
-function separate(
-  items: ReadonlyArray<{ id: string; h: number; want: number; weight: number }>,
-): Map<string, number> {
+function separate(items: ReadonlyArray<{ id: string; h: number; want: number; weight: number }>): Map<string, number> {
   interface Block {
     members: Array<{ id: string; offset: number }>;
     height: number;

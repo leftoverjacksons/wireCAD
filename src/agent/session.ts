@@ -1,6 +1,9 @@
 import { avatarRoot, avatarsOf, makeAvatar } from '../core/avatars.js';
 import { feedersOf, isExpression, renameNode, setFormula } from '../core/formulas.js';
 import { groupDisplay, planGroup } from '../core/groups.js';
+import { planLayout } from '../ui/layout.js';
+import { nodeHeight } from '../ui/metrics.js';
+import { groupOfUnit } from '../ui/rollup.js';
 import { bodiesOf } from '../core/bodies.js';
 import { bodyOf, type BodyKey } from '../core/body.js';
 import { LruCache } from '../core/cache.js';
@@ -15,6 +18,9 @@ import { formOf } from '../geometry/forms.js';
 import type { OpenCascadeInstance, Shape } from '../geometry/kernel.js';
 import { disposeCacheEntry, isGeometry, tessellate } from '../geometry/kernel.js';
 import { matchingFaces } from '../nodes/face.js';
+
+/** Below what is laid out already, where `group` starts a new group. */
+const GROUP_GAP = 100;
 
 /**
  * A design worked on without a browser, for a model building one by command.
@@ -293,11 +299,35 @@ export class DesignSession {
       ...(options.rolled === true ? { collapsed: true } : {}),
       adopt: plan.groups,
     });
+    // Parts not wired to each other keep whatever order they are in, and every
+    // node made by command starts at the same place. A new group starts just
+    // below everything laid out so far, and the layout is run, so parts read
+    // top to bottom in the order they were grouped, as wireCAD will show them.
+    const inside = new Set(this.graph.nodesIn(id));
+    let bottom = 0;
+    for (const node of this.graph.allNodes()) {
+      if (inside.has(node.id)) continue;
+      bottom = Math.max(bottom, node.position.y + nodeHeight(this.graph.schemaOf(node.id)));
+    }
+    this.graph.setGroupPosition(id, { x: this.graph.requireGroup(id).position.x, y: bottom + GROUP_GAP });
+    for (const nodeId of inside) {
+      this.graph.setPosition(nodeId, { x: this.graph.requireNode(nodeId).position.x, y: bottom + GROUP_GAP });
+    }
     if (groupDisplay(this.graph).get(id) === 'loose') {
       this.graph.removeGroup(id);
       throw new Error('A wire would leave that group and come back into it — include what it passes through');
     }
+    this.layOut();
     return id;
+  }
+
+  /** Puts every node and group where wireCAD's layout would, as it does when a document opens. */
+  layOut(): void {
+    for (const [unit, at] of planLayout(this.graph)) {
+      const groupId = groupOfUnit(unit);
+      if (groupId !== null) this.graph.setGroupPosition(groupId, at);
+      else this.graph.setPosition(unit, at);
+    }
   }
 
   /** Lets go of a group; what was in it goes to the group around it, or loose. */
