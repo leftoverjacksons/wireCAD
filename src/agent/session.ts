@@ -1,4 +1,4 @@
-import { avatarsOf } from '../core/avatars.js';
+import { avatarRoot, avatarsOf, makeAvatar } from '../core/avatars.js';
 import { feedersOf, isExpression, renameNode, setFormula } from '../core/formulas.js';
 import { groupDisplay, planGroup } from '../core/groups.js';
 import { bodiesOf } from '../core/bodies.js';
@@ -225,6 +225,25 @@ export class DesignSession {
     const source = this.portRef(from, 'outputs');
     const target = this.portRef(to, 'inputs');
     this.graph.connect(source, target);
+  }
+
+  /**
+   * Wires a parameter's or expression's value into an input through an avatar
+   * made for it: the value is shown where it is used, and no wire crosses the
+   * graph back to where it is worked out. Returns the avatar.
+   */
+  use(source: string, to: string): NodeId {
+    this.requireNode(source);
+    if (avatarRoot(this.graph, source) === null) throw new Error(`${source} is not a Number or an Expression`);
+    const target = this.portRef(to, 'inputs');
+    const refusal = this.graph.canConnect({ node: source, port: 'result' }, target);
+    if (refusal !== null) throw new Error(refusal);
+    const at = this.graph.requireNode(target.node).position;
+    const avatar = makeAvatar(this.graph, source, { x: at.x - 320, y: at.y });
+    // Placed by the layout, beside what it feeds, not pinned where it was made.
+    this.graph.setPinned(avatar, false);
+    this.graph.connect({ node: avatar, port: 'result' }, target);
+    return avatar;
   }
 
   disconnect(to: string): void {

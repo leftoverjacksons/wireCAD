@@ -1,5 +1,12 @@
 import { AVATAR, avatarSource, isAvatar } from './avatars.js';
-import { formulaNames, identifierOf, isReserved, renameInFormula } from './expression.js';
+import {
+  evaluateFormula,
+  formulaNames,
+  identifierOf,
+  isReserved,
+  parseFormula,
+  renameInFormula,
+} from './expression.js';
 import type { Graph } from './graph.js';
 import type { NodeId } from './types.js';
 
@@ -25,11 +32,22 @@ export function isExpression(graph: Graph, nodeId: NodeId): boolean {
   return graph.getNode(nodeId)?.type === EXPRESSION;
 }
 
-/** Every parameter, by the name a formula calls it: a labelled Number is a parameter. */
+/** A labelled Number is a parameter, and a labelled Expression a derived value: both can be named. */
+function isNamed(graph: Graph, nodeId: NodeId): boolean {
+  const type = graph.getNode(nodeId)?.type;
+  return type === NUMBER || type === EXPRESSION;
+}
+
+/**
+ * Every named value, by the name a formula calls it: each parameter, then each
+ * labelled expression. A derived value worked out once (*Tray width*) is read
+ * by name like a parameter, so it is never written out twice.
+ */
 export function parametersByName(graph: Graph): Map<string, NodeId> {
   const named = new Map<string, NodeId>();
-  for (const node of graph.allNodes()) {
-    if (node.type !== NUMBER || node.label === undefined) continue;
+  const nodes = graph.allNodes();
+  for (const node of [...nodes.filter((n) => n.type === NUMBER), ...nodes.filter((n) => n.type === EXPRESSION)]) {
+    if (node.label === undefined) continue;
     const name = identifierOf(node.label);
     // Two of one name are refused when named; an older document that has them
     // links the first, rather than guessing which was meant.
@@ -65,6 +83,9 @@ export function linkExpression(graph: Graph, expressionId: NodeId): number {
     if (graph.incomingEdge(expressionId, name) !== undefined) continue;
     const parameter = parameters.get(name);
     if (parameter === undefined) continue;
+    // An expression naming itself, or one that reads it, would be a loop: the
+    // name is left open, and evaluating says nothing is linked to it.
+    if (graph.canConnect({ node: parameter, port: 'result' }, { node: expressionId, port: name }) !== null) continue;
     // One column left of the node, a row per name. Beside a node the person
     // placed, it is placed too, or the layout would put it wherever its own
     // rules say; beside one the layout places, the layout places it as well.
@@ -120,9 +141,9 @@ export function addExpression(
   return node.id;
 }
 
-/** Why a Number may not be called this, or null: two parameters must not share a name in a formula. */
+/** Why a parameter or expression may not be called this, or null: two must not share a name in a formula. */
 export function parameterNameProblem(graph: Graph, nodeId: NodeId, label: string): string | null {
-  if (graph.getNode(nodeId)?.type !== NUMBER || label.trim() === '') return null;
+  if (!isNamed(graph, nodeId) || label.trim() === '') return null;
   const name = identifierOf(label);
   if (name === '') return `"${label}" has nothing a formula could call it by`;
   if (isReserved(name) || name === 'formula') return `"${name}" is a word formulas already use`;
@@ -143,7 +164,7 @@ export function renameNode(graph: Graph, nodeId: NodeId, label: string): string 
   const node = graph.requireNode(nodeId);
   const problem = parameterNameProblem(graph, nodeId, label);
   if (problem !== null) return problem;
-  if (node.type !== NUMBER) {
+  if (!isNamed(graph, nodeId)) {
     graph.setLabel(nodeId, label);
     return null;
   }
@@ -169,9 +190,52 @@ export function renameNode(graph: Graph, nodeId: NodeId, label: string): string 
   return null;
 }
 
-/** The parameter a wire carries: the Number itself, or the one an avatar shows. */
+/**
+ * What a value works out to without a solve: a Number's own value, an
+ * expression's from what it reads, an avatar's from its source. Null where
+ * only a solve can say, such as a body's dimension wired in.
+ */
+export function valueOf(graph: Graph, nodeId: NodeId, path: Set<NodeId> = new Set()): number | null {
+  const node = graph.getNode(nodeId);
+  // The nodes on the way here, not every node visited: a value read twice
+  // (Wall, directly and through Tray width) is read again, not given up on.
+  if (node === undefined || path.has(nodeId)) return null;
+  path.add(nodeId);
+  try {
+    return valueHere(graph, nodeId, path);
+  } finally {
+    path.delete(nodeId);
+  }
+}
+
+function valueHere(graph: Graph, nodeId: NodeId, seen: Set<NodeId>): number | null {
+  const node = graph.requireNode(nodeId);
+  const from = (port: string): number | null => {
+    const edge = graph.incomingEdge(nodeId, port);
+    return edge === undefined ? null : valueOf(graph, edge.from.node, seen);
+  };
+  if (node.type === NUMBER) {
+    return graph.incomingEdge(nodeId, 'value') === undefined ? Number(node.inputs.value ?? 0) : from('value');
+  }
+  if (isAvatar(graph, nodeId)) return from('value');
+  if (node.type !== EXPRESSION) return null;
+  try {
+    const expr = parseFormula(String(node.inputs.formula ?? ''));
+    const values = new Map<string, number>();
+    for (const name of formulaNames(String(node.inputs.formula ?? ''))) {
+      const value = from(name);
+      if (value === null) return null;
+      values.set(name, value);
+    }
+    return evaluateFormula(expr, (name) => values.get(name));
+  } catch {
+    return null;
+  }
+}
+
+/** The named value a wire carries: the node itself, or the one an avatar shows. */
 function readsFrom(graph: Graph, nodeId: NodeId): NodeId | null {
-  if (graph.getNode(nodeId)?.type === NUMBER) return nodeId;
+  if (isNamed(graph, nodeId)) return nodeId;
   if (isAvatar(graph, nodeId)) return avatarSource(graph, nodeId);
   return null;
 }

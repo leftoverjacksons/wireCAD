@@ -45,6 +45,7 @@ Those messages are the version history the owner sees.
 | `set <node> key=value…` | change inputs |
 | `hide <node…>` | turn a node's eye off: a construction plane is otherwise drawn across the part, in wireCAD and in pictures |
 | `connect <node/port> <node/port>` | a bare node means its first port |
+| `use <value> <node/port>` | a parameter's or expression's value into an input, through an avatar made beside it |
 | `group <name> <node\|group…> [--id ID] [--rolled]` | gather nodes under a name; avatars that feed only them come along. `roll` / `unroll` a group later; `ungroup` it and group again to add a node |
 | `faces <node>` / `edges <node>` | a body's faces and edges, with the references features take |
 | `show` | the whole design |
@@ -115,8 +116,10 @@ wireCAD's Structure panel.
 
 ### Parameters, geometry and groups
 
-The first parametric tray had 12 parameters, 16 expressions and 83 nodes; the
-same part built by these rules had 6, 9 and 44, and flexes the same way.
+The first parametric tray had 12 parameters, 16 expressions and 83 nodes in
+one tangle; the same part built by these rules (v8 in the owner's library) has
+6 parameters and 10 expressions in four groups, two of them rolled up, and
+flexes the same way.
 
 1. **A number is a parameter only if someone will change it between prints
    or variants, or two features must stay equal.** Everything else is a
@@ -129,15 +132,20 @@ same part built by these rules had 6, 9 and 44, and flexes the same way.
    offset from a face, `solid.move` a finished body. An expression should
    read as design intent (`corner_radius + lid_clearance + wall`), not as a
    coordinate. Seven of the first tray's expressions only placed things.
-3. **One expression per derived quantity, reused by wire.** *Tray width* is
-   worked out once and wired into whatever needs it (an open name in another
-   formula, `connect tray_w lid_w/tray_width`), never written out again.
-4. **Group by part, and roll up what the owner is not working on.**
-   `group Parameters … --rolled` (the sidebar already has their sliders),
-   then a group per part with its expressions and features. A group must be
-   convex: no wire may leave it and come back in, so a group takes every
-   node wired between two of its members. Wires from one part's group to
-   another's are fine.
+3. **One named expression per derived quantity, read by name.** Label it
+   (`--label "Tray width"`) and it is a derived value: another formula reads
+   it as `tray_width`, linked like a parameter, and a feature takes it with
+   `use tray_w tray_s/width`, through an avatar beside the input. It is
+   worked out once and never written out again.
+4. **Group the numbers apart from the parts, and roll up what the owner is
+   not working on.** `group Parameters … --rolled` (the sidebar has their
+   sliders) and `group Derived … --rolled` beside it, holding every
+   expression; then a group per part holding only its features and the
+   avatars `use` made for them. An avatar shows its value, so a part reads
+   without opening Derived. A group must be convex: no wire may leave it and
+   come back in, so it takes every node wired between two of its members.
+   Avatar links are not wires a box shows, so Parameters → Derived → parts
+   is a clean left-to-right chain.
 
 Faces and edges are found again by position and direction after the model
 upstream changes, so take references from `faces` / `edges` on the body as

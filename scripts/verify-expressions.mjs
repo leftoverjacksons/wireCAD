@@ -210,6 +210,37 @@ check(
     moved.map((id) => ` ${id}: ${still[id]} → ${after[id]}`).join(';'),
 );
 
+// ---------------------------------------- an expression's result, elsewhere
+
+// Named, an expression is a derived value: an avatar of it shows its result
+// where it is used, worked out at once, and follows what it reads.
+await page.locator(`.node[data-node-id="${linked.id}"] .node-title`).dblclick();
+await page.locator('.node-rename').fill('Lid width');
+await page.keyboard.press('Enter');
+await page.locator(`.node[data-node-id="${linked.id}"] .node-header`).click({ button: 'right' });
+await page.locator('.menu').waitFor({ state: 'visible' });
+await choose('avatar');
+const shownAvatar = await page.evaluate((id) => {
+  const { graph } = window.wirecad;
+  const avatar = graph
+    .allNodes()
+    .find((n) => n.type === 'math.avatar' && graph.incomingEdge(n.id, 'value')?.from.node === id);
+  return avatar?.id ?? null;
+}, linked.id);
+const readout = () => page.locator(`.node[data-node-id="${shownAvatar}"] .port-readout`).textContent({ timeout: 2000 });
+const before = await readout();
+const title = await page.locator(`.node[data-node-id="${shownAvatar}"] .node-title`).textContent();
+await page.locator(`.node[data-node-id="${clearance}"] input.port-value`).fill('2.5');
+const after2 = await readout();
+await page.locator(`.node[data-node-id="${clearance}"] input.port-value`).fill('3');
+await page.evaluate(() => window.__settle());
+check(
+  'an avatar of a named expression shows its result, and follows a parameter',
+  shownAvatar !== null && title === 'Lid width' && before === '56' && after2 === '55',
+  JSON.stringify({ title, before, after: after2 }),
+);
+if (shots !== null) await page.screenshot({ path: `${shots}/expression-avatar.png` });
+
 // ------------------------------------------------------ renaming a parameter
 
 await page.locator(`.node[data-node-id="${clearance}"] .node-title`).dblclick();
@@ -248,7 +279,8 @@ const edited = await page.evaluate((id) => {
   const { graph } = window.wirecad;
   return {
     ports: graph.schemaOf(id).inputs.map((p) => p.id),
-    avatars: graph.allNodes().filter((n) => n.type === 'math.avatar').length,
+    // The ones feeding it; the avatar made of its result is not among them.
+    avatars: graph.incomingEdges(id).filter((e) => graph.getNode(e.from.node)?.type === 'math.avatar').length,
   };
 }, linked.id);
 await page.evaluate(() => window.__settle());

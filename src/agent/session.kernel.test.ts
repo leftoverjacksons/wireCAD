@@ -162,4 +162,20 @@ describe('a design built by command, on the real kernel', () => {
     built.group('Plate', ['outer', 'r', 'plate', 'thick'], { id: 'part' });
     expect(built.graph.nodesIn('part')).toHaveLength(7);
   });
+
+  it('feeds a named expression into a feature through an avatar, and reads it by name in another formula', async () => {
+    const built = await session();
+    built.add('math.number', { value: 94 }, { id: 'width', label: 'Width' });
+    built.add('math.expression', { formula: 'width + 4' }, { id: 'outer', label: 'Outer width' });
+    built.add('math.expression', { formula: 'outer_width / 2' }, { id: 'half', label: 'Half' });
+    built.add('sketch.rectangle', { height: 40 }, { id: 'r' });
+    const avatar = built.use('half', 'r/width');
+    built.add('solid.extrude', { distance: 2 }, { id: 'plate' });
+    built.connect('r', 'plate/profile');
+    expect(built.graph.requireNode(avatar).type).toBe('math.avatar');
+    expect(built.report().bodies[0]!.max.x).toBeCloseTo(49, 9);
+    built.set('width', { value: 96 });
+    expect(built.report().bodies[0]!.max.x).toBeCloseTo(50, 9);
+    expect(() => built.use('r', 'plate/distance')).toThrow(/not a Number or an Expression/);
+  });
 });

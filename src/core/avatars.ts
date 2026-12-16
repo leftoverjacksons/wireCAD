@@ -2,7 +2,7 @@ import type { Graph } from './graph.js';
 import type { Edge, NodeId } from './types.js';
 
 /**
- * Avatars: a Number shown again elsewhere in the graph.
+ * Avatars: a Number, or an Expression's result, shown again elsewhere in the graph.
  *
  * A parameter belongs somewhere tidy, beside the others; what it drives can be
  * anywhere. A wire from one to the other crosses the whole graph, and a dozen
@@ -17,6 +17,8 @@ import type { Edge, NodeId } from './types.js';
 
 export const AVATAR = 'math.avatar';
 const NUMBER = 'math.number';
+// Not imported from formulas.ts, which imports this file.
+const EXPRESSION = 'math.expression';
 
 export function isAvatar(graph: Graph, nodeId: NodeId): boolean {
   return graph.getNode(nodeId)?.type === AVATAR;
@@ -40,14 +42,14 @@ export function avatarsOf(graph: Graph, nodeId: NodeId): NodeId[] {
 }
 
 /**
- * What a new avatar made from this node would show: a Number itself, or the
- * Number an avatar already shows — an avatar of an avatar is one more of the
- * parameter's, not a chain of them.
+ * What a new avatar made from this node would show: a Number or an
+ * Expression itself, or what an avatar already shows — an avatar of an avatar
+ * is one more of its source's, not a chain of them.
  */
 export function avatarRoot(graph: Graph, nodeId: NodeId): NodeId | null {
   const node = graph.getNode(nodeId);
   if (node === undefined) return null;
-  if (node.type === NUMBER) return nodeId;
+  if (node.type === NUMBER || node.type === EXPRESSION) return nodeId;
   if (node.type === AVATAR) return avatarSource(graph, nodeId);
   return null;
 }
@@ -56,22 +58,40 @@ export function avatarRoot(graph: Graph, nodeId: NodeId): NodeId | null {
 export function avatarName(graph: Graph, avatarId: NodeId): string {
   const source = avatarSource(graph, avatarId);
   if (source === null) return 'Avatar of nothing';
-  return graph.getNode(source)?.label ?? graph.schemaOf(source).label;
+  const node = graph.getNode(source);
+  if (node?.label !== undefined) return node.label;
+  // An unnamed expression is known by what it works out.
+  if (node?.type === EXPRESSION) return `= ${String(graph.inputValue(source, 'formula') ?? '')}`;
+  return graph.schemaOf(source).label;
 }
 
-/** What an avatar shows, without waiting for a solve: its parameter's value. */
-export function avatarReading(graph: Graph, avatarId: NodeId): string {
+/**
+ * What an avatar shows, without waiting for a solve: its source's value. A
+ * Number's is its own; an expression's needs what it reads, so the caller who
+ * can work that out passes `read` (`valueOf` in formulas.ts).
+ */
+export function avatarReading(
+  graph: Graph,
+  avatarId: NodeId,
+  read: (graph: Graph, nodeId: NodeId) => number | null = ownValue,
+): string {
   const source = avatarSource(graph, avatarId);
   if (source === null) return '—';
-  // A Number driven by something else has no value of its own to show here.
-  if (graph.incomingEdge(source, 'value') !== undefined) return 'wired';
-  return String(graph.inputValue(source, 'value') ?? 0);
+  const value = read(graph, source);
+  // Driven by something only a solve can answer, such as a body's dimension.
+  if (value === null) return 'wired';
+  return String(Math.round(value * 1e6) / 1e6);
+}
+
+function ownValue(graph: Graph, nodeId: NodeId): number | null {
+  if (graph.getNode(nodeId)?.type !== NUMBER || graph.incomingEdge(nodeId, 'value') !== undefined) return null;
+  return Number(graph.inputValue(nodeId, 'value') ?? 0);
 }
 
 /** Adds an avatar of the node's parameter at the given place, pinned there. */
 export function makeAvatar(graph: Graph, nodeId: NodeId, position: { x: number; y: number }): NodeId {
   const root = avatarRoot(graph, nodeId);
-  if (root === null) throw new Error(`Node ${nodeId} has no parameter to show`);
+  if (root === null) throw new Error(`Node ${nodeId} has no value to show elsewhere`);
   const avatar = graph.addNode(AVATAR, { position, pinned: true });
   graph.connect({ node: root, port: 'result' }, { node: avatar.id, port: 'value' });
   return avatar.id;

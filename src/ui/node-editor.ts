@@ -16,7 +16,7 @@ import {
 } from '../core/groups.js';
 import { branchOf, removeAndHeal } from '../core/rewire.js';
 import { piecesOf } from '../core/pieces.js';
-import { feedersOf, isExpression, parametersByName, renameNode, setFormula } from '../core/formulas.js';
+import { feedersOf, isExpression, parametersByName, renameNode, setFormula, valueOf } from '../core/formulas.js';
 import {
   avatarName,
   avatarReading,
@@ -90,7 +90,7 @@ export interface NodeEditorCallbacks {
 
 interface NodeView {
   element: HTMLElement;
-  /** On an avatar, where its parameter's value is shown. */
+  /** On an avatar, where its source's value is shown. */
   readout?: HTMLElement;
   schema: NodeSchema;
   statusEl: HTMLElement;
@@ -252,9 +252,10 @@ export class NodeEditor {
         break;
       }
       case 'input-changed': {
-        for (const avatar of avatarsOf(this.graph, change.nodeId)) {
-          const readout = this.views.get(avatar)?.readout;
-          if (readout !== undefined) readout.textContent = avatarReading(this.graph, avatar);
+        // An expression's avatar reads what the expression works out, which
+        // any value upstream of it can change, not only its own source's.
+        for (const [id, view] of this.views) {
+          if (view.readout !== undefined) view.readout.textContent = avatarReading(this.graph, id, valueOf);
         }
         // A node whose ports depend on its own inputs may have just grown one
         // or lost one — a sketch dimension added or removed. Only then is the
@@ -327,7 +328,10 @@ export class NodeEditor {
     field.addEventListener('pointerdown', (event) => event.stopPropagation());
     field.addEventListener('focus', () => {
       const names = [...parametersByName(this.graph).keys()];
-      field.title = names.length === 0 ? 'No parameters yet: name a Number to make one' : `Parameters: ${names.join(', ')}`;
+      field.title =
+        names.length === 0
+          ? 'Nothing named yet: name a Number or an Expression to read it here'
+          : `Names: ${names.join(', ')}`;
     });
 
     const commit = (): void => {
@@ -576,10 +580,7 @@ export class NodeEditor {
       case 'hide':
       case 'show':
         this.callbacks.onBeforeChange();
-        this.graph.setVisibility(
-          nodeId,
-          visibilityFor(this.graph, nodeId, action === 'show', this.marker),
-        );
+        this.graph.setVisibility(nodeId, visibilityFor(this.graph, nodeId, action === 'show', this.marker));
         this.callbacks.onDocumentChanged();
         return;
       case 'auto':
@@ -641,8 +642,7 @@ export class NodeEditor {
     button.dataset.fold = out ? 'in' : 'out';
     const refusal = out ? foldRefusal(this.graph, nodeId, port) : null;
     button.textContent = out ? 'fold' : 'expand';
-    button.title =
-      refusal ?? (out ? 'Take the list back into this node' : 'Bring the list out as a node of its own');
+    button.title = refusal ?? (out ? 'Take the list back into this node' : 'Bring the list out as a node of its own');
     button.disabled = refusal !== null;
     button.addEventListener('pointerdown', (event) => event.stopPropagation());
     button.addEventListener('click', (event) => {
@@ -685,7 +685,8 @@ export class NodeEditor {
     // out first, so what they fed is counted as what the parameter fed.
     for (const avatar of avatarsOf(this.graph, nodeId)) removeAndHeal(this.graph, avatar);
     // The avatars an expression made to read its parameters are part of it.
-    if (isExpression(this.graph, nodeId)) for (const feeder of feedersOf(this.graph, nodeId)) this.graph.removeNode(feeder);
+    if (isExpression(this.graph, nodeId))
+      for (const feeder of feedersOf(this.graph, nodeId)) this.graph.removeNode(feeder);
     const { healed, stranded } = removeAndHeal(this.graph, nodeId);
     if (this.selected === nodeId) this.select(null);
     this.callbacks.onDocumentChanged();
@@ -897,8 +898,8 @@ export class NodeEditor {
         label.textContent = input.label;
         readout = document.createElement('span');
         readout.className = 'port-value port-readout';
-        readout.title = avatarSource(this.graph, nodeId) === null ? 'Its parameter is gone' : 'Set on the parameter';
-        readout.textContent = avatarReading(this.graph, nodeId);
+        readout.title = avatarSource(this.graph, nodeId) === null ? 'What it showed is gone' : 'Set at its source';
+        readout.textContent = avatarReading(this.graph, nodeId, valueOf);
         rowEl.append(label, readout);
       } else if (input !== undefined) {
         const dot = document.createElement('div');
