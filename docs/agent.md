@@ -68,7 +68,30 @@ wireCAD's Structure panel.
   a hole is cut or a boss added without a separate node.
 - **Combining.** `solid.union`, `solid.cut`, `solid.intersect` take `base` and
   `tool`; for more tools `set <node> count=N` first, then connect `tool2`,
-  `tool3`, …
+  `tool3`, … Identical tools are better made with a pattern (below).
+- **Repeating.** `solid.pattern` repeats a `body` on a grid: `xCount` ×
+  `yCount` copies, `xSpacing` and `ySpacing` apart (negative goes the other
+  way), along the axes of its `plane` (XY unless one is connected).
+  `solid.circularpattern` turns `count` copies about an `axis` (`Z axis`,
+  `X axis`, `Y axis`, or `Plane normal`: square to a connected `plane`
+  through its origin, which for a `face.plane` is the middle of the face)
+  through `angle` degrees: 360 shares the turn out evenly, less puts a copy
+  at each end. The body itself is the first copy. Both take `operation` and
+  `target` as an extrude does, so one pin and one pattern cut four holes in a `plate`:
+
+  ```
+  add sketch.circle radius=5 u=10 v=10 --id hc
+  add solid.extrude distance=10 --id pin
+  connect hc pin/profile
+  add solid.pattern xCount=2 xSpacing=60 yCount=2 ySpacing=40 operation=Cut --id holes
+  connect pin holes/body
+  connect plate holes/target
+  ```
+
+  Use a pattern wherever the same feature appears more than once: the
+  spacing is then one number the owner can change. A circular pattern turns
+  its copies, so re-read `faces` / `edges` for features added after it on
+  the same body.
 - **Modifying.** `solid.fillet` / `solid.chamfer` take `edges`: a flat list
   of the seven numbers `edges` prints as each edge's `ref`, concatenated.
   `solid.shell` takes `thickness` and the face to open as `nx ny nz rank`

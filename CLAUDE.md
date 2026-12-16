@@ -23,11 +23,11 @@ architecture is in `README.md`.
   CHROMIUM_PATH=/opt/pw-browsers/chromium npm run verify:browser
   ```
 
-  There are thirty-four, one `verify:<name>` script each: `browser edges
+  There are thirty-five, one `verify:<name>` script each: `browser edges
   profile links constraints preview ghost drag glyphs datums menu move edit
   rollback viewport-menu references operation offset spacemouse trace groups
   split surface picking popout appearance thicken
-  stitch mirror combine lists library revolve expressions`. They take several minutes together. A geometric fact that needs no
+  stitch mirror combine pattern lists library revolve expressions`. They take several minutes together. A geometric fact that needs no
   interface belongs in a kernel test instead; the browser suites keep what
   only a browser can show — dialogs, clicks, previews — and the volumes that
   prove a dialog wired the graph as it should.
@@ -43,7 +43,14 @@ architecture is in `README.md`.
   it frames below the toolbar (`Viewport.setTopInset`, fed the toolbar's
   measured height), so anything that resizes the toolbar is handled; a probe
   that ray-casts the canvas still has to ask `elementFromPoint` whether a click
-  there would reach it.
+  there would reach it. Each tab's toolbar has its own height, so find a
+  point after changing tab, not before. The Solid tab is full at 1280 px:
+  `Toolbar.fit` draws it compact, then with two-word labels stacked, before
+  it lets it wrap — a new tile there costs a second row unless room is made.
+- The origin squares take a click before the body behind them, and are
+  sized from the scene, so they move when a preview changes it. A face lying
+  in an origin plane ties with its square. Aim off the origin planes, and ask
+  `viewport.datumAt` as well as `faceAt`.
 
 ## Designing for the owner
 

@@ -597,6 +597,46 @@ function mirror(): string {
   );
 }
 
+/**
+ * Blocks set out from one: the first stays put and the copies arrive while
+ * hovered. Drawn from the back of the view to the front, so each hides what
+ * stands behind it.
+ */
+function copies(places: readonly V[], size: number, extra = ''): string {
+  const order = places.map((place, index) => ({ place, index }));
+  order.sort((a, b) => a.place[0] + a.place[1] - (b.place[0] + b.place[1]));
+  return (
+    extra +
+    order
+      .map(({ place, index }) => {
+        const block = solid(box([place[0] - size / 2, place[1] - size / 2, 0], [size, size, size]));
+        return index === 0 ? block : `<g opacity="1">${block}${animate('opacity', '0', '1')}</g>`;
+      })
+      .join('')
+  );
+}
+
+function rectangularPattern(): string {
+  const places: V[] = [
+    [-0.8, -0.8, 0],
+    [0.8, -0.8, 0],
+    [-0.8, 0.8, 0],
+    [0.8, 0.8, 0],
+  ];
+  return copies(places, 0.9, ground());
+}
+
+function circularPattern(): string {
+  const places: V[] = Array.from({ length: 6 }, (_, k) => {
+    const turn = (k * Math.PI) / 3 - Math.PI / 4;
+    return [1.4 * Math.cos(turn), 1.4 * Math.sin(turn), 0] as const;
+  });
+  const [ax, ay] = iso([0, 0, -0.3]);
+  const [bx, by] = iso([0, 0, 1.6]);
+  const axis = `<line class="ic-guide" x1="${fmt(ax)}" y1="${fmt(ay)}" x2="${fmt(bx)}" y2="${fmt(by)}"/>`;
+  return copies(places, 0.6, axis);
+}
+
 function createSketch(): string {
   const outline: V[] = [
     [-0.9, -0.9, 0],
@@ -729,6 +769,8 @@ const DRAWINGS: Record<string, () => string> = {
   move,
   split,
   mirror,
+  pattern: rectangularPattern,
+  circularpattern: circularPattern,
   'offset-surface': offsetSurface,
   thicken,
   stitch,
