@@ -48,6 +48,8 @@ Those messages are the version history the owner sees.
 | `faces <node>` / `edges <node>` | a body's faces and edges, with the references features take |
 | `show` | the whole design |
 | `look [view…]` | a picture: iso, front, top, right, or the views named (iso rear front back left right top bottom) |
+| `look --at x,y,z --size mm [view…]` | a detail: each view framed on a cube of that size about the point |
+| `look --section x=47 [view…]` | a section: cut by the plane, solids hatched where cut; `x<47` / `x>47` keep that side |
 | `publish [-m message]` | the next version |
 
 Give nodes short ids and labels. A label is what the body is called in
@@ -91,9 +93,22 @@ that geometry.
   wrong face, a boss on the wrong side, a fillet on the wrong edges all
   measure plausibly and look wrong. Check each view against its label: the
   front view looks along +Y, so X runs right and Z up.
-- Pictures show only outer surfaces: a hole through a plate is invisible from
-  the front. Look from where the feature can be seen, name views to choose
-  them (`look top rear`), or split a copy to see inside.
+- A whole-model picture shows only outer surfaces, at a scale where a small
+  feature is a few pixels: a 1 mm fillet on a 94 mm part is two. For those:
+  - `look --at x,y,z --size mm` frames a cube of that size about a point in
+    every view asked for, so a fillet or chamfer can be seen to be there and
+    on the right edges. Take the point from `edges` / `faces` or the extent;
+    a size a few times the feature shows it with its surroundings.
+  - `look --section y=29` cuts the model by a plane square to an axis and
+    hatches each solid where it is cut, so a hole through a plate, a pocket's
+    floor or a shell's wall shows its depth and thickness. `y=29` takes away,
+    in each view, the side the camera is on (the positive side for a view
+    along the plane); `y<29` or `y>29` keeps that side in every view. Without
+    named views it draws iso, rear and the two views square to the cut.
+    Cut through the middle of the feature, not on one of its faces: a plane
+    lying in a face leaves it to rounding whether face or hatching is drawn.
+  - The two combine: `look --section x=47 --at 47,20,5 --size 12 right`.
+  Each tile's label says what was framed and what was kept.
 - A node in error prints `ERROR`. The kernel does not always error when it
   fails: a feature that did nothing usually shows as an unchanged volume.
 - Do not publish a step that is in error; fix it first, or the owner watches
@@ -102,7 +117,8 @@ that geometry.
 
 ## What it cannot do yet
 
-- The library's picture of a design is the last `look`'s isometric view,
+- The library's picture of a design is the last `look`'s isometric view of
+  the whole model, uncut whatever `--at` or `--section` asked for,
   published only if nothing has changed since; otherwise the version has no
   picture until the owner saves it from wireCAD, rather than one of an
   earlier shape. So `look` last, then `publish`.
