@@ -33,6 +33,7 @@ const HELP = `wirecad — build a wireCAD design by command. Every change prints
   connect <node/port> <node/port>
                                wire an output to an input; a bare node means its first port
   disconnect <node/port>       take the wire off an input
+  hide <node…> / unhide <node…>  the node's eye: hide a construction plane so it is not drawn across the part
   remove <node>                delete a node and its wires
   look [view…]                 draw it as wireCAD does, into .wirecad/look.png: iso, front, top and right
                                unless views are named (iso rear front back left right top bottom); the
@@ -392,6 +393,14 @@ async function main(argv: string[]): Promise<void> {
       const [node, ...words] = rest;
       if (node === undefined || words.length === 0) throw new Error('rename needs a node and a name');
       session.rename(node, words.join(' '));
+      save();
+      printReport(session.report());
+      return;
+    }
+    case 'hide':
+    case 'unhide': {
+      if (rest.length === 0) throw new Error(`${command} needs a node`);
+      for (const node of rest) session.setShown(node, command === 'unhide');
       save();
       printReport(session.report());
       return;

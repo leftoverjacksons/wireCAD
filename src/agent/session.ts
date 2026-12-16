@@ -193,6 +193,12 @@ export class DesignSession {
     this.graph.setLabel(id, label);
   }
 
+  /** The node's eye: a hidden node's body or plane is not drawn, in wireCAD or in a picture. */
+  setShown(id: NodeId, shown: boolean): void {
+    this.requireNode(id);
+    this.graph.setVisibility(id, shown ? undefined : false);
+  }
+
   connect(from: string, to: string): void {
     const source = this.portRef(from, 'outputs');
     const target = this.portRef(to, 'inputs');
