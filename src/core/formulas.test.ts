@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { mathNodes } from '../nodes/math.js';
 import { deleteOutcome } from '../ui/node-menu.js';
-import { avatarSource, isAvatar } from './avatars.js';
+import { avatarName, avatarReading, avatarSource, isAvatar, makeAvatar } from './avatars.js';
 import { Evaluator } from './evaluator.js';
-import { addExpression, feedersOf, linkAllExpressions, renameNode, setFormula } from './formulas.js';
+import { addExpression, feedersOf, linkAllExpressions, renameNode, setFormula, valueOf } from './formulas.js';
 import { Graph } from './graph.js';
+import { boundaryOf } from './groups.js';
 import { NodeRegistry } from './registry.js';
 import type { NodeId } from './types.js';
 
@@ -106,5 +107,72 @@ describe('expressions', () => {
     graph.restore(saved);
     expect(linkAllExpressions(graph)).toBe(0);
     expect(graph.incomingEdges(lid)).toHaveLength(1);
+  });
+
+  it('read a labelled expression by name, as a derived value worked out once', () => {
+    const { graph, width, result } = setup();
+    const tray = addExpression(graph, 'width + 4', { label: 'Tray width' });
+    const lid = addExpression(graph, 'tray_width + 2*lid_clearance');
+    expect(feeding(graph, lid).tray_width).toBe(tray);
+    expect(result(lid)).toBeCloseTo(98.4, 9);
+    graph.setInput(width, 'value', 100);
+    expect(result(lid)).toBeCloseTo(104.4, 9);
+  });
+
+  it('leave a name open rather than link an expression to itself or to what reads it', () => {
+    const { graph, result } = setup();
+    const a = addExpression(graph, 'width + 1', { label: 'A' });
+    const b = addExpression(graph, 'a * 2', { label: 'B' });
+    expect(feeding(graph, b).a).toBe(a);
+    // A now asks for B, which reads A: linking it would be a loop.
+    setFormula(graph, a, 'b + 1');
+    expect(graph.incomingEdge(a, 'b')).toBeUndefined();
+    expect(String(result(a))).toMatch(/Nothing is linked to "b"/);
+    const self = addExpression(graph, 'c + 1', { label: 'C' });
+    expect(graph.incomingEdge(self, 'c')).toBeUndefined();
+  });
+
+  it('rename a derived value in the formulas that read it, and refuse a name a parameter has', () => {
+    const { graph, result } = setup();
+    const tray = addExpression(graph, 'width + 4', { label: 'Tray width' });
+    const lid = addExpression(graph, 'tray_width + 1');
+    expect(renameNode(graph, tray, 'Outer width')).toBeNull();
+    expect(graph.inputValue(lid, 'formula')).toBe('outer_width + 1');
+    expect(feeding(graph, lid).outer_width).toBe(tray);
+    expect(result(lid)).toBe(99);
+    expect(renameNode(graph, tray, 'Width')).toMatch(/already calls Width/);
+  });
+
+  it('work out what an avatar of an expression shows, without a solve', () => {
+    const { graph } = setup();
+    const tray = addExpression(graph, 'width + 2*lid_clearance', { label: 'Lid width' });
+    const shown = makeAvatar(graph, tray, { x: 0, y: 0 });
+    expect(avatarName(graph, shown)).toBe('Lid width');
+    expect(avatarReading(graph, shown, valueOf)).toBe('94.4');
+    expect(valueOf(graph, tray)).toBeCloseTo(94.4, 12);
+    // A name nothing answers is something only wiring could settle.
+    setFormula(graph, tray, 'width + k');
+    expect(avatarReading(graph, shown, valueOf)).toBe('wired');
+  });
+
+  it('work out a value read along two paths, not give up on the second', () => {
+    const { graph } = setup();
+    addExpression(graph, 'width + 4', { label: 'Tray width' });
+    // Width is read directly and through Tray width.
+    const lid = addExpression(graph, 'tray_width + width', { label: 'Lid width' });
+    expect(valueOf(graph, lid)).toBe(192);
+  });
+
+  it('give a rolled-up box no ports for the avatar links that cross it', () => {
+    const { graph, width, clearance } = setup();
+    const derived = addExpression(graph, 'width + 2*lid_clearance', { label: 'Lid width' });
+    const shown = makeAvatar(graph, derived, { x: 0, y: 0 });
+    const sum = graph.addNode('math.divide', {});
+    graph.connect({ node: shown, port: 'result' }, { node: sum.id, port: 'a' });
+    const params = graph.addGroup([width, clearance], { label: 'Parameters' });
+    const box = graph.addGroup([derived, ...feedersOf(graph, derived)], { label: 'Derived' });
+    // Read only through avatars: nothing the person could wire to or from.
+    expect(boundaryOf(graph, params)).toEqual({ inputs: [], outputs: [] });
+    expect(boundaryOf(graph, box)).toEqual({ inputs: [], outputs: [] });
   });
 });

@@ -1,3 +1,4 @@
+import { isAvatarLink } from './avatars.js';
 import type { Graph } from './graph.js';
 import type { DataType, GroupId, NodeGroup, NodeId, PortId } from './types.js';
 
@@ -349,6 +350,10 @@ export function boundaryOf(graph: Graph, group: NodeGroup): Boundary {
     for (const port of schema.inputs) {
       const edge = graph.incomingEdge(nodeId, port.id);
       if (edge === undefined || members.has(edge.from.node)) continue;
+      // An avatar's link is not drawn and not the person's to pull off, so a
+      // box offers no port for it: a box of avatars would otherwise be a list
+      // of rows saying "Avatar · Value".
+      if (isAvatarLink(graph, edge)) continue;
       inputs.push({ node: nodeId, port: port.id, type: port.type, label: label(nodeId, port.label) });
     }
 
@@ -362,7 +367,8 @@ export function boundaryOf(graph: Graph, group: NodeGroup): Boundary {
       outputs.push({ node: nodeId, port: port.id, type: port.type, label: label(nodeId, port.label) });
     };
     for (const port of schema.outputs) {
-      if (wires.some((edge) => edge.from.port === port.id && !members.has(edge.to.node))) add(port.id);
+      const leaving = wires.filter((edge) => edge.from.port === port.id && !members.has(edge.to.node));
+      if (leaving.some((edge) => !isAvatarLink(graph, edge))) add(port.id);
     }
     if (wires.length === 0) {
       for (const port of schema.outputs) {
@@ -398,8 +404,7 @@ export function expandGroup(graph: Graph, groupId: GroupId): void {
       const at = graph.requireNode(id).position;
       graph.setPosition(id, { x: at.x + dx, y: at.y + dy });
     }
-    const inner = (id: GroupId): NodeGroup[] =>
-      graph.childGroups(id).flatMap((child) => [child, ...inner(child.id)]);
+    const inner = (id: GroupId): NodeGroup[] => graph.childGroups(id).flatMap((child) => [child, ...inner(child.id)]);
     for (const child of inner(groupId)) {
       graph.setGroupPosition(child.id, { x: child.position.x + dx, y: child.position.y + dy });
     }

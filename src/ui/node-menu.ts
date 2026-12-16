@@ -136,9 +136,7 @@ export function nodeMenu(graph: Graph, nodeId: NodeId, state: NodeMenuState): No
       : { action: 'edit', label: 'Edit', refusal: 'Nothing here reopens for editing' },
   );
 
-  const drawable = schema.outputs.some(
-    (port) => port.type === 'geometry' || port.type === 'sketch',
-  );
+  const drawable = schema.outputs.some((port) => port.type === 'geometry' || port.type === 'sketch');
 
   // Looking at the model as it was when this feature was made. Not an edit: the
   // whole history is present after a solve, so this only changes what is drawn.
@@ -165,17 +163,25 @@ export function nodeMenu(graph: Graph, nodeId: NodeId, state: NodeMenuState): No
   const avatar = isAvatar(graph, nodeId);
   items.push(
     avatar
-      ? { action: 'rename', label: 'Rename', refusal: 'An avatar goes by its parameter\'s name' }
+      ? { action: 'rename', label: 'Rename', refusal: "An avatar goes by its source's name" }
       : { action: 'rename', label: 'Rename' },
   );
   const root = avatarRoot(graph, nodeId);
   if (root !== null) {
-    items.push({ action: 'avatar', label: 'Create avatar', detail: `another ${nameOf(graph, root)}, to wire elsewhere` });
+    items.push({
+      action: 'avatar',
+      label: 'Create avatar',
+      detail: `another ${nameOf(graph, root)}, to wire elsewhere`,
+    });
     const count = avatarsOf(graph, root).length;
     if (avatar) {
-      items.push({ action: 'go-to-source', label: 'Go to parameter', detail: nameOf(graph, root) });
+      items.push({ action: 'go-to-source', label: 'Go to source', detail: nameOf(graph, root) });
     } else if (count > 0) {
-      items.push({ action: 'go-to-source', label: 'Go to parameter', refusal: `This is it · ${count === 1 ? '1 avatar' : `${count} avatars`}` });
+      items.push({
+        action: 'go-to-source',
+        label: 'Go to source',
+        refusal: `This is it · ${count === 1 ? '1 avatar' : `${count} avatars`}`,
+      });
     }
   }
   // What the document says, where it says anything; otherwise what is on
@@ -285,7 +291,11 @@ function groupingItems(graph: Graph, nodeId: NodeId, picked: readonly NodeId[]):
             refusal: `${nameOf(graph, between)} is wired between its nodes`,
           },
     );
-    items.push({ action: 'ungroup', label: 'Ungroup', detail: `${nodes(graph.nodesIn(group.id).length)} stay as they are` });
+    items.push({
+      action: 'ungroup',
+      label: 'Ungroup',
+      detail: `${nodes(graph.nodesIn(group.id).length)} stay as they are`,
+    });
     const leaving = canLeaveGroup(graph, nodeId);
     items.push(
       leaving === null

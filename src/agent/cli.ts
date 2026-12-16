@@ -33,6 +33,7 @@ const HELP = `wirecad — build a wireCAD design by command. Every change prints
   connect <node/port> <node/port>
                                wire an output to an input; a bare node means its first port
   disconnect <node/port>       take the wire off an input
+  use <value> <node/port>      wire a parameter's or expression's value in through an avatar beside the input
   hide <node…> / unhide <node…>  the node's eye: hide a construction plane so it is not drawn across the part
   remove <node>                delete a node and its wires
   group <name> <node|group…> [--id ID] [--rolled]
@@ -421,6 +422,15 @@ async function main(argv: string[]): Promise<void> {
       if (from === undefined || to === undefined) throw new Error('connect needs <node/port> <node/port>');
       session.connect(from, to);
       save();
+      printReport(session.report());
+      return;
+    }
+    case 'use': {
+      const [source, to] = rest;
+      if (source === undefined || to === undefined) throw new Error('use needs <parameter or expression> <node/port>');
+      const avatar = session.use(source, to);
+      save();
+      console.log(`avatar ${avatar} of ${source} → ${to}`);
       printReport(session.report());
       return;
     }

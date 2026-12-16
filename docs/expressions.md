@@ -106,6 +106,12 @@ What building the Screw tray twice taught (the rules are in `docs/agent.md`,
   them. The layout now replans on a value change only when the node's ports
   changed (a formula, a grown port).
 
+- **An expression's result is a value like a parameter's.** Named, it is read
+  by name in other formulas and has avatars, so expressions can live in a
+  *Derived* group beside *Parameters* and the parts hold only features and
+  the avatars that feed them. Built after the second tray, at the owner's
+  suggestion.
+
 ## Open
 
 - **Does a parameter's name need the group?** A model working by command, or a

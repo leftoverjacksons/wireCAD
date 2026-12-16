@@ -378,13 +378,19 @@ is ready, typically around two seconds.
   an open input to wire anything into. Renaming a parameter rewrites the
   formulas that use it; deleting an expression takes its avatars with it.
   The formula is parsed by wireCAD, never run as code.
-- **Avatars** — right-click a Number and choose *Create avatar* for a
-  read-only copy of it, named after it, to put wherever its value is used.
-  It is linked to its parameter by a wire that is not drawn, except faintly
-  while the parameter or one of its avatars is selected, so parameters can
-  sit together in one corner without wires across the graph. Double-click an
-  avatar's name to go to its parameter. Deleting the parameter deletes its
+- **Avatars** — right-click a Number or an Expression and choose *Create
+  avatar* for a read-only copy of its value, named after it, to put wherever
+  the value is used. An expression's avatar shows what it works out, at once.
+  It is linked to its source by a wire that is not drawn, except faintly
+  while the source or one of its avatars is selected, so parameters and
+  expressions can sit together in groups of their own without wires across
+  the graph; a rolled-up box offers no port for those links. Double-click an
+  avatar's name to go to its source. Deleting the source deletes its
   avatars.
+- **Derived values** — a named Expression is read by name in other formulas,
+  as a parameter is: name one *Tray width* and `tray_width + 2*gap`
+  elsewhere links to it. A formula that would read itself, or something that
+  reads it, is left with that name open.
 - **Renaming** — double-click a node's name to change it. Clearing the field
   puts the type's own name back.
 - **Dimensions live on their node** by default, in a field you can type into.
