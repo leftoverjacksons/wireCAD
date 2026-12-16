@@ -87,6 +87,25 @@ all) can keep changing as it is built, without being rebuilt.
   Double-clicking the formula edits it in place; names complete from the
   parameters as they are typed.
 
+## Practice
+
+What building the Screw tray twice taught (the rules are in `docs/agent.md`,
+*Parameters, geometry and groups*):
+
+- **Expressions multiply feeders.** Each expression has an avatar per name it
+  uses, so twelve parameters used across sixteen expressions made 31 avatars,
+  *Lid clearance* six times. Fewer parameters and fewer expressions is the
+  cure, not a different drawing of avatars.
+- **Most of the excess was placement.** Positions worked out by formula
+  (*Lid at u*, *Recess at v*) are what geometry should say. Shell, face
+  planes and Move replaced seven expressions in the tray.
+- **Groups make the result readable.** Parameters rolled up, a frame per
+  part, and the graph reads as the part's structure.
+- **A value must not move the graph.** Dragging a slider laid the graph out
+  again on every step, and since a plan starts from where nodes are, it moved
+  them. The layout now replans on a value change only when the node's ports
+  changed (a formula, a grown port).
+
 ## Open
 
 - **Does a parameter's name need the group?** A model working by command, or a

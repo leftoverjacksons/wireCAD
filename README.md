@@ -1007,7 +1007,10 @@ two solids in the same space, which is never what was meant.
 
 `planLayout` in `src/ui/layout.ts` is a pure function from a graph to where its
 nodes go, tested without a browser; `LiveLayout` reruns it after any change
-to the wiring and glides nodes to the answer.
+to the wiring and glides nodes to the answer. A changed value is not a change to the
+wiring and replans nothing, unless it gave the node other ports (a formula, a
+grown slot): the plan starts from where nodes are, so asked again it need not
+give the same answer, and a slider dragged across a large graph moved it.
 
 Columns come from a forward pass — at least one step right of every input — and
 a backward pass that pulls a node with nothing upstream of it (a profile, a

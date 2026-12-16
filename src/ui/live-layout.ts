@@ -52,6 +52,14 @@ export class LiveLayout {
         case 'node-suppressed':
         case 'node-appearance':
           return;
+        case 'input-changed':
+          // A value changes no wiring, and planning again anyway is not free:
+          // the plan starts from where nodes are, so a second answer for the
+          // same wiring can differ, and a slider dragged across a large graph
+          // shifted whole blocks of it. Only a change that gives the node other
+          // ports (a formula, a choice that grows one) can move anything.
+          if (this.portsOf(change.nodeId) !== this.ports.get(change.nodeId)) this.schedule();
+          return;
         case 'document-replaced':
           // A document's nodes arrive already somewhere: none of them is new.
           this.known = new Set(this.everyUnit());
@@ -130,7 +138,17 @@ export class LiveLayout {
     });
   }
 
+  /** Each node's ports as they were at the last plan. */
+  private ports = new Map<string, string>();
+
+  private portsOf(nodeId: string): string | undefined {
+    if (this.graph.getNode(nodeId) === undefined) return undefined;
+    const schema = this.graph.schemaOf(nodeId);
+    return [...schema.inputs.map((port) => port.id), '|', ...schema.outputs.map((port) => port.id)].join(' ');
+  }
+
   private replan(instant: boolean): void {
+    this.ports = new Map(this.graph.allNodes().map((node) => [node.id, this.portsOf(node.id) ?? '']));
     const fresh = new Set(this.everyUnit().filter((id) => !this.known.has(id)));
     this.targets = planLayout(this.graph, { hold: this.held, fresh });
     this.known = new Set(this.targets.keys());

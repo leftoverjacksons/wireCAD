@@ -35,6 +35,9 @@ const HELP = `wirecad — build a wireCAD design by command. Every change prints
   disconnect <node/port>       take the wire off an input
   hide <node…> / unhide <node…>  the node's eye: hide a construction plane so it is not drawn across the part
   remove <node>                delete a node and its wires
+  group <name> <node|group…> [--id ID] [--rolled]
+                               gather nodes under a name; avatars that feed only them come along
+  roll <group…> / unroll <group…>  show a group as one box, or open it into a frame
   look [view…]                 draw it as wireCAD does, into .wirecad/look.png: iso, front, top and right
                                unless views are named (iso rear front back left right top bottom); the
                                isometric one becomes the library's picture when published unchanged
@@ -279,6 +282,11 @@ function printReport(report: Report): void {
 }
 
 function printDesign(session: DesignSession): void {
+  for (const group of session.graph.allGroups()) {
+    const within = group.parent === undefined ? '' : ` in ${group.parent}`;
+    const state = group.collapsed === true ? ' (rolled up)' : '';
+    console.log(`group ${group.id} "${group.label ?? ''}"${within}${state}: ${group.members.join(' ')}`);
+  }
   for (const node of session.graph.allNodes()) {
     const label = node.label === undefined ? '' : ` "${node.label}"`;
     const inputs = Object.entries(node.inputs)
@@ -418,6 +426,28 @@ async function main(argv: string[]): Promise<void> {
     case 'disconnect': {
       if (rest[0] === undefined) throw new Error('disconnect needs <node/port>');
       session.disconnect(rest[0]);
+      save();
+      printReport(session.report());
+      return;
+    }
+    case 'group': {
+      const args = [...rest];
+      const rolled = args.includes('--rolled');
+      const at = args.indexOf('--id');
+      const id = at === -1 ? undefined : args[at + 1];
+      const words = args.filter((word, index) => word !== '--rolled' && index !== at && index !== at + 1);
+      const [label, ...members] = words;
+      if (label === undefined || members.length === 0) throw new Error('group needs a name and what goes in it');
+      const made = session.group(label, members, { ...(id === undefined ? {} : { id }), rolled });
+      save();
+      console.log(`group ${made} "${label}": ${session.graph.nodesIn(made).length} nodes`);
+      printReport(session.report());
+      return;
+    }
+    case 'roll':
+    case 'unroll': {
+      if (rest.length === 0) throw new Error(`${command} needs a group`);
+      for (const group of rest) session.setRolled(group, command === 'roll');
       save();
       printReport(session.report());
       return;

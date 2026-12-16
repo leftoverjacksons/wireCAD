@@ -1,5 +1,6 @@
 import { avatarsOf } from '../core/avatars.js';
 import { feedersOf, isExpression, renameNode, setFormula } from '../core/formulas.js';
+import { groupDisplay, planGroup } from '../core/groups.js';
 import { bodiesOf } from '../core/bodies.js';
 import { bodyOf, type BodyKey } from '../core/body.js';
 import { LruCache } from '../core/cache.js';
@@ -230,6 +231,50 @@ export class DesignSession {
     const going = [...avatarsOf(this.graph, id), ...(isExpression(this.graph, id) ? feedersOf(this.graph, id) : [])];
     for (const other of going) if (this.graph.getNode(other) !== undefined) this.graph.removeNode(other);
     this.graph.removeNode(id);
+  }
+
+  /**
+   * Puts nodes, and whole groups, into a named group. An avatar that serves
+   * only what is being grouped goes in with it: it is drawn beside what it
+   * feeds, and left outside it would sit alone with a wire into the box.
+   */
+  group(label: string, members: readonly string[], options: { id?: string; rolled?: boolean } = {}): string {
+    const picked = new Set<NodeId>();
+    for (const member of members) {
+      if (this.graph.getGroup(member) !== undefined) for (const id of this.graph.nodesIn(member)) picked.add(id);
+      else {
+        this.requireNode(member);
+        picked.add(member);
+      }
+    }
+    for (const node of this.graph.allNodes()) {
+      if (node.type !== 'math.avatar' || picked.has(node.id)) continue;
+      const out = this.graph.allEdges().filter((edge) => edge.from.node === node.id);
+      if (out.length > 0 && out.every((edge) => picked.has(edge.to.node))) picked.add(node.id);
+    }
+    const plan = planGroup(this.graph, [...picked]);
+    if (typeof plan === 'string') throw new Error(plan);
+    if (options.id !== undefined && this.graph.getGroup(options.id) !== undefined) {
+      throw new Error(`There is already a group ${options.id}`);
+    }
+    const { id } = this.graph.addGroup(plan.nodes, {
+      label,
+      ...(options.id === undefined ? {} : { id: options.id }),
+      ...(plan.parent === undefined ? {} : { parent: plan.parent }),
+      ...(options.rolled === true ? { collapsed: true } : {}),
+      adopt: plan.groups,
+    });
+    if (groupDisplay(this.graph).get(id) === 'loose') {
+      this.graph.removeGroup(id);
+      throw new Error('A wire would leave that group and come back into it — include what it passes through');
+    }
+    return id;
+  }
+
+  /** A rolled-up group is one box in the editor; open, its nodes are drawn in a frame. */
+  setRolled(id: string, rolled: boolean): void {
+    if (this.graph.getGroup(id) === undefined) throw new Error(`No group ${id}`);
+    this.graph.setGroupCollapsed(id, rolled);
   }
 
   // ------------------------------------------------------------ reading back
