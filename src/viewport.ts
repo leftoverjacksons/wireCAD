@@ -2648,12 +2648,14 @@ export class Viewport {
    * whole model, from a chosen direction: a detail too small to make out when
    * the whole part fills the picture. The cube is fitted as it projects, so a
    * square view shows exactly its side and an oblique one its silhouette.
+   * `pictureAspect` is the width over height of a snapshot to be taken.
    */
   viewBox(
     center: { x: number; y: number; z: number },
     size: number,
     direction: { x: number; y: number; z: number },
     up: { x: number; y: number; z: number },
+    pictureAspect = Number.POSITIVE_INFINITY,
   ): boolean {
     if (this.savedView !== null || !(size > 0)) return false;
     const model = new THREE.Box3();
@@ -2683,7 +2685,9 @@ export class Viewport {
     }
     const width = this.container.clientWidth;
     const height = this.container.clientHeight;
-    const aspect = width === 0 || height === 0 ? 1 : width / height;
+    // A snapshot crops the view to the picture's shape; fitted to the wider
+    // of the two, a cube seen across a face diagonal lost its sides.
+    const aspect = Math.min(width === 0 || height === 0 ? 1 : width / height, pictureAspect);
     // A little room, so the cube's own edges are not on the picture's.
     this.viewHeight = this.uncovered(Math.max(tall, wide / aspect) * 1.05);
     this.applyFrustum();

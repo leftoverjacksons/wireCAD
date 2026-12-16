@@ -119,6 +119,17 @@ that geometry.
   The front view is the check: hatching from x = 0 to 10, 20 to 40 and 50
   to 60, the full 10 mm high, and the far halves of the holes between, open
   from top to bottom. A blind hole would show hatching across its foot.
+
+  A detail measures. `look --at 15,20,5 --size 14 --section y=20 iso front`
+  frames a 14 mm cube about the first hole's centre, cut through it:
+
+  ![A 14 mm detail about the first hole, cut at y = 20: the hole's wall between hatched plate, filling the same share of the tile across as the plate does top to bottom](look-detail.png)
+
+  A tile's height is the cube's projected height plus 5%: here 14.7 mm over
+  480 pixels, 32.7 pixels a millimetre. The plate's 10 mm is 326 pixels top
+  to bottom and the hole's 10 mm the same across, centred: a Ø8 hole would
+  be 261. Square views are the ones to measure in; an oblique view's height
+  is the cube's silhouette, not its side.
 - A node in error prints `ERROR`. The kernel does not always error when it
   fails: a feature that did nothing usually shows as an unchanged volume.
 - Do not publish a step that is in error; fix it first, or the owner watches
