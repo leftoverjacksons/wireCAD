@@ -38,6 +38,8 @@ const HELP = `wirecad — build a wireCAD design by command. Every change prints
   look [view…]                 draw it as wireCAD does, into .wirecad/look.png: iso, front, top and right
                                unless views are named (iso rear front back left right top bottom); the
                                isometric one becomes the library's picture when published unchanged
+    --at x,y,z --size mm       frame a cube of that size about a point: a detail
+    --section x=47             cut by a plane and hatch the cut; x<47 / x>47 keep that side
   faces <node[/port]>          a body's faces, with the references Shell, Face Plane and Copy Face take
   edges <node[/port]>          a body's edges, with the references Fillet and Chamfer take
 
