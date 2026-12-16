@@ -1096,6 +1096,16 @@ input[type='range'] {
   text-align: right;
 }
 
+/* An expression's formula: the row is the formula, and it reads left to right. */
+.port-value.port-formula {
+  margin-left: 0;
+  flex: 1;
+  min-width: 0;
+  width: auto;
+  text-align: left;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
 .port-value:focus {
   outline: none;
   border-color: var(--accent);

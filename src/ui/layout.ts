@@ -1,3 +1,4 @@
+import { isAvatarLink } from '../core/avatars.js';
 import type { Graph } from '../core/graph.js';
 import type { GroupDisplay } from '../core/groups.js';
 import { groupDisplay, unitWithin } from '../core/groups.js';
@@ -239,6 +240,9 @@ function planLevel(
   const incoming = new Map<string, Link[]>();
   const outgoing = new Map<string, Link[]>();
   for (const edge of graph.allEdges()) {
+    // An avatar stands where its value is used: the hidden link back to its
+    // parameter must not pull it across the graph to the parameter's side.
+    if (isAvatarLink(graph, edge)) continue;
     const from = unitOf.get(edge.from.node);
     const to = unitOf.get(edge.to.node);
     if (from === undefined || to === undefined || from === to) continue;
