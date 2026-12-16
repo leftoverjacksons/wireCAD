@@ -38,6 +38,7 @@ const HELP = `wirecad — build a wireCAD design by command. Every change prints
   group <name> <node|group…> [--id ID] [--rolled]
                                gather nodes under a name; avatars that feed only them come along
   roll <group…> / unroll <group…>  show a group as one box, or open it into a frame
+  ungroup <group>              let go of a group, keeping its nodes; group them again to add one
   look [view…]                 draw it as wireCAD does, into .wirecad/look.png: iso, front, top and right
                                unless views are named (iso rear front back left right top bottom); the
                                isometric one becomes the library's picture when published unchanged
@@ -441,6 +442,13 @@ async function main(argv: string[]): Promise<void> {
       const made = session.group(label, members, { ...(id === undefined ? {} : { id }), rolled });
       save();
       console.log(`group ${made} "${label}": ${session.graph.nodesIn(made).length} nodes`);
+      printReport(session.report());
+      return;
+    }
+    case 'ungroup': {
+      if (rest[0] === undefined) throw new Error('ungroup needs a group');
+      session.ungroup(rest[0]);
+      save();
       printReport(session.report());
       return;
     }
