@@ -1,4 +1,5 @@
 import type { NodeDefinition } from '../core/types.js';
+import { evaluateFormula, formulaNames, parseFormula } from '../core/expression.js';
 import { asList, asNumber } from './coerce.js';
 
 function binary(
@@ -128,9 +129,43 @@ export const sumNode: NodeDefinition = {
   },
 };
 
+/**
+ * One formula over named numbers (`src/core/expression.ts`), one number out.
+ *
+ * Each name in the formula is a port, grown from the formula, so the
+ * dependency is an edge like any other: what drives the result is drawn, not
+ * hidden in a feature's field. A name that is a parameter is linked for you,
+ * by an avatar beside the node (`src/core/formulas.ts`); any other is an open
+ * port, for anything that puts out a number.
+ */
+export const expressionNode: NodeDefinition = {
+  type: 'math.expression',
+  label: 'Expression',
+  category: 'Math',
+  inputs: [{ id: 'formula', label: 'Formula', type: 'string', default: '' }],
+  outputs: [{ id: 'result', label: 'Result', type: 'number' }],
+  expand(inputs) {
+    const formula = typeof inputs.formula === 'string' ? inputs.formula : '';
+    // No default: a name with nothing behind it is reported, not read as zero.
+    return { inputs: formulaNames(formula).filter((name) => name !== 'formula').map((name) => ({ id: name, label: name, type: 'number' as const })) };
+  },
+  evaluate(inputs) {
+    const formula = typeof inputs.formula === 'string' ? inputs.formula : '';
+    const expr = parseFormula(formula);
+    // The formula itself is held on a port of that name.
+    if (formulaNames(formula).includes('formula')) throw new Error('"formula" cannot be used as a name');
+    const result = evaluateFormula(expr, (name) => {
+      const value = inputs[name];
+      return value === undefined || value === null ? undefined : asNumber(value, name);
+    });
+    return { result };
+  },
+};
+
 export const mathNodes: readonly NodeDefinition[] = [
   numberNode,
   avatarNode,
+  expressionNode,
   addNode,
   subtractNode,
   multiplyNode,

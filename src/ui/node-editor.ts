@@ -16,6 +16,7 @@ import {
 } from '../core/groups.js';
 import { branchOf, removeAndHeal } from '../core/rewire.js';
 import { piecesOf } from '../core/pieces.js';
+import { feedersOf, isExpression, parametersByName, renameNode, setFormula } from '../core/formulas.js';
 import {
   avatarName,
   avatarReading,
@@ -308,6 +309,57 @@ export class NodeEditor {
     dot.style.background = colour;
   }
 
+  /**
+   * An expression's formula, edited in place. It is written to the graph on
+   * Enter or when the field is left, not per keystroke: each name typed grows
+   * a port and may link a parameter, and half a name should do neither. Tab
+   * completes the word being typed to a parameter's name.
+   */
+  private formulaField(nodeId: NodeId): HTMLInputElement {
+    const field = this.container.ownerDocument.createElement('input');
+    field.type = 'text';
+    field.className = 'port-value port-formula';
+    field.spellcheck = false;
+    field.placeholder = 'width + 2*clearance';
+    const formula = String(this.graph.inputValue(nodeId, 'formula') ?? '');
+    field.value = formula;
+    field.title = formula;
+    field.addEventListener('pointerdown', (event) => event.stopPropagation());
+    field.addEventListener('focus', () => {
+      const names = [...parametersByName(this.graph).keys()];
+      field.title = names.length === 0 ? 'No parameters yet: name a Number to make one' : `Parameters: ${names.join(', ')}`;
+    });
+
+    const commit = (): void => {
+      const next = field.value.trim();
+      if (next === String(this.graph.inputValue(nodeId, 'formula') ?? '')) return;
+      this.callbacks.onBeforeChange();
+      setFormula(this.graph, nodeId, next);
+      this.callbacks.onDocumentChanged();
+    };
+    field.addEventListener('blur', commit);
+    field.addEventListener('keydown', (event) => {
+      // Keep typing away from the editor's own shortcuts.
+      event.stopPropagation();
+      if (event.key === 'Enter') field.blur();
+      else if (event.key === 'Escape') {
+        field.value = String(this.graph.inputValue(nodeId, 'formula') ?? '');
+        field.blur();
+      } else if (event.key === 'Tab') {
+        const end = field.selectionStart ?? field.value.length;
+        const word = /[A-Za-z_][A-Za-z0-9_]*$/.exec(field.value.slice(0, end))?.[0];
+        if (word === undefined) return;
+        const match = [...parametersByName(this.graph).keys()].find((name) => name.startsWith(word) && name !== word);
+        if (match === undefined) return;
+        event.preventDefault();
+        field.value = field.value.slice(0, end - word.length) + match + field.value.slice(end);
+        const at = end - word.length + match.length;
+        field.setSelectionRange(at, at);
+      }
+    });
+    return field;
+  }
+
   /** Rename in place. Clearing the field puts the type's own name back. */
   private beginRename(nodeId: NodeId): void {
     const view = this.views.get(nodeId);
@@ -331,8 +383,14 @@ export class NodeEditor {
         return;
       }
       this.callbacks.onBeforeChange();
-      // Renaming rebuilds the view, which is what removes the field.
-      this.graph.setLabel(nodeId, field.value);
+      // Renaming rebuilds the view, which is what removes the field. A
+      // parameter's new name is carried into the formulas that read it.
+      const refused = renameNode(this.graph, nodeId, field.value);
+      if (refused !== null) {
+        field.replaceWith(title);
+        this.notify(refused, true);
+        return;
+      }
       this.callbacks.onDocumentChanged();
     };
 
@@ -413,6 +471,7 @@ export class NodeEditor {
     this.callbacks.onDocumentChanged();
     this.select(node.id);
     if (type === 'math.number') this.beginRename(node.id);
+    if (type === 'math.expression') this.views.get(node.id)?.fields.get('formula')?.focus();
     return node.id;
   }
 
@@ -625,6 +684,8 @@ export class NodeEditor {
     // A parameter's avatars are it, shown elsewhere, and go with it. Healed
     // out first, so what they fed is counted as what the parameter fed.
     for (const avatar of avatarsOf(this.graph, nodeId)) removeAndHeal(this.graph, avatar);
+    // The avatars an expression made to read its parameters are part of it.
+    if (isExpression(this.graph, nodeId)) for (const feeder of feedersOf(this.graph, nodeId)) this.graph.removeNode(feeder);
     const { healed, stranded } = removeAndHeal(this.graph, nodeId);
     if (this.selected === nodeId) this.select(null);
     this.callbacks.onDocumentChanged();
@@ -855,7 +916,13 @@ export class NodeEditor {
 
         const wired = this.graph.incomingEdge(nodeId, input.id) !== undefined;
         const list = foldableList(this.graph, nodeId, input.id);
-        if (list !== null && (!wired || expandedList(this.graph, nodeId, input.id) !== null)) {
+        if (input.id === 'formula' && isExpression(this.graph, nodeId)) {
+          // The formula fills the row; its name would only crowd it.
+          label.remove();
+          const field = this.formulaField(nodeId);
+          rowEl.append(field);
+          fields.set(input.id, field);
+        } else if (list !== null && (!wired || expandedList(this.graph, nodeId, input.id) !== null)) {
           rowEl.append(this.listControl(nodeId, input.id, wired));
         } else if (!wired && input.options !== undefined) {
           const choice = document.createElement('select');
@@ -881,7 +948,10 @@ export class NodeEditor {
           const field = document.createElement('input');
           field.type = 'number';
           field.className = 'port-value';
-          field.value = String(this.graph.inputValue(nodeId, input.id) ?? 0);
+          // A port with no default — a formula's name with nothing linked —
+          // shows as empty, not as a zero the node would not use.
+          const literal = this.graph.inputValue(nodeId, input.id);
+          field.value = literal === null ? '' : String(literal);
           field.addEventListener('pointerdown', (event) => event.stopPropagation());
 
           let captured = false;
@@ -1402,7 +1472,6 @@ export class NodeEditor {
           offsetY: point.y - group.position.y,
           captured: false,
         };
-        this.container.setPointerCapture(event.pointerId);
       }
       return;
     }
@@ -1431,7 +1500,6 @@ export class NodeEditor {
           offsetY: point.y - node.position.y,
           captured: false,
         };
-        this.container.setPointerCapture(event.pointerId);
       }
       return;
     }
@@ -1510,6 +1578,13 @@ export class NodeEditor {
   private onPointerMove(event: PointerEvent): void {
     const drag = this.drag;
     if (drag === null || drag.pointerId !== event.pointerId) return;
+
+    // A node or group takes the pointer only once it moves: captured at the
+    // press, the browser retargets the click to the container, and a double
+    // click on a title never reaches the title to rename it.
+    if ((drag.kind === 'node' || drag.kind === 'group') && !this.container.hasPointerCapture(event.pointerId)) {
+      this.container.setPointerCapture(event.pointerId);
+    }
 
     if (drag.kind === 'pan') {
       this.pan.x = drag.panX + (event.clientX - drag.startX);

@@ -1,7 +1,11 @@
 # Expressions
 
-A design note, written before building. What it settles is marked **Decided**;
-what is still open is marked **Open**.
+A design note, written before building and now built (`src/core/expression.ts`,
+`src/core/formulas.ts`, `math.expression` in `src/nodes/math.ts`). What it
+settles is marked **Decided**; what is still open is marked **Open**. One
+detail settled while building: an expression's avatars are placed to its
+left, and pinned when it is pinned, since the layout no longer pulls an
+avatar toward its parameter.
 
 ## The problem
 

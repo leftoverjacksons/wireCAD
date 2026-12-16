@@ -1,3 +1,5 @@
+import { avatarsOf } from '../core/avatars.js';
+import { feedersOf, isExpression, renameNode, setFormula } from '../core/formulas.js';
 import { bodiesOf } from '../core/bodies.js';
 import { bodyOf, type BodyKey } from '../core/body.js';
 import { LruCache } from '../core/cache.js';
@@ -164,11 +166,16 @@ export class DesignSession {
     if (options.id !== undefined && this.graph.getNode(options.id) !== undefined) {
       throw new Error(`There is already a node "${options.id}"`);
     }
-    const node = this.graph.addNode(type, {
-      ...(options.id === undefined ? {} : { id: options.id }),
-      ...(options.label === undefined ? {} : { label: options.label }),
-    });
-    this.set(node.id, inputs);
+    const node = this.graph.addNode(type, options.id === undefined ? {} : { id: options.id });
+    try {
+      // Named as the editor names it: a parameter's name is checked against
+      // the others, and formulas waiting for it are linked.
+      if (options.label !== undefined) this.rename(node.id, options.label);
+      this.set(node.id, inputs);
+    } catch (thrown) {
+      this.remove(node.id);
+      throw thrown;
+    }
     return node.id;
   }
 
@@ -184,13 +191,17 @@ export class DesignSession {
           .join(', ');
         throw new Error(`${id} has no input "${port}" — it has ${ports}`);
       }
-      this.graph.setInput(id, port, value);
+      // A formula links the parameters it names, as it does in the editor;
+      // `formula=94` arrives as a number and is a formula all the same.
+      if (port === 'formula' && isExpression(this.graph, id)) setFormula(this.graph, id, String(value));
+      else this.graph.setInput(id, port, value);
     }
   }
 
   rename(id: NodeId, label: string): void {
     this.requireNode(id);
-    this.graph.setLabel(id, label);
+    const refused = renameNode(this.graph, id, label);
+    if (refused !== null) throw new Error(refused);
   }
 
   /** The node's eye: a hidden node's body or plane is not drawn, in wireCAD or in a picture. */
@@ -214,6 +225,10 @@ export class DesignSession {
 
   remove(id: NodeId): void {
     this.requireNode(id);
+    // As in the editor: a parameter's avatars are it, and an expression's
+    // feeders are part of it.
+    const going = [...avatarsOf(this.graph, id), ...(isExpression(this.graph, id) ? feedersOf(this.graph, id) : [])];
+    for (const other of going) if (this.graph.getNode(other) !== undefined) this.graph.removeNode(other);
     this.graph.removeNode(id);
   }
 

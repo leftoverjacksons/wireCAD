@@ -74,9 +74,20 @@ wireCAD's Structure panel.
   `solid.shell` takes `thickness` and the face to open as `nx ny nz rank`
   (the face's `byDirection` from `faces`). `solid.move`, `solid.mirror`,
   `solid.split` as their types say.
-- **Parameters.** A `math.number` wired into an input makes a dimension the
-  owner can change later in one place. Use one for anything they are likely
-  to vary.
+- **Parameters, then expressions.** Declare the numbers the owner is likely
+  to vary first, as labelled `math.number` nodes
+  (`add math.number value=2 --label "Wall"`). Drive a feature from them
+  through a `math.expression`, never through chains of Add and Multiply:
+  `add math.expression formula="width + 2*wall" --id outer_w`, then
+  `connect outer_w rect/width`. A parameter is named in a formula by its
+  label in lower case with `_` for anything else (*Lid clearance* is
+  `lid_clearance`). Each name a parameter answers to is linked by itself,
+  through an avatar placed beside the expression, so no wire is made by
+  hand; a name with no parameter leaves an open port to `connect` any
+  number into. The formula takes `+ - * / ^`, brackets, `min max abs sqrt
+  round floor ceil`, trigonometry in degrees and `pi`. `rename` on a
+  parameter rewrites every formula that uses it, and is refused if two
+  parameters would share a name.
 
 Faces and edges are found again by position and direction after the model
 upstream changes, so take references from `faces` / `edges` on the body as

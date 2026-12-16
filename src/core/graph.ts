@@ -249,6 +249,12 @@ export class Graph {
     for (const portId of Object.keys(node.inputs)) {
       if (!known.has(portId)) delete node.inputs[portId];
     }
+    // A wire into a port that has gone would be an edge to nowhere: evaluation
+    // would hand it to an input the node no longer reads, and the editor
+    // would have no dot to draw it to.
+    for (const edge of this.incomingEdges(node.id)) {
+      if (!known.has(edge.to.port)) this.disconnect(edge.id);
+    }
   }
 
   /** Literal on the port, else the port's declared default, else null. */

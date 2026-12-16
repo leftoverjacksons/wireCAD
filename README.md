@@ -369,6 +369,15 @@ is ready, typically around two seconds.
   arithmetic nodes, placed where you clicked. A Number asks for its name at
   once: a named Number is a parameter, with a slider in the sidebar. Features
   are not offered there; their toolbar dialogs make them with what they need.
+- **Expressions** — right-click empty space and choose *Expression*, then
+  type a formula such as `width + 2*lid_clearance`. Each name in it becomes
+  an input; a name a parameter answers to (its name in lower case, `_` for
+  spaces) is linked at once through an avatar of that parameter placed
+  beside the expression, so the dependency is a wire you can see without
+  wiring it. Tab completes a parameter's name. A name nothing answers to is
+  an open input to wire anything into. Renaming a parameter rewrites the
+  formulas that use it; deleting an expression takes its avatars with it.
+  The formula is parsed by wireCAD, never run as code.
 - **Avatars** — right-click a Number and choose *Create avatar* for a
   read-only copy of it, named after it, to put wherever its value is used.
   It is linked to its parameter by a wire that is not drawn, except faintly
@@ -713,6 +722,7 @@ recomputed, blue for served from cache, red for failed.
 | `npm run verify:drag` | Checks a sketch can be pushed around by hand, and that where a dimension is put decides what it measures |
 | `npm run verify:preview` | Checks a feature dialog shows what it is about to make, and leaves nothing behind when cancelled |
 | `npm run verify:ghost` | Checks a selected node shows what it is responsible for, and lets go of it again |
+| `npm run verify:expressions` | Checks an Expression typed in the editor links its names to their parameters through avatars, drives a feature, follows a rename, drops what a shortened formula no longer names, undoes in one step, and takes its avatars when deleted |
 | `npm run verify:menu` | Checks a node's menu says what deleting it would cost, and that a suppressed feature is held back rather than removed |
 | `npm run verify:appearance` | Checks a colour picked from a body's swatch is the colour it is drawn in, marked on the node it was born at, kept through a Move, undone in one step, kept over a reload, and handed back from the menu, without a solve |
 | `npm run verify:stitch` | Checks Stitch from the Surface tab takes surfaces clicked one after another, drops one from its list, previews and creates the sewn surface in place of them with a spare slot, and closes into a solid of the right volume when two caps are wired into it |
@@ -1018,6 +1028,10 @@ node strong enough to keep a group in place stops a chain lining up, and one
 weak enough to let it line up lets anything else drag the whole group after it —
 a new node made far below everything else, or a neighbour pinned somewhere
 new. New nodes do not count towards where their group sits, for the same reason.
+
+An avatar's link to its parameter does not count: an avatar stands where its
+value is used, and pulling it back toward the parameter would bring back the
+long wire it exists to hide.
 
 A pinned node is an obstacle in every column it overlaps, and its wires pull
 only weakly on what they reach, so the rest of the graph makes room for it

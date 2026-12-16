@@ -46,6 +46,7 @@
     "verify:library": "node scripts/verify-library.mjs",
     "verify:revolve": "node scripts/verify-revolve.mjs",
     "verify:wirecad": "node scripts/verify-wirecad.mjs",
+    "verify:expressions": "node scripts/verify-expressions.mjs",
     "wirecad": "node scripts/wirecad.mjs"
   },
   "devDependencies": {

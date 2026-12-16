@@ -105,4 +105,26 @@ describe('a design built by command, on the real kernel', () => {
     again.setShown('floor', true);
     expect(again.graph.getNode('floor')?.visible).toBeUndefined();
   });
+
+  it('drives a feature from parameters through an expression, linked as the editor links it', async () => {
+    const built = await session();
+    built.add('math.number', { value: 94 }, { id: 'width', label: 'Width' });
+    built.add('math.number', { value: 0.2 }, { id: 'gap', label: 'Lid clearance' });
+    built.add('math.expression', { formula: 'width + 2*lid_clearance' }, { id: 'lidWidth' });
+    built.add('sketch.rectangle', { height: 40 }, { id: 'r' });
+    built.connect('lidWidth', 'r/width');
+    built.add('solid.extrude', { distance: 2 }, { id: 'lid' });
+    built.connect('r', 'lid/profile');
+    expect(built.report().bodies[0]!.max.x).toBeCloseTo(94.4, 9);
+
+    built.set('gap', { value: 0.15 });
+    expect(built.report().bodies[0]!.max.x).toBeCloseTo(94.3, 9);
+
+    // Renamed, the formula follows; removed, its feeders go with it.
+    built.rename('gap', 'Gap');
+    expect(built.graph.inputValue('lidWidth', 'formula')).toBe('width + 2*gap');
+    const before = built.graph.allNodes().length;
+    built.remove('lidWidth');
+    expect(built.graph.allNodes()).toHaveLength(before - 3);
+  });
 });
