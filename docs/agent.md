@@ -109,6 +109,16 @@ that geometry.
     lying in a face leaves it to rounding whether face or hatching is drawn.
   - The two combine: `look --section x=47 --at 47,20,5 --size 12 right`.
   Each tile's label says what was framed and what was kept.
+
+  The plate above, its holes centred at (15, 20) and (45, 20), measures
+  right, but the volume cannot say the holes go all the way through rather
+  than nearly. `look --section y=20 iso front` cuts through both centres:
+
+  ![The plate cut at y = 20: hatching where it is cut, both holes open through its full 10 mm](look-section.png)
+
+  The front view is the check: hatching from x = 0 to 10, 20 to 40 and 50
+  to 60, the full 10 mm high, and the far halves of the holes between, open
+  from top to bottom. A blind hole would show hatching across its foot.
 - A node in error prints `ERROR`. The kernel does not always error when it
   fails: a feature that did nothing usually shows as an unchanged volume.
 - Do not publish a step that is in error; fix it first, or the owner watches
