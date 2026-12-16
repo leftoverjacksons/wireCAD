@@ -85,7 +85,8 @@ const emptyPoint = (left = 0) =>
       );
     };
     const roomy = (x, y) => {
-      for (let dx = -left; dx <= 240; dx += 20) for (let dy = 0; dy <= 90; dy += 15) if (!clear(x + dx, y + dy)) return false;
+      for (let dx = -left; dx <= 240; dx += 20)
+        for (let dy = 0; dy <= 90; dy += 15) if (!clear(x + dx, y + dy)) return false;
       return true;
     };
     for (let y = rect.top + 30; y < rect.bottom - 95; y += 10) {
@@ -95,7 +96,7 @@ const emptyPoint = (left = 0) =>
   }, left);
 
 const addFromMenu = async (action, left = 0) => {
-  const at = await emptyPoint(left);
+  const at = (await emptyPoint(left)) ?? (await emptyPoint(0));
   if (at === null) throw new Error('no empty background in the node editor to right-click');
   await page.mouse.click(at.x, at.y, { button: 'right' });
   await page.locator('.menu').waitFor({ state: 'visible' });
@@ -118,6 +119,9 @@ const clearance = await addParameter('Lid clearance', 2);
 
 // ----------------------------------------------------------- typing a formula
 
+// Its feeders are placed to its left: room there keeps them in the picture,
+// but nothing checked needs it, and where the parameters landed decides
+// whether there is any.
 await addFromMenu('math.expression', 340);
 const focused = await page.evaluate(() => document.activeElement?.classList.contains('port-formula') === true);
 check('a new Expression opens into its formula', focused, String(focused));
@@ -167,6 +171,45 @@ const followed = await page.evaluate(() => window.__width());
 check('changing a parameter changes the feature', Math.abs(followed - 56) < 1e-6, `plate width ${followed}`);
 if (shots !== null) await page.screenshot({ path: `${shots}/expressions.png` });
 
+// A value changes no wiring, so dragging a slider must leave every node where
+// it is. It did not: each step laid the graph out again, and the plan, which
+// starts from where nodes are, moved them.
+const places = () =>
+  page.evaluate(() =>
+    Object.fromEntries(
+      [...document.querySelectorAll('.node[data-node-id]')].map((n) => [
+        n.dataset.nodeId,
+        `${n.style.left},${n.style.top}`,
+      ]),
+    ),
+  );
+// The glide from the edits above has to finish before there is a rest to keep.
+let still = await places();
+for (let tries = 0; tries < 40; tries++) {
+  await page.waitForTimeout(250);
+  const now = await places();
+  if (JSON.stringify(now) === JSON.stringify(still)) break;
+  still = now;
+}
+for (const value of [1, 1.5, 2.5, 3]) {
+  await page.evaluate((value) => {
+    const range = [...document.querySelectorAll('input[type=range]')].at(-1);
+    range.value = String(value);
+    range.dispatchEvent(new Event('input', { bubbles: true }));
+  }, value);
+  await page.waitForTimeout(300);
+}
+await page.evaluate(() => window.__settle());
+await page.waitForTimeout(800);
+const after = await places();
+const moved = Object.keys(still).filter((id) => still[id] !== after[id]);
+check(
+  'dragging a parameter’s slider moves no node',
+  moved.length === 0,
+  `${moved.length} of ${Object.keys(still).length} moved` +
+    moved.map((id) => ` ${id}: ${still[id]} → ${after[id]}`).join(';'),
+);
+
 // ------------------------------------------------------ renaming a parameter
 
 await page.locator(`.node[data-node-id="${clearance}"] .node-title`).dblclick();
@@ -214,7 +257,11 @@ check(
   edited.ports.join() === 'formula,width' && edited.avatars === 1,
   JSON.stringify(edited),
 );
-check('the feature follows the new formula', Math.abs((await page.evaluate(() => window.__width())) - 25) < 1e-6, 'width 25');
+check(
+  'the feature follows the new formula',
+  Math.abs((await page.evaluate(() => window.__width())) - 25) < 1e-6,
+  'width 25',
+);
 
 await page.keyboard.press('Control+z');
 await page.evaluate(() => window.__settle());

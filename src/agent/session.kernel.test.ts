@@ -127,4 +127,31 @@ describe('a design built by command, on the real kernel', () => {
     built.remove('lidWidth');
     expect(built.graph.allNodes()).toHaveLength(before - 3);
   });
+
+  it('groups a feature with the expression and avatars that drive it, and refuses a group a wire would leave and re-enter', async () => {
+    const built = await session();
+    built.add('math.number', { value: 94 }, { id: 'width', label: 'Width' });
+    built.add('math.number', { value: 2 }, { id: 'wall', label: 'Wall' });
+    built.add('math.expression', { formula: 'width + 2*wall' }, { id: 'outer' });
+    built.add('sketch.rectangle', { height: 40 }, { id: 'r' });
+    built.connect('outer', 'r/width');
+    built.add('solid.extrude', { distance: 2 }, { id: 'plate' });
+    built.connect('r', 'plate/profile');
+
+    // The sketch is between the expression and the extrude: leaving it out
+    // would make a wire leave the group and come back in.
+    expect(() => built.group('Broken', ['outer', 'plate'])).toThrow(/wired between them/);
+    expect(built.graph.allGroups()).toHaveLength(0);
+
+    const params = built.group('Parameters', ['width', 'wall'], { id: 'params', rolled: true });
+    const part = built.group('Plate', ['outer', 'r', 'plate'], { id: 'part' });
+    expect([params, part]).toEqual(['params', 'part']);
+    // The expression's two feeder avatars came along without being named.
+    expect(built.graph.nodesIn('part')).toHaveLength(5);
+    expect(built.graph.getGroup('params')?.collapsed).toBe(true);
+
+    const again = new DesignSession(built.oc, built.registry);
+    again.load(built.text());
+    expect(again.graph.getGroup('part')?.label).toBe('Plate');
+  });
 });
