@@ -161,6 +161,13 @@ describe('a design built by command, on the real kernel', () => {
     expect(built.graph.getGroup('part')).toBeUndefined();
     built.group('Plate', ['outer', 'r', 'plate', 'thick'], { id: 'part' });
     expect(built.graph.nodesIn('part')).toHaveLength(7);
+
+    // A part grouped after another is laid out below it, as it was made.
+    built.add('sketch.rectangle', {}, { id: 'r2' });
+    built.add('solid.extrude', { distance: 1 }, { id: 'lid' });
+    built.connect('r2', 'lid/profile');
+    built.group('Lid', ['r2', 'lid'], { id: 'lidPart' });
+    expect(built.graph.requireGroup('lidPart').position.y).toBeGreaterThan(built.graph.requireGroup('part').position.y);
   });
 
   it('feeds a named expression into a feature through an avatar, and reads it by name in another formula', async () => {

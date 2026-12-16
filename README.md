@@ -1038,6 +1038,11 @@ weak enough to let it line up lets anything else drag the whole group after it â
 a new node made far below everything else, or a neighbour pinned somewhere
 new. New nodes do not count towards where their group sits, for the same reason.
 
+Groups that hold only numbers (parameters, expressions and their avatars),
+joined to the rest only by avatar links, are laid in a row along the top, a
+group after the groups it reads, with everything else under them: the
+*Parameters*, *Derived*, then the parts that a person arranges by hand.
+
 An avatar's link to its parameter does not count: an avatar stands where its
 value is used, and pulling it back toward the parameter would bring back the
 long wire it exists to hide.

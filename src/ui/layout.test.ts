@@ -315,3 +315,34 @@ function frameOf(g: Graph, plan: Map<string, { x: number; y: number }>, ids: str
 function meets(a: ReturnType<typeof box>, b: ReturnType<typeof box>): boolean {
   return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
 }
+
+describe('number groups', () => {
+  it('lays Parameters then Derived in a row along the top, and the parts under them', async () => {
+    const { mathNodes } = await import('../nodes/math.js');
+    const { addExpression } = await import('../core/formulas.js');
+    const { makeAvatar } = await import('../core/avatars.js');
+    const registry = new NodeRegistry<NodeSchema>();
+    registry.registerAll([source, solid('step'), ...mathNodes]);
+    const g = new Graph(registry);
+    const width = g.addNode('math.number', { label: 'Width', inputs: { value: 10 } }).id;
+    const tray = addExpression(g, 'width + 4', { label: 'Tray width' });
+    g.addNode('source', { id: 's' });
+    g.addNode('step', { id: 't' });
+    g.connect({ node: 's', port: 'out' }, { node: 't', port: 'in' });
+    const shown = makeAvatar(g, tray, { x: 0, y: 0 });
+    g.setPinned(shown, false);
+    // Parameters made after Derived: the row still reads Parameters first.
+    const derived = g.addGroup([tray, ...g.incomingEdges(tray).map((e) => e.from.node)], { label: 'Derived' });
+    const params = g.addGroup([width], { label: 'Parameters', collapsed: true });
+    const part = g.addGroup(['s', 't', shown], { label: 'Tray' });
+
+    const plan = planLayout(g);
+    const p = plan.get(unitOfGroup(params.id))!;
+    const d = plan.get(unitOfGroup(derived.id))!;
+    const t = plan.get(unitOfGroup(part.id))!;
+    expect(p.y).toBe(d.y);
+    expect(p.x).toBeLessThan(d.x);
+    expect(p.x).toBe(t.x);
+    expect(t.y).toBeGreaterThan(p.y);
+  });
+});

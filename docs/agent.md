@@ -144,8 +144,10 @@ flexes the same way.
    avatars `use` made for them. An avatar shows its value, so a part reads
    without opening Derived. A group must be convex: no wire may leave it and
    come back in, so it takes every node wired between two of its members.
-   Avatar links are not wires a box shows, so Parameters → Derived → parts
-   is a clean left-to-right chain.
+   Avatar links are not wires a box shows. wireCAD lays the number groups in
+   a row along the top and the parts under them; `group` lays each part out
+   below the ones grouped before it, so group the parts in the order they
+   were made.
 
 Faces and edges are found again by position and direction after the model
 upstream changes, so take references from `faces` / `edges` on the body as
