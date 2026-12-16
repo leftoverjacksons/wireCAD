@@ -48,6 +48,8 @@ Those messages are the version history the owner sees.
 | `faces <node>` / `edges <node>` | a body's faces and edges, with the references features take |
 | `show` | the whole design |
 | `look [view…]` | a picture: iso, front, top, right, or the views named (iso rear front back left right top bottom) |
+| `look --at x,y,z --size mm [view…]` | a detail: each view framed on a cube of that size about the point |
+| `look --section x=47 [view…]` | a section: cut by the plane, solids hatched where cut; `x<47` / `x>47` keep that side |
 | `publish [-m message]` | the next version |
 
 Give nodes short ids and labels. A label is what the body is called in
@@ -95,9 +97,20 @@ wireCAD's Structure panel.
   `solid.shell` takes `thickness` and the face to open as `nx ny nz rank`
   (the face's `byDirection` from `faces`). `solid.move`, `solid.mirror`,
   `solid.split` as their types say.
-- **Parameters.** A `math.number` wired into an input makes a dimension the
-  owner can change later in one place. Use one for anything they are likely
-  to vary.
+- **Parameters, then expressions.** Declare the numbers the owner is likely
+  to vary first, as labelled `math.number` nodes
+  (`add math.number value=2 --label "Wall"`). Drive a feature from them
+  through a `math.expression`, never through chains of Add and Multiply:
+  `add math.expression formula="width + 2*wall" --id outer_w`, then
+  `connect outer_w rect/width`. A parameter is named in a formula by its
+  label in lower case with `_` for anything else (*Lid clearance* is
+  `lid_clearance`). Each name a parameter answers to is linked by itself,
+  through an avatar placed beside the expression, so no wire is made by
+  hand; a name with no parameter leaves an open port to `connect` any
+  number into. The formula takes `+ - * / ^`, brackets, `min max abs sqrt
+  round floor ceil`, trigonometry in degrees and `pi`. `rename` on a
+  parameter rewrites every formula that uses it, and is refused if two
+  parameters would share a name.
 
 Faces and edges are found again by position and direction after the model
 upstream changes, so take references from `faces` / `edges` on the body as
@@ -114,9 +127,43 @@ that geometry.
   wrong face, a boss on the wrong side, a fillet on the wrong edges all
   measure plausibly and look wrong. Check each view against its label: the
   front view looks along +Y, so X runs right and Z up.
-- Pictures show only outer surfaces: a hole through a plate is invisible from
-  the front. Look from where the feature can be seen, name views to choose
-  them (`look top rear`), or split a copy to see inside.
+- A whole-model picture shows only outer surfaces, at a scale where a small
+  feature is a few pixels: a 1 mm fillet on a 94 mm part is two. For those:
+  - `look --at x,y,z --size mm` frames a cube of that size about a point in
+    every view asked for, so a fillet or chamfer can be seen to be there and
+    on the right edges. Take the point from `edges` / `faces` or the extent;
+    a size a few times the feature shows it with its surroundings.
+  - `look --section y=29` cuts the model by a plane square to an axis and
+    hatches each solid where it is cut, so a hole through a plate, a pocket's
+    floor or a shell's wall shows its depth and thickness. `y=29` takes away,
+    in each view, the side the camera is on (the positive side for a view
+    along the plane); `y<29` or `y>29` keeps that side in every view. Without
+    named views it draws iso, rear and the two views square to the cut.
+    Cut through the middle of the feature, not on one of its faces: a plane
+    lying in a face leaves it to rounding whether face or hatching is drawn.
+  - The two combine: `look --section x=47 --at 47,20,5 --size 12 right`.
+  Each tile's label says what was framed and what was kept.
+
+  The plate above, its holes centred at (15, 20) and (45, 20), measures
+  right, but the volume cannot say the holes go all the way through rather
+  than nearly. `look --section y=20 iso front` cuts through both centres:
+
+  ![The plate cut at y = 20: hatching where it is cut, both holes open through its full 10 mm](look-section.png)
+
+  The front view is the check: hatching from x = 0 to 10, 20 to 40 and 50
+  to 60, the full 10 mm high, and the far halves of the holes between, open
+  from top to bottom. A blind hole would show hatching across its foot.
+
+  A detail measures. `look --at 15,20,5 --size 14 --section y=20 iso front`
+  frames a 14 mm cube about the first hole's centre, cut through it:
+
+  ![A 14 mm detail about the first hole, cut at y = 20: the hole's wall between hatched plate, filling the same share of the tile across as the plate does top to bottom](look-detail.png)
+
+  A tile's height is the cube's projected height plus 5%: here 14.7 mm over
+  480 pixels, 32.7 pixels a millimetre. The plate's 10 mm is 326 pixels top
+  to bottom and the hole's 10 mm the same across, centred: a Ø8 hole would
+  be 261. Square views are the ones to measure in; an oblique view's height
+  is the cube's silhouette, not its side.
 - A node in error prints `ERROR`. The kernel does not always error when it
   fails: a feature that did nothing usually shows as an unchanged volume.
 - Do not publish a step that is in error; fix it first, or the owner watches
@@ -125,7 +172,8 @@ that geometry.
 
 ## What it cannot do yet
 
-- The library's picture of a design is the last `look`'s isometric view,
+- The library's picture of a design is the last `look`'s isometric view of
+  the whole model, uncut whatever `--at` or `--section` asked for,
   published only if nothing has changed since; otherwise the version has no
   picture until the owner saves it from wireCAD, rather than one of an
   earlier shape. So `look` last, then `publish`.

@@ -39,6 +39,13 @@ const MOTION_POLE_MARGIN = 0.01;
 const BODY_LAYER = 1;
 
 /**
+ * The layer solid bodies are put on while a section cuts them, for the pass
+ * that caps the cut. Sheets stay off it: they have no inside, and a sheet seen
+ * from behind would be hatched as if cut.
+ */
+const CAP_LAYER = 2;
+
+/**
  * How far ambient occlusion reaches, as a fraction of the model's radius. Set
  * from the model rather than the view, so creases do not darken and lighten as
  * the view zooms.
@@ -572,6 +579,16 @@ export class Viewport {
     depthTest: false,
   });
 
+  /**
+   * Where a section cuts a solid, what shows through the cut is the inside of
+   * its far wall: a back face, which nothing else here draws. Hatched in screen
+   * space, so the cut reads as a cut whatever colour the body is and however
+   * the face behind it is lit.
+   */
+  private readonly capMaterial = hatchMaterial();
+  /** The plane a section keeps the positive side of, or null for the whole model. */
+  private section: THREE.Plane | null = null;
+
   private readonly handleLineMaterial = new THREE.LineBasicMaterial({
     color: 0xff61c6,
     depthTest: false,
@@ -707,6 +724,8 @@ export class Viewport {
       } else {
         mesh.layers.disable(BODY_LAYER);
       }
+      if (body && this.section !== null && this.kinds.get(key) === 'solid') mesh.layers.enable(CAP_LAYER);
+      else mesh.layers.disable(CAP_LAYER);
     }
 
     this.camera.updateMatrixWorld();
@@ -741,12 +760,23 @@ export class Viewport {
     if (bodies.length > 0) this.occlusion.apply(renderer, OCCLUSION_STRENGTH);
     // Over the occluded raster, which it replaces once enough samples are in,
     // and under the overlays, which it must not touch.
-    if (this.tracingWanted && !this.tracingSuspended) {
+    // Not while a section is cut: the tracer builds its own scene, uncut.
+    if (this.tracingWanted && !this.tracingSuspended && this.section === null) {
       // A tracer that fails stays failed, and the raster carries on.
       this.ensurePathTracing()?.draw(bodies);
     }
 
     renderer.toneMapping = THREE.NoToneMapping;
+    if (this.section !== null) {
+      // Over the bodies' depth, which at a cut holds whatever lies beyond the
+      // far wall, if anything: the far wall's back face is nearer, so it wins
+      // exactly where the cut shows the inside and loses everywhere else. In
+      // the overlay half of the frame, so the hatching keeps its colours.
+      this.camera.layers.set(CAP_LAYER);
+      this.scene.overrideMaterial = this.capMaterial;
+      renderer.render(this.scene, this.camera);
+      this.scene.overrideMaterial = null;
+    }
     this.camera.layers.set(0);
     for (const mesh of bodies) mesh.visible = false;
     renderer.render(this.scene, this.camera);
@@ -2614,6 +2644,79 @@ export class Viewport {
   }
 
   /**
+   * Framed on a cube of `size` millimetres about `center`, rather than on the
+   * whole model, from a chosen direction: a detail too small to make out when
+   * the whole part fills the picture. The cube is fitted as it projects, so a
+   * square view shows exactly its side and an oblique one its silhouette.
+   * `pictureAspect` is the width over height of a snapshot to be taken.
+   */
+  viewBox(
+    center: { x: number; y: number; z: number },
+    size: number,
+    direction: { x: number; y: number; z: number },
+    up: { x: number; y: number; z: number },
+    pictureAspect = Number.POSITIVE_INFINITY,
+  ): boolean {
+    if (this.savedView !== null || !(size > 0)) return false;
+    const model = new THREE.Box3();
+    for (const mesh of this.meshes.values()) model.expandByObject(mesh);
+    if (model.isEmpty()) return false;
+
+    const middle = new THREE.Vector3(center.x, center.y, center.z);
+    const from = new THREE.Vector3(direction.x, direction.y, direction.z).normalize();
+    this.camera.up.set(up.x, up.y, up.z).normalize();
+    // Back beyond the whole model, not only the cube, so the near plane slices
+    // nothing in front of the detail; the model is what is drawn, not the cube.
+    const reach = model.distanceToPoint(middle) + Math.max(model.getSize(new THREE.Vector3()).length(), size, 1);
+    this.controls.target.copy(middle);
+    this.camera.position.copy(middle).addScaledVector(from, Math.max(reach * 4, 500));
+    this.camera.zoom = 1;
+    this.camera.lookAt(middle);
+    this.camera.updateMatrixWorld();
+
+    const right = new THREE.Vector3().setFromMatrixColumn(this.camera.matrixWorld, 0);
+    const screenUp = new THREE.Vector3().setFromMatrixColumn(this.camera.matrixWorld, 1);
+    let wide = 0;
+    let tall = 0;
+    for (const corner of [-1, 1].flatMap((x) => [-1, 1].flatMap((y) => [-1, 1].map((z) => [x, y, z])))) {
+      const offset = new THREE.Vector3(corner[0]!, corner[1]!, corner[2]!).multiplyScalar(size / 2);
+      wide = Math.max(wide, Math.abs(offset.dot(right)) * 2);
+      tall = Math.max(tall, Math.abs(offset.dot(screenUp)) * 2);
+    }
+    const width = this.container.clientWidth;
+    const height = this.container.clientHeight;
+    // A snapshot crops the view to the picture's shape; fitted to the wider
+    // of the two, a cube seen across a face diagonal lost its sides.
+    const aspect = Math.min(width === 0 || height === 0 ? 1 : width / height, pictureAspect);
+    // A little room, so the cube's own edges are not on the picture's.
+    this.viewHeight = this.uncovered(Math.max(tall, wide / aspect) * 1.05);
+    this.applyFrustum();
+    this.controls.update();
+    this.cameraChanged();
+    return true;
+  }
+
+  /**
+   * Cuts everything drawn by a plane and keeps the side `normal` points to,
+   * the solids capped with hatching where they are cut; null draws them whole.
+   * For a picture of the inside: picking still sees the whole model.
+   */
+  setSection(plane: { normal: { x: number; y: number; z: number }; constant: number } | null): void {
+    if (plane === null) {
+      this.section = null;
+      this.renderer.clippingPlanes = [];
+    } else {
+      const normal = new THREE.Vector3(plane.normal.x, plane.normal.y, plane.normal.z);
+      const length = normal.length();
+      if (!(length > 0)) throw new Error('a section plane needs a direction');
+      this.section = new THREE.Plane(normal.divideScalar(length), plane.constant / length);
+      this.renderer.clippingPlanes = [this.section];
+    }
+    // The occlusion was worked out from the bodies uncut.
+    this.occlusion.invalidate();
+  }
+
+  /**
    * Where six-axis motion comes from. Asked every frame, so the source only has
    * to say what the controller is doing now; `null` stops asking.
    */
@@ -2842,6 +2945,19 @@ function sheetMaterial(front: number, back: number): THREE.MeshStandardMaterial 
 }
 
 /** Dimmed while a sketch is drawn, so the sketch can be seen through the bodies. */
+/** Diagonal stripes in screen space, flat and unlit: the conventional mark of a cut. */
+function hatchMaterial(): THREE.MeshBasicMaterial {
+  const material = new THREE.MeshBasicMaterial({ color: 0xf1f3f8, side: THREE.BackSide });
+  material.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <dithering_fragment>',
+      `#include <dithering_fragment>
+      if (fract((gl_FragCoord.x + gl_FragCoord.y) / 9.0) < 0.38) gl_FragColor.rgb = vec3(0.13, 0.16, 0.32);`,
+    );
+  };
+  return material;
+}
+
 function dimMaterial(material: THREE.MeshStandardMaterial, dimmed: boolean): void {
   material.transparent = dimmed;
   material.opacity = dimmed ? 0.25 : 1;

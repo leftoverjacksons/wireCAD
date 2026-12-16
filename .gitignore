@@ -7,4 +7,6 @@ coverage/
 .DS_Store
 # Screenshots a verification run leaves behind.
 *.png
+# Except the pictures the docs show.
+!docs/*.png
 .wirecad/
