@@ -94,4 +94,15 @@ describe('a design built by command, on the real kernel', () => {
     expect(extrude?.inputs.find((port) => port.id === 'distance')?.default).toBe(10);
     expect(extrude?.outputs.map((port) => port.id)).toEqual(['solid']);
   });
+
+  it('hides a construction plane, and the hiding survives being saved and read back', async () => {
+    const built = await plate();
+    built.add('plane.offset', { distance: 2 }, { id: 'floor' });
+    built.setShown('floor', false);
+    const again = new DesignSession(built.oc, built.registry);
+    again.load(built.text());
+    expect(again.graph.getNode('floor')?.visible).toBe(false);
+    again.setShown('floor', true);
+    expect(again.graph.getNode('floor')?.visible).toBeUndefined();
+  });
 });

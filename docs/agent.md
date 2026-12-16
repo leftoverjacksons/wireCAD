@@ -43,6 +43,7 @@ Those messages are the version history the owner sees.
 | `types [type…]` | every node type, with its inputs (type, default, choices) and outputs |
 | `add <type> key=value… --id ID --label NAME` | values are JSON, or bare text for strings |
 | `set <node> key=value…` | change inputs |
+| `hide <node…>` | turn a node's eye off: a construction plane is otherwise drawn across the part, in wireCAD and in pictures |
 | `connect <node/port> <node/port>` | a bare node means its first port |
 | `faces <node>` / `edges <node>` | a body's faces and edges, with the references features take |
 | `show` | the whole design |
