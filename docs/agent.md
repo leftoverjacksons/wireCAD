@@ -45,7 +45,7 @@ Those messages are the version history the owner sees.
 | `set <node> key=value…` | change inputs |
 | `hide <node…>` | turn a node's eye off: a construction plane is otherwise drawn across the part, in wireCAD and in pictures |
 | `connect <node/port> <node/port>` | a bare node means its first port |
-| `group <name> <node\|group…> [--id ID] [--rolled]` | gather nodes under a name; avatars that feed only them come along. `roll` / `unroll` a group later |
+| `group <name> <node\|group…> [--id ID] [--rolled]` | gather nodes under a name; avatars that feed only them come along. `roll` / `unroll` a group later; `ungroup` it and group again to add a node |
 | `faces <node>` / `edges <node>` | a body's faces and edges, with the references features take |
 | `show` | the whole design |
 | `look [view…]` | a picture: iso, front, top, right, or the views named (iso rear front back left right top bottom) |

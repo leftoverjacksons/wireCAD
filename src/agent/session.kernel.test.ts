@@ -153,5 +153,13 @@ describe('a design built by command, on the real kernel', () => {
     const again = new DesignSession(built.oc, built.registry);
     again.load(built.text());
     expect(again.graph.getGroup('part')?.label).toBe('Plate');
+
+    // Let go of and made again, a group can take in a node added since.
+    built.add('math.expression', { formula: 'wall + 4' }, { id: 'thick' });
+    built.connect('thick', 'plate/distance');
+    built.ungroup('part');
+    expect(built.graph.getGroup('part')).toBeUndefined();
+    built.group('Plate', ['outer', 'r', 'plate', 'thick'], { id: 'part' });
+    expect(built.graph.nodesIn('part')).toHaveLength(7);
   });
 });

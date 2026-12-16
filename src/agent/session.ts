@@ -281,6 +281,12 @@ export class DesignSession {
     return id;
   }
 
+  /** Lets go of a group; what was in it goes to the group around it, or loose. */
+  ungroup(id: string): void {
+    if (this.graph.getGroup(id) === undefined) throw new Error(`No group ${id}`);
+    this.graph.removeGroup(id);
+  }
+
   /** A rolled-up group is one box in the editor; open, its nodes are drawn in a frame. */
   setRolled(id: string, rolled: boolean): void {
     if (this.graph.getGroup(id) === undefined) throw new Error(`No group ${id}`);
