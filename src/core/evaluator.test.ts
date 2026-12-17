@@ -123,6 +123,28 @@ describe('Evaluator', () => {
     expect(result.stats.cached).toBe(3);
   });
 
+  it('keeps a node that names its faces apart from an identical one, and tells it its id', () => {
+    const { registry, graph, evaluator } = setup();
+    const named: NodeDefinition = {
+      type: 'test.named',
+      label: 'Named',
+      category: 'Test',
+      inputs: [{ id: 'value', label: 'Value', type: 'number', default: 1 }],
+      outputs: [{ id: 'result', label: 'Result', type: 'string' }],
+      names: true,
+      evaluate: (inputs, context) => ({ result: `${context.nodeId}:${String(inputs.value)}` }),
+    };
+    registry.register(named);
+    const first = graph.addNode('test.named', { inputs: { value: 2 } });
+    const second = graph.addNode('test.named', { inputs: { value: 2 } });
+
+    const result = evaluator.evaluate(graph);
+
+    expect(result.stats.evaluated).toBe(2);
+    expect(result.results.get(first.id)?.outputs.result).toBe(`${first.id}:2`);
+    expect(result.results.get(second.id)?.outputs.result).toBe(`${second.id}:2`);
+  });
+
   it('distinguishes operands wired to different input ports', () => {
     const { graph, evaluator } = setup();
     const a = graph.addNode('math.number', { inputs: { value: 10 } });

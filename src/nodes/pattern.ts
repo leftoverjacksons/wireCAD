@@ -327,7 +327,7 @@ export function createPatternNodes(oc: OpenCascadeInstance): NodeDefinition[] {
     const whole = joined(copies, form, each, feature);
     if (operation === 'New body') return geometry(whole);
     try {
-      return geometry(combineWithTarget(oc, operation, whole, inputs.target ?? null));
+      return combineWithTarget(oc, operation, whole, inputs.target ?? null);
     } finally {
       whole.delete?.();
     }

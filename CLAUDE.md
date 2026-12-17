@@ -106,6 +106,8 @@ only what the owner has confirmed.
   Give it copies with the placement built in (`ownCopy` in `thicken.ts`).
   Its `Perform` takes a `Handle_Message_ProgressIndicator_1()`; there is no
   `Message_ProgressRange` in this build.
+- A whole-turn revolve reports no face generated from a profile edge square
+  to its axis; a part turn does. `faceThrough` in `naming.ts` finds it.
 - `BRepPrimAPI_MakeBox_2` takes four arguments, not the obvious two;
   `MakeBox_3` takes two corner points. `Build()` takes no progress argument.
 - The glue loads under Node only as CommonJS: its closing `export default`
@@ -162,7 +164,10 @@ only what the owner has confirmed.
   counts freedom, drags, or deletes points has to ask `fixedPoints` first.
 - **Topological naming.** Faces are found by normal and rank, edges by
   bounding-box fraction, direction and length. Translation preserves both, which
-  is why Move is safe mid-chain; rotation would not be.
+  is why Move is safe mid-chain; rotation would not be. Bodies now also carry
+  face names by origin (`docs/naming.md`, `src/geometry/naming.ts`), which
+  nothing reads yet. A node that names faces sets `names: true` and builds
+  its id into them; such a node is no longer shared with an identical one.
 - **A frame is two passes.** Opaque solid bodies are drawn first, tone-mapped
   and darkened by ambient occlusion (`src/occlusion.ts`); everything else is
   drawn over them untoned, depth-tested against them. A new opaque thing that

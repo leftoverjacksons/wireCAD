@@ -154,6 +154,13 @@ upstream changes, so take references from `faces` / `edges` on the body as
 it is when the feature is added, and re-read them if an earlier change moves
 that geometry.
 
+`faces` also prints each face's `names` and `edges` each edge's `name`: where
+it came from, such as `side(body,rect:top)` for the face an extrude swept
+from a rectangle's top edge, and `{a|b}` for the edge between faces a and b
+(`docs/naming.md`). They stay put when dimensions change, so they say which
+face a reference was meant for; no feature takes them as a reference yet.
+Bodies from operations that do not name yet print empty names.
+
 ## Checking
 
 - After each step, compare what printed with what was meant: volume against

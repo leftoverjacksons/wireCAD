@@ -63,7 +63,9 @@ describe('a profile knows which entity each of its edges was built from', () => 
       const owners = recorded.filter((entry) => (entry.edge as Shape).IsSame(edge));
       expect(owners).toHaveLength(1);
     }
-    expect(recorded.map((entry) => entry.entity).sort((a, b) => a - b)).toEqual(IDS);
+    expect(recorded.map((entry) => entry.order).sort((a, b) => a - b)).toEqual(IDS);
+    // Named after the sketch node and the id, not the index.
+    expect(recorded.map((entry) => entry.name).sort()).toEqual(IDS.map((id) => `sk:${id}`).sort());
   });
 
   it('records the edges a sweep of the profile reports a face for', async () => {
@@ -79,7 +81,7 @@ describe('a profile knows which entity each of its edges was built from', () => 
     // The bounded part: every entity except the loose line, which bounds nothing.
     const prism = new oc.BRepPrimAPI_MakePrism_1(face, new oc.gp_Vec_4(0, 0, 10), false, true);
     prism.Shape();
-    const bounding = profile.sketchEdges!.filter((entry) => entry.entity !== 14);
+    const bounding = profile.sketchEdges!.filter((entry) => entry.order !== 14);
     expect(bounding).toHaveLength(5);
     for (const { edge } of bounding) expect(prism.Generated(edge).Size()).toBe(1);
     prism.delete();
@@ -87,7 +89,7 @@ describe('a profile knows which entity each of its edges was built from', () => 
 
   it('names edges by index in a sketch that has never lost an entity', async () => {
     const { profile } = await sketched([], 0);
-    expect(profile.sketchEdges!.map((entry) => entry.entity).sort((a, b) => a - b)).toEqual([
+    expect(profile.sketchEdges!.map((entry) => entry.order).sort((a, b) => a - b)).toEqual([
       0, 1, 2, 3, 4, 5,
     ]);
   });

@@ -2,6 +2,7 @@ import type { NodeDefinition, NodeSchema, PortDef, SketchEdge, Value } from '../
 import { circleWire, compoundOf, faceWithHoles, wireWithEdges, type Segment } from '../geometry/build.js';
 import type { OpenCascadeInstance, Shape } from '../geometry/kernel.js';
 import { geometry, shapeOf, tessellate } from '../geometry/kernel.js';
+import { entityName } from '../geometry/naming.js';
 import { WORLD_XY, pointOnPlane } from '../geometry/plane.js';
 import { decodeSketch, dimensionsOf, idsOf, knotsOf, refsOf, sharedEnds } from '../sketch/model.js';
 import { placeReferences } from '../sketch/references.js';
@@ -102,7 +103,8 @@ export const constrainedSchemas: readonly NodeSchema[] = [constrainedSchema];
 export function createConstrainedNodes(oc: OpenCascadeInstance): NodeDefinition[] {
   const sketch: NodeDefinition = {
     ...constrainedSchema,
-    evaluate(inputs) {
+    names: true,
+    evaluate(inputs, { nodeId }) {
       const plane = asPlane(inputs.plane ?? null, 'plane');
       const model = decodeSketch(
         inputs.points ?? [],
@@ -191,7 +193,9 @@ export function createConstrainedNodes(oc: OpenCascadeInstance): NodeDefinition[
       const sketchEdges: SketchEdge[] = [];
       const record = (built: { wire: Shape; edges: Array<Shape | null> }, segments: Segment[]) => {
         built.edges.forEach((edge, index) => {
-          if (edge !== null) sketchEdges.push({ edge, entity: ids[segments[index]!.source!]! });
+          if (edge === null) return;
+          const id = ids[segments[index]!.source!]!;
+          sketchEdges.push({ edge, name: entityName(nodeId, id), order: id });
         });
         return built.wire;
       };
@@ -210,7 +214,8 @@ export function createConstrainedNodes(oc: OpenCascadeInstance): NodeDefinition[
             oc.TopAbs_ShapeEnum.TopAbs_EDGE,
             oc.TopAbs_ShapeEnum.TopAbs_SHAPE,
           );
-          sketchEdges.push({ edge: explorer.Current(), entity: ids[region.entity]! });
+          const id = ids[region.entity]!;
+          sketchEdges.push({ edge: explorer.Current(), name: entityName(nodeId, id), order: id });
           explorer.delete();
           return hole ? oc.TopoDS.Wire_1(wire.Reversed()) : wire;
         }
@@ -277,7 +282,7 @@ export function createConstrainedNodes(oc: OpenCascadeInstance): NodeDefinition[
       });
 
       return {
-        profile: geometry(compoundOf(oc, [...faces, ...curves]), plane, undefined, sketchEdges),
+        profile: geometry(compoundOf(oc, [...faces, ...curves]), plane, undefined, { sketchEdges }),
       };
     },
   };

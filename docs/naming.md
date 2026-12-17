@@ -173,8 +173,13 @@ Nothing is ever taken because it is nearest.
 
 **On the body.** `GeometryRef` gains the names of its faces, kept beside the
 shape in the worker as `newFaces` is, and owned by the cache entry like the
-shape. Edge and vertex names are worked out from the faces when asked for. The
-names are derived from the node's inputs, so they never reach the hash.
+shape. Edge and vertex names are worked out from the faces when asked for.
+
+The names are derived from the inputs and from the node's own id, which an
+evaluation otherwise never sees: the evaluator shares one result between
+identical subgraphs, so two extrusions of one sketch by one distance would
+share their faces' names. A node that names (`NodeDefinition.names`) is told
+its id and has it in its hash; every other node still shares.
 
 **On screen.** The worker sends each meshed face's and edge's name with the
 mesh, so a click records a name directly. The interface no longer builds a
@@ -227,8 +232,9 @@ which can be a copy of the one it was given. It is the edge an extrusion of the
 profile reports a side face for, which `src/nodes/sketch-edges.kernel.test.ts`
 checks. Every entity is one edge today; if one ever becomes several, they are
 numbered along the entity, which does not depend on the kernel. The fixed
-sketches (`sketch.rectangle` and the rest) record nothing yet; they name their
-edges in step 3.
+sketches name their edges by what they are: a rectangle's `bottom`, `right`,
+`top` and `left`, a circle's `rim`, a polygon's corners by index from 0, each
+edge after the corner it starts at.
 
 ## Geometric queries stay, as a choice
 
@@ -261,6 +267,14 @@ Two remedies:
 **Edge-to-face adjacency.** The map `TopExp.MapShapesAndAncestors` fills cannot
 be constructed. The adjacency can be built instead by walking each face's edges
 and grouping them by `HashCode`, confirming each pair with `IsSame`.
+
+**A whole turn's flat faces.** `BRepPrimAPI_MakeRevol` turned all the way
+round reports nothing generated from a profile edge square to its axis: the
+edges that sweep a flat ring or a disc. A part turn reports them. The face is
+in the body all the same, and it holds the edge it was swept from, since the
+profile is where a whole turn starts and ends; `faceThrough` in `naming.ts`
+names the one unnamed face the edge's midpoint lies inside. Pinned in
+`history.kernel.test.ts`, which fails once a kernel reports them.
 
 **Shell's opened face** is settled: it is reported as modified into the
 ring-shaped rim that remains of it. The rim keeps the opened face's name, which
@@ -319,7 +333,10 @@ Each step is merged on its own, and nothing visible changes until step 4.
    back to its entity through profile building. *Done.*
 3. **Names on bodies.** The naming layer, and names carried through extrude,
    revolve, the booleans, move and seams. `wirecad faces` and `edges` print
-   them. Nothing reads them yet.
+   them. Nothing reads them yet. *Done: `src/geometry/naming.ts`, proved in
+   `naming.kernel.test.ts`. A body from any other operation carries no names,
+   and nor does what is built from it, until step 5; an extrude's or a
+   combine's target without names leaves its faces unnamed in the result.*
 4. **References by name.** Face Plane, Fillet, Chamfer, Shell, Copy Face,
    Defeature and a sketch's references store names, with the geometric hint.
    Old documents upgrade by resolving their geometric references once,

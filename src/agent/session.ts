@@ -13,10 +13,11 @@ import { Graph } from '../core/graph.js';
 import { foldAllLists } from '../core/lists.js';
 import { ensurePieces } from '../core/pieces.js';
 import type { NodeRegistry } from '../core/registry.js';
-import type { NodeId, PortDef, Value, Vec3 } from '../core/types.js';
+import type { GeometryRef, NodeId, PortDef, Value, Vec3 } from '../core/types.js';
 import { formOf } from '../geometry/forms.js';
 import type { OpenCascadeInstance, Shape } from '../geometry/kernel.js';
 import { disposeCacheEntry, isGeometry, tessellate } from '../geometry/kernel.js';
+import { ShapeIndex, edgeNamesOf, faceNamesOf } from '../geometry/naming.js';
 import { matchingFaces } from '../nodes/face.js';
 
 /** Below what is laid out already, where `group` starts a new group. */
@@ -82,6 +83,8 @@ export interface FaceSummary {
   byDirection: [number, number, number, number] | null;
   /** What Copy Face takes: the centroid's place in the bounding box, and the area. */
   byPlace: { fx: number; fy: number; fz: number; area: number };
+  /** Where the face came from (`docs/naming.md`); empty where nothing names it yet. */
+  names: string[];
 }
 
 export interface EdgeSummary {
@@ -91,6 +94,8 @@ export interface EdgeSummary {
   length: number;
   /** The seven numbers Fillet and Chamfer keep for this edge. */
   ref: number[];
+  /** The faces either side, by name: `{a|b}`, or null on a body that is not named. */
+  name: string | null;
 }
 
 const round = (value: number, places = 4): number => {
@@ -378,6 +383,9 @@ export class DesignSession {
   /** The faces of a body, each with the references the nodes that pick faces take. */
   faces(body: string): FaceSummary[] {
     const { mesh, faceHandles, edgeHandles } = tessellate(this.oc, this.requireShape(body));
+    const named = faceNamesOf(this.requireGeometry(body));
+    const byShape = new ShapeIndex(named.map(({ face }) => face as Shape));
+    const names = faceHandles.map((handle) => [...(named[byShape.find(handle)]?.names ?? [])]);
     for (const handle of [...faceHandles, ...edgeHandles]) handle.delete?.();
     return mesh.faces.map((face, index) => {
       let byDirection: FaceSummary['byDirection'] = null;
@@ -399,13 +407,20 @@ export class DesignSession {
           fz: round(face.fraction.z),
           area: round(face.area, 3),
         },
+        names: names[index]!,
       };
     });
   }
 
   /** The edges of a body, each with the reference Fillet and Chamfer keep. */
   edges(body: string): EdgeSummary[] {
-    const { mesh, faceHandles, edgeHandles } = tessellate(this.oc, this.requireShape(body));
+    const shape = this.requireShape(body);
+    const { mesh, faceHandles, edgeHandles } = tessellate(this.oc, shape);
+    const faces = faceNamesOf(this.requireGeometry(body));
+    const named = faces.length === 0 ? [] : edgeNamesOf(this.oc, shape, faces);
+    const byShape = new ShapeIndex(named.map(({ edge }) => edge));
+    const names = edgeHandles.map((handle) => named[byShape.find(handle)]?.name ?? null);
+    for (const { edge } of named) edge.delete?.();
     for (const handle of [...faceHandles, ...edgeHandles]) handle.delete?.();
     return mesh.edges.map((edge, index) => ({
       index,
@@ -421,6 +436,7 @@ export class DesignSession {
         edge.direction.z,
         edge.length,
       ],
+      name: names[index]!,
     }));
   }
 
@@ -451,10 +467,15 @@ export class DesignSession {
   }
 
   private requireShape(body: string): Shape {
+    return this.requireGeometry(body).handle as Shape;
+  }
+
+  private requireGeometry(body: string): GeometryRef {
     const key = body.includes('/') ? body : `${body}/${this.firstGeometryPort(body)}`;
-    const shape = this.shapeAt(key);
-    if (shape === null) throw new Error(`${key} has no body — has it failed? See \`show\``);
-    return shape;
+    const { node, port } = bodyOf(key as BodyKey);
+    const value = this.evaluate().get(node)?.outputs[port];
+    if (value === undefined || !isGeometry(value)) throw new Error(`${key} has no body — has it failed? See \`show\``);
+    return value;
   }
 
   private firstGeometryPort(node: NodeId): string {

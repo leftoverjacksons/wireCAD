@@ -220,6 +220,31 @@ describe('the history the kernel reports, which naming is built on', () => {
     revolve.delete();
   });
 
+  it('a whole turn reports nothing made from an edge square to its axis, though the face it made holds the edge', () => {
+    // A ring's section: x 2…4, z 0…3, turned about Z. Its top and bottom
+    // edges are square to the axis and sweep the flat rings.
+    const profile = faceFromPoints(oc, [
+      { x: 2, y: 0, z: 0 },
+      { x: 4, y: 0, z: 0 },
+      { x: 4, y: 0, z: 3 },
+      { x: 2, y: 0, z: 3 },
+    ]);
+    const axis = new oc.gp_Ax1_2(new oc.gp_Pnt_3(0, 0, 0), new oc.gp_Dir_4(0, 0, 1));
+    const revolve = new oc.BRepPrimAPI_MakeRevol_2(profile, axis, false);
+    const result = revolve.Shape();
+    expect(all(result, FACE())).toHaveLength(4);
+
+    const reported = all(profile, EDGE()).map((edge) => drain(revolve.Generated(edge)).length);
+    // Only the two walls are reported. When a rebuilt kernel reports the
+    // rings too, `faceThrough` in naming.ts can go.
+    expect(reported.filter((count) => count === 1)).toHaveLength(2);
+    expect(reported.filter((count) => count === 0)).toHaveLength(2);
+
+    // The face is there all the same: the bottom ring, centred on the axis.
+    expect(surface(faceAt(result, { x: 0, y: 0, z: 0 })).area).toBeCloseTo(Math.PI * (16 - 4));
+    revolve.delete();
+  });
+
   it('a fillet makes a rounding from each edge, a blend at each corner where three meet, and trims every face', () => {
     const block = cube(10);
     const fillet = new oc.BRepFilletAPI_MakeFillet(block, oc.ChFi3d_FilletShape.ChFi3d_Rational);
