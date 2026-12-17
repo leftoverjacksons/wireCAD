@@ -152,6 +152,11 @@ only what the owner has confirmed.
   its name, and never reaches the evaluator's hash. The viewport shares one
   material per colour and swaps it on a recolour: the path tracer notices a
   changed material, not a colour changed in place.
+- **A sketch entity's id is permanent; its index is not.** Faces will be
+  named after the entity they were swept from (`docs/naming.md`), so an id is
+  never reused. Add entities only through `addEntity` and remove them only
+  through `keepEntities` (`src/sketch/model.ts`); one pushed straight onto the
+  list has no id, and saving the sketch throws.
 - **Points the body placed are not unknowns.** A sketch's reference points keep
   their slots in the solver's vector but have no Jacobian column. Anything that
   counts freedom, drags, or deletes points has to ask `fixedPoints` first.

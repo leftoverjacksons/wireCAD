@@ -200,7 +200,18 @@ into the sketch.
 
 So every entity gets an id when it is drawn, never reused, from a counter the
 sketch keeps. A sketch saved without ids takes its current indices as ids when
-it is loaded, which names nothing differently from today. Editing tools decide
+it is loaded, which names nothing differently from today.
+
+As built (`Sketch.ids` and `nextId` in `src/sketch/model.ts`), the ids are a
+list kept in step with the entities rather than a field on each, so the stored
+entity rows are unchanged. Every entity is added through `addEntity` and
+removed through `keepEntities`; saving refuses a sketch whose lists are out of
+step. While each id is still its index, nothing is stored at all, so a sketch
+that has never lost an entity saves exactly as before and its hash does not
+change. The counter survives deleting every entity, so a freed id is not handed
+out even then.
+
+Editing tools decide
 which piece keeps the id: a line trimmed in two keeps it on the piece that
 still has the start point, and the new piece takes a new one. Points need no
 ids, since vertices are named by faces.
@@ -209,10 +220,15 @@ The fixed sketches name their edges by construction: a rectangle's bottom,
 right, top and left; a polygon's edges by the point each starts at; a circle's
 one edge.
 
-Building a profile has to keep the link from each kernel edge back to the
-entity it came from, which `wireFromSegments` in `src/geometry/build.ts`
-currently drops. Where one entity becomes several edges, they are numbered
-along the entity, which does not depend on the kernel.
+Building a profile keeps the link from each kernel edge back to the entity it
+came from: a constrained sketch's profile carries `sketchEdges`, each edge with
+its entity's id. The edge recorded is the one the wire builder put in the wire,
+which can be a copy of the one it was given. It is the edge an extrusion of the
+profile reports a side face for, which `src/nodes/sketch-edges.kernel.test.ts`
+checks. Every entity is one edge today; if one ever becomes several, they are
+numbered along the entity, which does not depend on the kernel. The fixed
+sketches (`sketch.rectangle` and the rest) record nothing yet; they name their
+edges in step 3.
 
 ## Geometric queries stay, as a choice
 
@@ -300,7 +316,7 @@ Each step is merged on its own, and nothing visible changes until step 4.
    into a kernel test, so a rebuilt kernel that loses a binding says so.
    *Done: `src/geometry/history.kernel.test.ts`.*
 2. **Sketch ids.** Permanent entity ids, the load-time migration, and the edge
-   back to its entity through profile building.
+   back to its entity through profile building. *Done.*
 3. **Names on bodies.** The naming layer, and names carried through extrude,
    revolve, the booleans, move and seams. `wirecad faces` and `edges` print
    them. Nothing reads them yet.

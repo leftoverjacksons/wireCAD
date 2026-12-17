@@ -1,7 +1,7 @@
 import ocFactory from 'opencascade.js/dist/opencascade.wasm.js';
 import wasmUrl from 'opencascade.js/dist/opencascade.wasm.wasm?url';
 import type { CacheEntry } from '../core/cache.js';
-import type { GeometryRef, PlaneValue, Value, Vec3 } from '../core/types.js';
+import type { GeometryRef, PlaneValue, SketchEdge, Value, Vec3 } from '../core/types.js';
 
 export interface OpenCascadeInstance {
   [key: string]: any;
@@ -99,12 +99,14 @@ export function geometry(
   shape: Shape,
   plane?: PlaneValue,
   newFaces?: readonly Shape[],
+  sketchEdges?: readonly SketchEdge[],
 ): GeometryRef {
   return {
     kind: 'geometry',
     handle: shape,
     ...(plane === undefined ? {} : { plane }),
     ...(newFaces === undefined || newFaces.length === 0 ? {} : { newFaces }),
+    ...(sketchEdges === undefined || sketchEdges.length === 0 ? {} : { sketchEdges }),
   };
 }
 
@@ -155,6 +157,7 @@ function disposeValue(value: Value): void {
   // Sub-shape handles are wrappers of their own: freeing the body does not free
   // them, and nothing else will.
   for (const face of value.newFaces ?? []) (face as { delete?: () => void })?.delete?.();
+  for (const { edge } of value.sketchEdges ?? []) (edge as { delete?: () => void })?.delete?.();
   const handle = value.handle as { delete?: () => void } | null;
   handle?.delete?.();
 }

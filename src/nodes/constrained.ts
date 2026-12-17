@@ -1,9 +1,9 @@
-import type { NodeDefinition, NodeSchema, PortDef, Value } from '../core/types.js';
-import { circleWire, compoundOf, faceWithHoles, wireFromSegments, type Segment } from '../geometry/build.js';
+import type { NodeDefinition, NodeSchema, PortDef, SketchEdge, Value } from '../core/types.js';
+import { circleWire, compoundOf, faceWithHoles, wireWithEdges, type Segment } from '../geometry/build.js';
 import type { OpenCascadeInstance, Shape } from '../geometry/kernel.js';
 import { geometry, shapeOf, tessellate } from '../geometry/kernel.js';
 import { WORLD_XY, pointOnPlane } from '../geometry/plane.js';
-import { decodeSketch, dimensionsOf, knotsOf, refsOf, sharedEnds } from '../sketch/model.js';
+import { decodeSketch, dimensionsOf, idsOf, knotsOf, refsOf, sharedEnds } from '../sketch/model.js';
 import { placeReferences } from '../sketch/references.js';
 import type { Region } from '../sketch/regions.js';
 import { chainsOf, nestRegions, outlineOf, regionsOf, signedArea, stepsOf } from '../sketch/regions.js';
@@ -44,6 +44,12 @@ export const constrainedSchema: NodeSchema = {
     { id: 'constraints', label: 'Constraints', type: 'list', default: [], hidden: true },
     { id: 'dims', label: 'Dimensions', type: 'list', default: [], hidden: true },
     { id: 'refs', label: 'References', type: 'list', default: [], hidden: true },
+    // Each entity's permanent id (`Sketch.ids`); empty while each is its index.
+    { id: 'ids', label: 'Entity ids', type: 'list', default: [], hidden: true },
+    // Keeps a deleted entity's id from being given out again. Hashed although
+    // it builds nothing: it never changes without the entities changing too,
+    // and a cached result must not hide one that is invalid.
+    { id: 'nextId', label: 'Next id', type: 'number', default: 0, hidden: true },
     // Where each dimension was dragged to. Nothing the kernel builds depends on
     // it, so it is cosmetic and changing it rebuilds nothing.
     {
@@ -65,6 +71,8 @@ export const constrainedSchema: NodeSchema = {
           inputs.entities ?? [],
           inputs.constraints ?? [],
           inputs.refs ?? [],
+          inputs.ids ?? [],
+          inputs.nextId ?? 0,
         ),
       );
     } catch {
@@ -101,6 +109,8 @@ export function createConstrainedNodes(oc: OpenCascadeInstance): NodeDefinition[
         inputs.entities ?? [],
         inputs.constraints ?? [],
         inputs.refs ?? [],
+        inputs.ids ?? [],
+        inputs.nextId ?? 0,
       );
 
       // What the sketch measures from is put where the body now has it, before
@@ -174,6 +184,18 @@ export function createConstrainedNodes(oc: OpenCascadeInstance): NodeDefinition[
         throw new Error('This sketch has nothing drawn in it yet — draw a loop, a circle, or a line');
       }
 
+      // Each edge built, with the id of the entity it was built from: what a
+      // face swept from it will be named after, so it is recorded here, where
+      // the link is known, rather than guessed at from geometry later.
+      const ids = idsOf(model);
+      const sketchEdges: SketchEdge[] = [];
+      const record = (built: { wire: Shape; edges: Array<Shape | null> }, segments: Segment[]) => {
+        built.edges.forEach((edge, index) => {
+          if (edge !== null) sketchEdges.push({ edge, entity: ids[segments[index]!.source!]! });
+        });
+        return built.wire;
+      };
+
       // A wire bounds material when it runs anticlockwise and takes it away
       // when it runs clockwise. Which way a loop was drawn says nothing about
       // which it is meant to be, so each one is turned to suit its part.
@@ -183,6 +205,13 @@ export function createConstrainedNodes(oc: OpenCascadeInstance): NodeDefinition[
           const radius = result.radii[region.entity]!;
           if (radius <= 0) throw new Error('A circle here solved to a radius of zero or less');
           const wire = circleWire(oc, plane, radius, centre.u, centre.v);
+          const explorer = new oc.TopExp_Explorer_2(
+            wire,
+            oc.TopAbs_ShapeEnum.TopAbs_EDGE,
+            oc.TopAbs_ShapeEnum.TopAbs_SHAPE,
+          );
+          sketchEdges.push({ edge: explorer.Current(), entity: ids[region.entity]! });
+          explorer.delete();
           return hole ? oc.TopoDS.Wire_1(wire.Reversed()) : wire;
         }
 
@@ -197,7 +226,7 @@ export function createConstrainedNodes(oc: OpenCascadeInstance): NodeDefinition[
             segment.poles?.reverse();
           }
         }
-        return wireFromSegments(oc, segments);
+        return record(wireWithEdges(oc, segments), segments);
       };
 
       // A loop or a curve as edges: straight from one point to the next, or
@@ -218,15 +247,20 @@ export function createConstrainedNodes(oc: OpenCascadeInstance): NodeDefinition[
             ).map((pole) => pointOnPlane(plane, pole.u, pole.v));
             // Walked from its far end, its poles run the other way.
             if (step.from !== entity.a) poles.reverse();
-            return { from: at(step.from), to: at(step.to), poles };
+            return { from: at(step.from), to: at(step.to), poles, source: step.entity };
           }
-          if (entity?.kind !== 'arc') return { from: at(step.from), to: at(step.to) };
+          if (entity?.kind !== 'arc') return { from: at(step.from), to: at(step.to), source: step.entity };
           const middle = midpointOf(
             result.points[entity.centre]!,
             result.points[entity.a]!,
             result.points[entity.b]!,
           );
-          return { from: at(step.from), to: at(step.to), through: pointOnPlane(plane, middle.u, middle.v) };
+          return {
+            from: at(step.from),
+            to: at(step.to),
+            through: pointOnPlane(plane, middle.u, middle.v),
+            source: step.entity,
+          };
         });
 
       const faces = nestRegions(regions, result.points, result.radii, model.entities).map((face) =>
@@ -237,9 +271,14 @@ export function createConstrainedNodes(oc: OpenCascadeInstance): NodeDefinition[
         ),
       );
 
-      const curves = chains.map((chain) => wireFromSegments(oc, segmentsOf(chain)));
+      const curves = chains.map((chain) => {
+        const segments = segmentsOf(chain);
+        return record(wireWithEdges(oc, segments), segments);
+      });
 
-      return { profile: geometry(compoundOf(oc, [...faces, ...curves]), plane) };
+      return {
+        profile: geometry(compoundOf(oc, [...faces, ...curves]), plane, undefined, sketchEdges),
+      };
     },
   };
 

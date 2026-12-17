@@ -3,7 +3,7 @@ import type { EdgeInfo } from '../geometry/kernel.js';
 import { planeYAxis } from '../geometry/plane.js';
 import { edgeRefOf, matchEdgeRefs } from '../nodes/edges.js';
 import type { Point, Sketch } from './model.js';
-import { fixedPoints, refsOf } from './model.js';
+import { addEntity, fixedPoints, refsOf } from './model.js';
 
 /**
  * The body's edges, as a sketch sees them.
@@ -236,8 +236,7 @@ export function addReference(sketch: Sketch, edge: EdgeInfo, plane: PlaneValue):
   // A curved edge has ends worth measuring to, but a straight line drawn
   // between them would be a line that is not on the body.
   if (!isStraight(edge) || a === b) return { points: [a, b], line: -1 };
-  sketch.entities.push({ kind: 'line', a, b, reference: true });
-  return { points: [a, b], line: sketch.entities.length - 1 };
+  return { points: [a, b], line: addEntity(sketch, { kind: 'line', a, b, reference: true }) };
 }
 
 /** The outline an edge would have in the sketch, for showing what a click would take. */

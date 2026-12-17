@@ -156,6 +156,71 @@ export interface Sketch {
   constraints: Constraint[];
   /** Absent on a sketch that refers to nothing, which is most of them. */
   refs?: Reference[];
+  /**
+   * Each entity's permanent id, in step with `entities`.
+   *
+   * An entity's index is where it sits in the list, and deleting one moves
+   * every entity after it down. The faces of a body are named after the
+   * entities they were swept from (`docs/naming.md`), so a name built on an
+   * index would quietly move to the next line along when an earlier one is
+   * deleted. An id is given once and never given again.
+   *
+   * Absent while every id is still its index, which is every sketch that has
+   * never lost an entity, and every sketch saved before ids existed.
+   */
+  ids?: number[];
+  /** The id the next entity drawn gets. Absent while it is the entity count. */
+  nextId?: number;
+}
+
+/** Each entity's permanent id, by index. */
+export function idsOf(sketch: Sketch): number[] {
+  return sketch.ids ?? sketch.entities.map((_, index) => index);
+}
+
+/** The id the next entity drawn will get. */
+export function nextIdOf(sketch: Sketch): number {
+  return sketch.nextId ?? sketch.entities.length;
+}
+
+/**
+ * Appends an entity, with an id nothing in this sketch has ever had, and
+ * returns its index. Every entity is added through here: one pushed onto the
+ * list directly has no id, and encoding the sketch refuses it.
+ */
+export function addEntity(sketch: Sketch, entity: Entity): number {
+  const id = nextIdOf(sketch);
+  sketch.ids = [...idsOf(sketch), id];
+  sketch.nextId = id + 1;
+  sketch.entities.push(entity);
+  settleIds(sketch);
+  return sketch.entities.length - 1;
+}
+
+/**
+ * Keeps only the entities `keep` says to, with their ids. The next id is left
+ * where it was, so an id freed by a delete is never handed to a new entity:
+ * a face named after the deleted line must not come back as the new one.
+ */
+export function keepEntities(sketch: Sketch, keep: (index: number) => boolean): void {
+  const ids = idsOf(sketch);
+  const next = nextIdOf(sketch);
+  sketch.ids = ids.filter((_, index) => keep(index));
+  sketch.entities = sketch.entities.filter((_, index) => keep(index));
+  sketch.nextId = next;
+  settleIds(sketch);
+}
+
+/**
+ * Drops the ids while they say nothing the indices do not, so one state of a
+ * sketch has one form: the same whether it was just drawn or read back.
+ */
+function settleIds(sketch: Sketch): void {
+  const ids = sketch.ids ?? [];
+  if (ids.every((id, index) => id === index) && nextIdOf(sketch) === sketch.entities.length) {
+    delete sketch.ids;
+    delete sketch.nextId;
+  }
 }
 
 export function refsOf(sketch: Sketch): readonly Reference[] {
@@ -286,8 +351,22 @@ export function encodeSketch(sketch: Sketch): {
   entities: Raw[][];
   constraints: Raw[][];
   refs: Raw[][];
+  /** Empty while every id is its index, so a sketch that never lost an entity stores what it always did. */
+  ids: number[];
+  /** Zero while it is the entity count, for the same reason. */
+  nextId: number;
 } {
+  const ids = idsOf(sketch);
+  const next = nextIdOf(sketch);
+  // Out of step means an entity was added without one, and saving that would
+  // give it whatever id its position implies, which may be one already used.
+  if (ids.length !== sketch.entities.length) {
+    throw new Error(`A sketch has ${sketch.entities.length} entities but ${ids.length} ids`);
+  }
+  const implied = ids.every((id, index) => id === index);
   return {
+    ids: implied ? [] : [...ids],
+    nextId: next === sketch.entities.length && implied ? 0 : next,
     points: sketch.points.flatMap((point) => [point.u, point.v]),
     entities: sketch.entities.map((entity) =>
       entity.kind === 'line'
@@ -352,7 +431,14 @@ function asEdgeRef(row: readonly Raw[], from: number, what: string): EdgeRef {
   };
 }
 
-export function decodeSketch(points: Raw, entities: Raw, constraints: Raw, refs: Raw = []): Sketch {
+export function decodeSketch(
+  points: Raw,
+  entities: Raw,
+  constraints: Raw,
+  refs: Raw = [],
+  ids: Raw = [],
+  nextId: Raw = 0,
+): Sketch {
   if (!Array.isArray(points)) throw new Error('Sketch points are missing');
   if (points.length % 2 !== 0) throw new Error('Sketch points must be pairs of U and V');
   const decodedPoints: Point[] = [];
@@ -478,5 +564,36 @@ export function decodeSketch(points: Raw, entities: Raw, constraints: Raw, refs:
     });
   }
 
+  decodeIds(sketch, ids, nextId);
   return sketch;
+}
+
+/**
+ * Ids as stored: an empty list means each is its index, which is how a sketch
+ * saved before ids existed reads, and how one that never lost an entity is
+ * stored. Kept off the decoded sketch in that case, so it reads as it did.
+ */
+function decodeIds(sketch: Sketch, ids: Raw, nextId: Raw): void {
+  if (!Array.isArray(ids)) throw new Error('Sketch entity ids are malformed');
+  const next = asIndex(nextId ?? 0, 'The next entity id');
+  const count = sketch.entities.length;
+
+  if (ids.length === 0) {
+    if (next > count) {
+      sketch.ids = sketch.entities.map((_, index) => index);
+      sketch.nextId = next;
+    }
+    return;
+  }
+
+  if (ids.length !== count) {
+    throw new Error(`The sketch has ${count} entities but ${ids.length} ids`);
+  }
+  const decoded = ids.map((id, index) => asIndex(id, `Entity ${index + 1}'s id`));
+  if (new Set(decoded).size !== decoded.length) throw new Error('Two entities share an id');
+  const highest = Math.max(...decoded);
+  // An id at or past the next one would be given out again.
+  if (next <= highest) throw new Error(`The next entity id, ${next}, is one already in use`);
+  sketch.ids = decoded;
+  sketch.nextId = next;
 }

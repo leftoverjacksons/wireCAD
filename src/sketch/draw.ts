@@ -1,5 +1,14 @@
 import type { Constraint, Point, Reference, Sketch } from './model.js';
-import { fixedPoints, lineOfRef, pointsOf, pointsOfRef, refsOf, renumbered } from './model.js';
+import {
+  addEntity,
+  fixedPoints,
+  keepEntities,
+  lineOfRef,
+  pointsOf,
+  pointsOfRef,
+  refsOf,
+  renumbered,
+} from './model.js';
 
 /** Within this, in millimetres, a drawn edge was meant to be axis-aligned. */
 const STRAIGHT = 1e-6;
@@ -81,8 +90,7 @@ export function addLine(draft: Draft, a: number, b: number): number | null {
   );
   if (existing >= 0) return existing;
 
-  draft.sketch.entities.push({ kind: 'line', a, b });
-  const index = draft.sketch.entities.length - 1;
+  const index = addEntity(draft.sketch, { kind: 'line', a, b });
 
   const from = draft.sketch.points[a]!;
   const to = draft.sketch.points[b]!;
@@ -116,8 +124,7 @@ export function addRectangle(draft: Draft, from: Point, to: Point, slack: number
 
 export function addCircle(draft: Draft, centre: Point, radius: number, slack: number): number {
   const index = addPoint(draft, centre, slack);
-  draft.sketch.entities.push({ kind: 'circle', centre: index, radius });
-  return draft.sketch.entities.length - 1;
+  return addEntity(draft.sketch, { kind: 'circle', centre: index, radius });
 }
 
 /**
@@ -129,8 +136,7 @@ export function addCircle(draft: Draft, centre: Point, radius: number, slack: nu
 export function addArc(draft: Draft, start: number, end: number, centre: Point): number {
   const index = draft.sketch.points.length;
   draft.sketch.points.push({ u: centre.u, v: centre.v });
-  draft.sketch.entities.push({ kind: 'arc', centre: index, a: start, b: end });
-  return draft.sketch.entities.length - 1;
+  return addEntity(draft.sketch, { kind: 'arc', centre: index, a: start, b: end });
 }
 
 /**
@@ -143,12 +149,12 @@ export function addSpline(draft: Draft, knots: readonly number[]): number | null
   if (new Set(open).size !== open.length) return null;
   if (open.length < 2) return null;
   if (open.length === 2 && !closed) return addLine(draft, open[0]!, open[1]!);
-  draft.sketch.entities.push(
+  return addEntity(
+    draft.sketch,
     closed
       ? { kind: 'spline', a: open[0]!, b: open[0]!, through: open.slice(1) }
       : { kind: 'spline', a: open[0]!, b: open.at(-1)!, through: open.slice(1, -1) },
   );
-  return draft.sketch.entities.length - 1;
 }
 
 /**
@@ -209,9 +215,8 @@ export function removeParts(
   const entityMap = renumber(sketch.entities.length, droppedEntities);
   const pointMap = renumber(sketch.points.length, droppedPoints);
 
-  sketch.entities = sketch.entities
-    .filter((_, index) => !droppedEntities.has(index))
-    .map((entity) => renumbered(entity, pointMap));
+  keepEntities(sketch, (index) => !droppedEntities.has(index));
+  sketch.entities = sketch.entities.map((entity) => renumbered(entity, pointMap));
   sketch.points = sketch.points.filter((_, index) => !droppedPoints.has(index));
 
   if (refs.length > 0) {
