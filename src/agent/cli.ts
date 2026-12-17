@@ -8,6 +8,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { designPath, nameOf, nameRefusal, thumbnailOf, viewFolder } from '../library/library.js';
 import { createKernelRegistry } from '../nodes/kernel-nodes.js';
+import { groupArgs } from './args.js';
 import { DesignSession, type Report } from './session.js';
 
 /**
@@ -442,12 +443,7 @@ async function main(argv: string[]): Promise<void> {
       return;
     }
     case 'group': {
-      const args = [...rest];
-      const rolled = args.includes('--rolled');
-      const at = args.indexOf('--id');
-      const id = at === -1 ? undefined : args[at + 1];
-      const words = args.filter((word, index) => word !== '--rolled' && index !== at && index !== at + 1);
-      const [label, ...members] = words;
+      const { label, members, id, rolled } = groupArgs(rest);
       if (label === undefined || members.length === 0) throw new Error('group needs a name and what goes in it');
       const made = session.group(label, members, { ...(id === undefined ? {} : { id }), rolled });
       save();

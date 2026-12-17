@@ -239,6 +239,15 @@ try {
   wirecad('set', 'plate', 'distance=15');
   const after = wirecad('publish');
   check('and it can then be published over', after.ok, after.out);
+
+  // Without --id the name is the first word; it was once dropped, and the
+  // first member taken for the name.
+  const grouped = wirecad('group', 'Plate parts', 'r', 'plate');
+  check(
+    'a group made without an id keeps its name and every member',
+    grouped.ok && grouped.out.includes('"Plate parts": 2 nodes'),
+    grouped.out,
+  );
 } finally {
   rmSync(root, { recursive: true, force: true });
   await browser?.close();
