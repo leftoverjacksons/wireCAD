@@ -35,6 +35,18 @@ describe('a fillet’s edges, kept on the fillet', () => {
     expect(listRefs(graph, fillet.id, 'edges')).toEqual(TWO_EDGES);
   });
 
+  it('keeps the names of named edges through coming out and folding back, and counts each edge once', () => {
+    const graph = setup();
+    const named = ['{back|top}', ...TWO_EDGES.slice(0, 7), ...TWO_EDGES.slice(7)];
+    const fillet = graph.addNode('solid.fillet', { inputs: { edges: named } });
+    expect(describeList(graph, fillet.id, 'edges')).toBe('2 edges');
+    const out = expandList(graph, fillet.id, 'edges')!;
+    expect(graph.getNode(out)?.label).toBe('2 edges');
+    expect(listRefs(graph, fillet.id, 'edges')).toEqual(named);
+    expect(foldList(graph, fillet.id, 'edges')).toBe(true);
+    expect(listRefs(graph, fillet.id, 'edges')).toEqual(named);
+  });
+
   it('comes out as an Edge Selection wired in, holding the same edges', () => {
     const graph = setup();
     const fillet = graph.addNode('solid.fillet', { inputs: { edges: TWO_EDGES } });

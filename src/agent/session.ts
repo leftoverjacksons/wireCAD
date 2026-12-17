@@ -17,7 +17,8 @@ import type { GeometryRef, NodeId, PortDef, Value, Vec3 } from '../core/types.js
 import { formOf } from '../geometry/forms.js';
 import type { OpenCascadeInstance, Shape } from '../geometry/kernel.js';
 import { disposeCacheEntry, isGeometry, tessellate } from '../geometry/kernel.js';
-import { ShapeIndex, edgeNamesOf, faceNamesOf } from '../geometry/naming.js';
+import { faceNamesOf, nameMesh } from '../geometry/naming.js';
+import { edgeNameOf, packEdgeRefs, pickedEdgeRef } from '../nodes/edges.js';
 import { matchingFaces } from '../nodes/face.js';
 
 /** Below what is laid out already, where `group` starts a new group. */
@@ -92,8 +93,8 @@ export interface EdgeSummary {
   midpoint: Vec3;
   direction: Vec3;
   length: number;
-  /** The seven numbers Fillet and Chamfer keep for this edge. */
-  ref: number[];
+  /** What Fillet and Chamfer keep for this edge: its name where it has one, then seven numbers. */
+  ref: (number | string)[];
   /** The faces either side, by name: `{a|b}`, or null on a body that is not named. */
   name: string | null;
 }
@@ -382,10 +383,9 @@ export class DesignSession {
 
   /** The faces of a body, each with the references the nodes that pick faces take. */
   faces(body: string): FaceSummary[] {
-    const { mesh, faceHandles, edgeHandles } = tessellate(this.oc, this.requireShape(body));
-    const named = faceNamesOf(this.requireGeometry(body));
-    const byShape = new ShapeIndex(named.map(({ face }) => face as Shape));
-    const names = faceHandles.map((handle) => [...(named[byShape.find(handle)]?.names ?? [])]);
+    const tessellation = tessellate(this.oc, this.requireShape(body));
+    nameMesh(this.oc, tessellation, faceNamesOf(this.requireGeometry(body)));
+    const { mesh, faceHandles, edgeHandles } = tessellation;
     for (const handle of [...faceHandles, ...edgeHandles]) handle.delete?.();
     return mesh.faces.map((face, index) => {
       let byDirection: FaceSummary['byDirection'] = null;
@@ -407,36 +407,25 @@ export class DesignSession {
           fz: round(face.fraction.z),
           area: round(face.area, 3),
         },
-        names: names[index]!,
+        names: [...(face.names ?? [])],
       };
     });
   }
 
   /** The edges of a body, each with the reference Fillet and Chamfer keep. */
   edges(body: string): EdgeSummary[] {
-    const shape = this.requireShape(body);
-    const { mesh, faceHandles, edgeHandles } = tessellate(this.oc, shape);
-    const faces = faceNamesOf(this.requireGeometry(body));
-    const named = faces.length === 0 ? [] : edgeNamesOf(this.oc, shape, faces);
-    const byShape = new ShapeIndex(named.map(({ edge }) => edge));
-    const names = edgeHandles.map((handle) => named[byShape.find(handle)]?.name ?? null);
-    for (const { edge } of named) edge.delete?.();
+    const tessellation = tessellate(this.oc, this.requireShape(body));
+    nameMesh(this.oc, tessellation, faceNamesOf(this.requireGeometry(body)));
+    const { mesh, faceHandles, edgeHandles } = tessellation;
     for (const handle of [...faceHandles, ...edgeHandles]) handle.delete?.();
     return mesh.edges.map((edge, index) => ({
       index,
       midpoint: roundVec(edge.midpoint),
       direction: roundVec(edge.direction),
       length: round(edge.length, 4),
-      ref: [
-        edge.fraction.x,
-        edge.fraction.y,
-        edge.fraction.z,
-        edge.direction.x,
-        edge.direction.y,
-        edge.direction.z,
-        edge.length,
-      ],
-      name: names[index]!,
+      // What a click on the edge records: its name first, where it has one.
+      ref: packEdgeRefs([pickedEdgeRef(edge)]),
+      name: edgeNameOf(edge) ?? null,
     }));
   }
 

@@ -20,18 +20,26 @@ export interface FoldableList {
   nodeType: string;
   /** That node's own input, which holds the numbers. */
   refsPort: PortId;
-  /** Numbers per item. */
+  /** Numbers per item, each after its name if it has one. */
   stride: number;
   /** One item, in words. */
   noun: string;
-  /** The numbers as the feature holds them itself. */
-  read(graph: Graph, nodeId: NodeId): number[];
-  /** Gives the feature these numbers to hold. */
-  write(graph: Graph, nodeId: NodeId, refs: readonly number[]): void;
+  /** The entries as the feature holds them itself. */
+  read(graph: Graph, nodeId: NodeId): RefEntry[];
+  /** Gives the feature these entries to hold. */
+  write(graph: Graph, nodeId: NodeId, refs: readonly RefEntry[]): void;
 }
 
-function numbers(value: Value | undefined): number[] {
-  return Array.isArray(value) ? value.map((entry) => Number(entry)) : [];
+/** A stored reference's parts: the name of what it refers to (`docs/naming.md`), and numbers. */
+export type RefEntry = number | string;
+
+function entries(value: Value | undefined): RefEntry[] {
+  return Array.isArray(value) ? value.map((entry) => (typeof entry === 'string' ? entry : Number(entry))) : [];
+}
+
+/** How many items a list of entries holds: a name is part of the item it comes before. */
+export function itemCount(refs: readonly RefEntry[], stride: number): number {
+  return Math.floor(refs.filter((entry) => typeof entry === 'number').length / stride);
 }
 
 const EDGE_LIST: Omit<FoldableList, 'noun'> = {
@@ -39,7 +47,7 @@ const EDGE_LIST: Omit<FoldableList, 'noun'> = {
   nodeType: 'edge.selection',
   refsPort: 'refs',
   stride: 7,
-  read: (graph, nodeId) => numbers(graph.inputValue(nodeId, 'edges')),
+  read: (graph, nodeId) => entries(graph.inputValue(nodeId, 'edges')),
   write: (graph, nodeId, refs) => graph.setInput(nodeId, 'edges', [...refs]),
 };
 
@@ -55,7 +63,7 @@ const FACE_LIST: FoldableList = {
     Number(graph.inputValue(nodeId, 'ny') ?? 0),
     Number(graph.inputValue(nodeId, 'nz') ?? -1),
     Number(graph.inputValue(nodeId, 'rank') ?? 0),
-    ...numbers(graph.inputValue(nodeId, 'faces')),
+    ...entries(graph.inputValue(nodeId, 'faces')),
   ],
   write: (graph, nodeId, refs) => {
     // A shell leaves at least one face open; an empty list keeps the one it had.
@@ -91,13 +99,13 @@ export function expandedList(graph: Graph, nodeId: NodeId, port: PortId): NodeId
 }
 
 /** The numbers the node acts on: those of the list wired in, or its own. */
-export function listRefs(graph: Graph, nodeId: NodeId, port: PortId): number[] {
+export function listRefs(graph: Graph, nodeId: NodeId, port: PortId): RefEntry[] {
   const list = foldableList(graph, nodeId, port);
   if (list === null) return [];
   const wire = graph.incomingEdge(nodeId, port);
   if (wire === undefined) return list.read(graph, nodeId);
   if (graph.getNode(wire.from.node)?.type !== list.nodeType) return [];
-  return numbers(graph.inputValue(wire.from.node, list.refsPort));
+  return entries(graph.inputValue(wire.from.node, list.refsPort));
 }
 
 /** The list a node of this type keeps, if any: where it lives and how it is laid out. */
@@ -110,7 +118,7 @@ export function listOfNode(graph: Graph, nodeId: NodeId): FoldableList | null {
  * Gives the node these numbers to act on, wherever its list is: in the node
  * wired in when the list is out, or in the node itself when it is folded.
  */
-export function setListRefs(graph: Graph, nodeId: NodeId, port: PortId, refs: readonly number[]): void {
+export function setListRefs(graph: Graph, nodeId: NodeId, port: PortId, refs: readonly RefEntry[]): void {
   const list = foldableList(graph, nodeId, port);
   if (list === null) return;
   const out = expandedList(graph, nodeId, port);
@@ -127,7 +135,7 @@ export function setListRefs(graph: Graph, nodeId: NodeId, port: PortId, refs: re
 export function describeList(graph: Graph, nodeId: NodeId, port: PortId): string {
   const list = foldableList(graph, nodeId, port);
   if (list === null) return '';
-  const count = Math.floor(listRefs(graph, nodeId, port).length / list.stride);
+  const count = itemCount(listRefs(graph, nodeId, port), list.stride);
   return `${count} ${list.noun}${count === 1 ? '' : 's'}`;
 }
 
@@ -137,7 +145,7 @@ export function expandList(graph: Graph, nodeId: NodeId, port: PortId): NodeId |
   if (list === null || graph.incomingEdge(nodeId, port) !== undefined) return null;
   const refs = list.read(graph, nodeId);
   const at = graph.requireNode(nodeId).position;
-  const count = Math.floor(refs.length / list.stride);
+  const count = itemCount(refs, list.stride);
   const node = graph.addNode(list.nodeType, {
     inputs: { [list.refsPort]: refs },
     label: `${count} ${list.noun}${count === 1 ? '' : 's'}`,
@@ -168,7 +176,7 @@ export function foldList(graph: Graph, nodeId: NodeId, port: PortId): boolean {
   if (foldRefusal(graph, nodeId, port) !== null) return false;
   const list = foldableList(graph, nodeId, port)!;
   const out = expandedList(graph, nodeId, port)!;
-  const refs = numbers(graph.inputValue(out, list.refsPort));
+  const refs = entries(graph.inputValue(out, list.refsPort));
   graph.removeNode(out);
   list.write(graph, nodeId, refs);
   return true;

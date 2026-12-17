@@ -12,6 +12,7 @@ import { probeExtrude } from '../geometry/contact.js';
 import { formOf, gathered, profileFaces } from '../geometry/forms.js';
 import type { OpenCascadeInstance, Shape } from '../geometry/kernel.js';
 import { disposeCacheEntry, isGeometry, loadKernel, tessellate } from '../geometry/kernel.js';
+import { faceNamesOf, nameMesh } from '../geometry/naming.js';
 import { writeStep } from '../geometry/step.js';
 import { writeBinaryStl } from '../geometry/stl.js';
 import { createKernelRegistry } from '../nodes/kernel-nodes.js';
@@ -95,7 +96,10 @@ function solve(request: SolveRequest): void {
     if (shown.mode === 'outline') rolledBack.push(body);
     if (sentHashes.get(body) === nodeResult.hash) continue;
 
-    const { mesh: buffers, faceHandles } = tessellate(oc, value.handle as Shape);
+    const tessellation = tessellate(oc, value.handle as Shape);
+    // Named, so a click on it records a name, and a stored name finds its edge.
+    nameMesh(oc, tessellation, faceNamesOf(value));
+    const { mesh: buffers, faceHandles } = tessellation;
     triangles += buffers.indices.length / 3;
     // The plan knows a body by its port's type; whether it is open or closed
     // is the shape's to say.

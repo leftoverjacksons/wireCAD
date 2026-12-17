@@ -1,4 +1,6 @@
-import type { NodeDefinition, NodeSchema, Vec3 } from '../core/types.js';
+import type { FaceName, NodeDefinition, NodeSchema, Vec3 } from '../core/types.js';
+import { nameMesh } from '../geometry/naming.js';
+import type { RefEntry } from '../core/lists.js';
 import type { EdgeInfo, OpenCascadeInstance, Shape } from '../geometry/kernel.js';
 import { tessellate } from '../geometry/kernel.js';
 import { asList } from './coerce.js';
@@ -7,10 +9,18 @@ import { asList } from './coerce.js';
 export const EDGE_STRIDE = 7;
 
 export interface EdgeRef {
+  /**
+   * The faces either side, by name (`{a|b}`, `docs/naming.md`): what the edge
+   * is found by, where the body is named. The numbers are then only a hint,
+   * used to tell apart edges that share the name.
+   */
+  name?: string;
   fraction: Vec3;
   direction: Vec3;
   length: number;
 }
+
+
 
 /**
  * A stored selection of edges. It holds no kernel handles — those cannot outlive
@@ -57,9 +67,10 @@ export function readFaceRefs(value: unknown, portId: string): number[] {
   });
 }
 
-export function packEdgeRefs(refs: readonly EdgeRef[]): number[] {
-  const packed: number[] = [];
+export function packEdgeRefs(refs: readonly EdgeRef[]): RefEntry[] {
+  const packed: RefEntry[] = [];
   for (const ref of refs) {
+    if (ref.name !== undefined) packed.push(ref.name);
     packed.push(
       ref.fraction.x,
       ref.fraction.y,
@@ -73,36 +84,84 @@ export function packEdgeRefs(refs: readonly EdgeRef[]): number[] {
   return packed;
 }
 
-export function unpackEdgeRefs(values: readonly number[]): EdgeRef[] {
-  if (values.length % EDGE_STRIDE !== 0) {
-    throw new Error(`An edge selection needs ${EDGE_STRIDE} numbers per edge`);
-  }
-
+export function unpackEdgeRefs(values: readonly RefEntry[]): EdgeRef[] {
   const refs: EdgeRef[] = [];
-  for (let i = 0; i < values.length; i += EDGE_STRIDE) {
+  let i = 0;
+  while (i < values.length) {
+    const name = typeof values[i] === 'string' ? (values[i++] as string) : undefined;
+    const numbers = values.slice(i, i + EDGE_STRIDE);
+    if (numbers.length < EDGE_STRIDE || numbers.some((entry) => typeof entry !== 'number')) {
+      throw new Error(`An edge selection needs ${EDGE_STRIDE} numbers per edge, after its name if it has one`);
+    }
+    const n = numbers as number[];
     refs.push({
-      fraction: { x: values[i]!, y: values[i + 1]!, z: values[i + 2]! },
-      direction: { x: values[i + 3]!, y: values[i + 4]!, z: values[i + 5]! },
-      length: values[i + 6]!,
+      ...(name === undefined ? {} : { name }),
+      fraction: { x: n[0]!, y: n[1]!, z: n[2]! },
+      direction: { x: n[3]!, y: n[4]!, z: n[5]! },
+      length: n[6]!,
     });
+    i += EDGE_STRIDE;
   }
   return refs;
+}
+
+/** How many edges a stored list holds. */
+export function edgeRefCount(values: readonly RefEntry[]): number {
+  return Math.floor(values.filter((entry) => typeof entry === 'number').length / EDGE_STRIDE);
 }
 
 export function edgeRefOf(edge: EdgeInfo): EdgeRef {
   return { fraction: edge.fraction, direction: edge.direction, length: edge.length };
 }
 
-/** Numbers straight off a port, validated into edge references. */
+/** What a click on this edge records: its name, where the body names it, and where it is. */
+export function pickedEdgeRef(edge: EdgeInfo): EdgeRef {
+  const name = edgeNameOf(edge);
+  return { ...(name === undefined ? {} : { name }), ...edgeRefOf(edge) };
+}
+
+/**
+ * An edge's name: the faces either side, each by its first name, in order.
+ * None where a side has no name, as on a face an unnamed body brought in.
+ */
+export function edgeNameOf(edge: EdgeInfo): string | undefined {
+  const [a, b] = edge.sides ?? [[], []];
+  if (a[0] === undefined || b[0] === undefined) return undefined;
+  return `{${[a[0], b[0]].sort().join('|')}}`;
+}
+
+/** The two face names in `{a|b}`, split at the bar outside any brackets; null if it is not one. */
+export function splitEdgeName(name: string): [string, string] | null {
+  if (!name.startsWith('{') || !name.endsWith('}')) return null;
+  const inner = name.slice(1, -1);
+  let depth = 0;
+  for (let i = 0; i < inner.length; i++) {
+    const c = inner[i];
+    if (c === '(') depth += 1;
+    else if (c === ')') depth -= 1;
+    else if (c === '|' && depth === 0) return [inner.slice(0, i), inner.slice(i + 1)];
+  }
+  return null;
+}
+
+/** Whether an edge runs between faces with these two names, either way round. */
+function runsBetween(edge: EdgeInfo, [a, b]: readonly [string, string]): boolean {
+  if (edge.sides === undefined) return false;
+  const [one, two] = edge.sides;
+  return (one.includes(a) && two.includes(b)) || (one.includes(b) && two.includes(a));
+}
+
+/** Numbers and names straight off a port, validated into edge references. */
 export function readEdgeRefs(value: unknown, portId: string): EdgeRef[] {
   const raw = asList((value ?? []) as never, portId);
-  const numbers = raw.map((entry, index) => {
+  const entries = raw.map((entry, index) => {
+    if (typeof entry === 'string') return entry;
     if (typeof entry !== 'number' || Number.isNaN(entry)) {
-      throw new Error(`Edge value ${index} is not a number`);
+      throw new Error(`Edge value ${index} is neither a name nor a number`);
     }
     return entry;
   });
-  return unpackEdgeRefs(numbers);
+  return unpackEdgeRefs(entries);
 }
 
 function dot(a: Vec3, b: Vec3): number {
@@ -143,46 +202,89 @@ export function matchEdgeRefs(
   refs: readonly EdgeRef[],
 ): number[] {
   return refs.map((ref) => {
-    let best = -1;
-    let bestScore = Infinity;
+    const found = matchEdgeRef(edges, ref);
+    return found.kind === 'found' ? found.index : -1;
+  });
+}
 
-    for (const [candidate, info] of edges.entries()) {
-      // A straight edge that has turned to point elsewhere is a different edge.
-      if (
-        !isZero(ref.direction) &&
-        !isZero(info.direction) &&
-        Math.abs(dot(ref.direction, info.direction)) < DIRECTION_AGREEMENT
-      ) {
-        continue;
-      }
+export type EdgeMatch =
+  | { kind: 'found'; index: number }
+  | { kind: 'lost' }
+  /** Several edges have the name, and where it was picked does not tell which. */
+  | { kind: 'ambiguous'; count: number };
 
-      const distance = score(ref, info);
-      if (distance < bestScore) {
-        bestScore = distance;
-        best = candidate;
-      }
+/**
+ * The edge a reference means. By name where both the reference and the body
+ * have names: the name decides, and where several edges share it, the numbers
+ * pick among those alone, never outside them. Otherwise by the numbers, as
+ * every reference was found before bodies were named.
+ */
+export function matchEdgeRef(edges: readonly EdgeInfo[], ref: EdgeRef): EdgeMatch {
+  const pair = ref.name === undefined ? null : splitEdgeName(ref.name);
+  if (pair !== null && edges.some((edge) => edge.sides !== undefined)) {
+    const named = [...edges.keys()].filter((index) => runsBetween(edges[index]!, pair));
+    if (named.length === 0) return { kind: 'lost' };
+    if (named.length === 1) return { kind: 'found', index: named[0]! };
+    const index = nearest(edges, ref, named);
+    return index < 0 ? { kind: 'ambiguous', count: named.length } : { kind: 'found', index };
+  }
+  const index = nearest(edges, ref, [...edges.keys()]);
+  return index < 0 ? { kind: 'lost' } : { kind: 'found', index };
+}
+
+/** The candidate the numbers point at, or -1 when none is close enough to be the same edge. */
+function nearest(edges: readonly EdgeInfo[], ref: EdgeRef, candidates: readonly number[]): number {
+  let best = -1;
+  let bestScore = Infinity;
+
+  for (const candidate of candidates) {
+    const info = edges[candidate]!;
+    // A straight edge that has turned to point elsewhere is a different edge.
+    if (
+      !isZero(ref.direction) &&
+      !isZero(info.direction) &&
+      Math.abs(dot(ref.direction, info.direction)) < DIRECTION_AGREEMENT
+    ) {
+      continue;
     }
 
-    return bestScore > MATCH_TOLERANCE ? -1 : best;
-  });
+    const distance = score(ref, info);
+    if (distance < bestScore) {
+      bestScore = distance;
+      best = candidate;
+    }
+  }
+
+  return bestScore > MATCH_TOLERANCE ? -1 : best;
 }
 
 export function resolveEdgeRefs(
   oc: OpenCascadeInstance,
   shape: Shape,
   refs: readonly EdgeRef[],
+  faceNames: readonly FaceName[] = [],
 ): Shape[] {
-  const { mesh, edgeHandles } = tessellate(oc, shape, 1.0, 0.6);
+  const tessellation = tessellate(oc, shape, 1.0, 0.6);
+  nameMesh(oc, tessellation, faceNames);
+  const { mesh, edgeHandles } = tessellation;
   if (mesh.edges.length === 0) throw new Error('That shape has no edges');
 
   const resolved: Shape[] = [];
-  for (const [index, matched] of matchEdgeRefs(mesh.edges, refs).entries()) {
-    if (matched < 0) {
+  for (const [index, ref] of refs.entries()) {
+    const found = matchEdgeRef(mesh.edges, ref);
+    const which = `Edge ${index + 1} of the selection${ref.name === undefined ? '' : `, ${ref.name},`}`;
+    if (found.kind === 'ambiguous') {
+      throw new Error(`${which} names ${found.count} edges, and where it was picked does not say which — pick it again`);
+    }
+    if (found.kind === 'lost') {
       throw new Error(
-        `Edge ${index + 1} of the selection is no longer on this shape — ` +
-          'it was removed, or the model moved too far for it to be recognised',
+        ref.name !== undefined && mesh.edges.some((edge) => edge.sides !== undefined)
+          ? `${which} is no longer on this body: one of the faces it ran between has gone`
+          : `${which} is no longer on this shape — ` +
+              'it was removed, or the model moved too far for it to be recognised',
       );
     }
+    const matched = found.index;
 
     const handle = edgeHandles[matched];
     if (handle === undefined) throw new Error(`Could not resolve edge ${index + 1}`);

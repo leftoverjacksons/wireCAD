@@ -341,6 +341,15 @@ Each step is merged on its own, and nothing visible changes until step 4.
    Defeature and a sketch's references store names, with the geometric hint.
    Old documents upgrade by resolving their geometric references once,
    recording the name of what they find, and asking where that is ambiguous.
+   *Edges done: Fillet, Chamfer and Edge Selection. A click on an edge of a
+   named body stores `{a|b}` and then the seven numbers it always stored,
+   which now only choose among edges sharing the name (`matchEdgeRef` in
+   `src/nodes/edges.ts`); a face answers to any of its names, so one that
+   gains a name in a merge still does. On a body without names, and for a
+   reference without one, the numbers find the edge as before, so old
+   documents are unchanged until they are upgraded. The mesh carries the
+   names (`nameMesh`), so the interface and the evaluator match by one rule.
+   Faces, a sketch's references and the upgrade are still to do.*
 5. **The rest of the operations**: fillet and chamfer faces, shell, mirror,
    pattern, split, thicken, stitch, offset surface.
 6. **Rotation.** `solid.move` gains rotation, refused while anything after it

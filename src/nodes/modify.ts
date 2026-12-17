@@ -288,7 +288,9 @@ export function createModifyNodes(oc: OpenCascadeInstance): NodeDefinition[] {
         // before selections existed.
         const selection = readEdgeRefs(inputs.edges ?? [], 'edges');
         const edges =
-          selection.length === 0 ? uniqueEdges(shape) : resolveEdgeRefs(oc, shape, selection);
+          selection.length === 0
+            ? uniqueEdges(shape)
+            : resolveEdgeRefs(oc, shape, selection, faceNamesOf(inputs.solid as GeometryRef));
         if (edges.length === 0) {
           throw new Error(`That shape has no edges to ${schema.label.toLowerCase()}`);
         }

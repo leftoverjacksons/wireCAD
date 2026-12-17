@@ -13,7 +13,7 @@ import { WORLD_XY, makePlane, pointOnPlane } from './geometry/plane.js';
 import { faceSchemas, matchingFaces } from './nodes/face.js';
 import { mathNodes } from './nodes/math.js';
 import { constrainedSchemas } from './nodes/constrained.js';
-import { edgeSchemas, matchEdgeRefs, unpackEdgeRefs } from './nodes/edges.js';
+import { edgeSchemas, matchEdgeRefs, pickedEdgeRef, unpackEdgeRefs } from './nodes/edges.js';
 import type { FaceRef } from './nodes/faceref.js';
 import { modifySchemas } from './nodes/modify.js';
 import { mirrorSchemas } from './nodes/mirror.js';
@@ -1542,7 +1542,9 @@ function refreshEdgeHighlight(): void {
   const stored = graph.inputValue(selected, 'refs');
   if (!Array.isArray(stored)) return;
 
-  const refs = unpackEdgeRefs(stored.filter((value): value is number => typeof value === 'number'));
+  const refs = unpackEdgeRefs(
+    stored.filter((value): value is number | string => typeof value === 'number' || typeof value === 'string'),
+  );
   viewport.setChosenEdges(
     body,
     matchEdgeRefs(edges, refs).filter((index) => index >= 0),
@@ -1589,7 +1591,7 @@ viewport.onEdgePick((hit) => {
     hit.nodeId,
     {
       index: hit.edgeIndex,
-      ref: { fraction: edge.fraction, direction: edge.direction, length: edge.length },
+      ref: pickedEdgeRef(edge),
     },
     hit.portId,
   );

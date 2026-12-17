@@ -93,13 +93,21 @@ if (target === null) {
     const fillet = graph.allNodes().find((n) => n.type === 'solid.fillet');
     const held = fillet === undefined ? [] : graph.inputValue(fillet.id, 'edges');
     const report = window.wirecad.reports().find((r) => r.nodeId === fillet?.id);
-    return { types, held: Array.isArray(held) ? held.length : 0, error: report?.error ?? null };
+    return { types, held: Array.isArray(held) ? held : [], error: report?.error ?? null };
   });
-  // The fillet keeps its edges itself: one edge is seven numbers, and no Edge
-  // Selection node is made beside it.
+  // The fillet keeps its edges itself, and no Edge Selection node is made
+  // beside it. The body is named, so the edge is kept by the faces either
+  // side (`docs/naming.md`), then the seven numbers that say where it was.
+  const heldName = built.held[0];
   const madeNodes =
-    !built.types.includes('edge.selection') && built.types.includes('solid.fillet') && built.held === 7 && built.error === null;
-  console.log(`${madeNodes ? 'PASS' : 'FAIL'}  Create builds a fillet holding its edge → ${built.error ?? `${built.types.join(', ')}; ${built.held} numbers`}`);
+    !built.types.includes('edge.selection') &&
+    built.types.includes('solid.fillet') &&
+    built.held.length === 8 &&
+    typeof heldName === 'string' &&
+    /^\{.+\|.+\}$/.test(heldName) &&
+    built.held.slice(1).every((entry) => typeof entry === 'number') &&
+    built.error === null;
+  console.log(`${madeNodes ? 'PASS' : 'FAIL'}  Create builds a fillet holding its edge, by name → ${built.error ?? `${built.types.join(', ')}; ${JSON.stringify(built.held)}`}`);
   if (!madeNodes) process.exitCode = 1;
 }
 
