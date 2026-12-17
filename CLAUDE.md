@@ -83,6 +83,13 @@ only what the owner has confirmed.
 - `First()` is `First_1()`, and the reference it hands back is freed by
   `RemoveFirst()`. Take a `Reversed()` copy to keep a shape past that.
 - `TopTools_ListIteratorOfListOfShape` is unbound — empty the list instead.
+- `TopExp_Explorer` visits a shared edge once per face it bounds: a cube
+  gives 24 edges and 48 vertices. Take each once (`IsSame`) before counting.
+- `BRepClass_FaceClassifier_4` projects the point onto the face's surface
+  first, so a point above a face reads as inside it. Check the point is on
+  the face (`BRepExtrema_DistShapeShape_2`) before asking.
+- What each operation reports about where faces went, the ground naming
+  stands on, is pinned in `src/geometry/history.kernel.test.ts`.
 - `compoundOf` hands a single shape back as itself, not wrapped. Free what
   went into a compound only when there was more than one (`gathered` does).
 - `BRepGProp.VolumeProperties_1` and `SurfaceProperties_1` sample a fixed
