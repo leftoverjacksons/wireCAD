@@ -3,7 +3,7 @@
 Notes on a piece of work that spans many changes: replacing the geometric
 references that features use to find a face or an edge with names taken from
 the model's history. Like `product-structure.md`, it is written before any code
-so that the code can be held to it. Nothing here is built yet; what is known
+so that the code can be held to it. Nothing of the naming is built yet; what is known
 about the kernel was measured, and says so.
 
 The aim, as the owner put it: rotate freely, and keep the parametrics intact.
@@ -61,25 +61,34 @@ The history comes from three questions OCCT answers for most operations, about
 each face, edge and vertex of the input: what it became (`Modified`), what new
 elements grew from it (`Generated`), and whether it is gone (`IsDeleted`).
 Whether this build answers them was measured on the real kernel
-(opencascade.js 1.1.1, 17 December 2026), with temporary kernel tests:
+(opencascade.js 1.1.1), and every row below is now a kernel test in
+`src/geometry/history.kernel.test.ts`:
 
 | Operation | Measured |
 |---|---|
 | `BRepAlgoAPI_Fuse`, `_Cut` | `Modified`, `Generated`, `IsDeleted` bound. A trimmed face reports its image; an untouched one reports none and is in the result as itself |
 | `BRepBuilderAPI_Transform` (a rotation) | each face reports one image. Followed through a later Cut, the image was traced again |
 | `BRepPrimAPI_MakePrism` | `Generated(edge)` gives the side face, `Generated(vertex)` the side edge; `FirstShape` and `LastShape` give the caps |
-| `BRepPrimAPI_MakeRevol` | `Generated(edge)` gives one face; `FirstShape` bound |
+| `BRepPrimAPI_MakeRevol` | `Generated(edge)` gives the side face; `FirstShape` and `LastShape` the caps of a partial turn |
 | `BRepFilletAPI_MakeFillet` | `Generated(edge)` gives the rounding; `Generated(vertex)` the corner blend where three meet; `Modified(face)` the trimmed face |
-| `BRepOffsetAPI_MakeThickSolid` | `Generated(face)` gives its inner offset. `IsDeleted` said *false* for the opened face; see below |
+| `BRepOffsetAPI_MakeThickSolid` | `Generated(face)` gives the inner offset of each kept face, which stays in the result as itself. The opened face is not deleted: its `Modified` image is the rim left of it |
 | `BRepAlgoAPI_Splitter` | a side face cut by a slab reported its three pieces |
 | `BRepBuilderAPI_Sewing` | a sewn face's image is in the result |
-| `BRepAlgoAPI_Defeaturing` | `Modified`, `IsDeleted`, `History` bound; not yet exercised |
+| `BRepAlgoAPI_Defeaturing` | the removed face reports `IsDeleted`; the face healed over the gap reports its image |
 | `TopoDS_Shape.HashCode` | bound |
 | `ShapeUpgrade_UnifySameDomain` | **no history bound** |
 | `TopExp.MapShapesAndAncestors` | **the map it fills is not constructible** |
 
+For the extrusion, the revolution and the fillet, the tests also check that the
+history accounts for *every* face of the result: nothing comes out unnamed.
+
 So the history needed is there for every operation wireCAD uses but one. The
 gaps, and what to do about them, are in *What the kernel does not report*.
+
+One trap for whoever writes the naming layer: `TopExp_Explorer` visits a shared
+edge once for every face it bounds, so a cube's twelve edges come back as
+twenty-four and its eight vertices as forty-eight. Anything that counts or
+names elements has to take each once.
 
 ## Names
 
@@ -224,16 +233,22 @@ Two remedies:
   union of input faces lying on one surface, so an input face belongs to the
   output face that contains a point inside it. That is geometry, but local and
   exact: a containment test on one surface, not a nearest match across the
-  body. The face classifier it needs has to be probed first.
+  body. The test shows it works with two kernel calls: `BRepExtrema_DistShapeShape`,
+  to find the faces the point lies on, then `BRepClass_FaceClassifier` (`_4`:
+  face, point, tolerance) to ask whether it is inside rather than on the boundary.
+  Both are needed, because the classifier first projects the point onto the
+  face's surface. Asked alone, it says the centre of a box's top is inside its
+  bottom. The point has to lie strictly inside the input face. A centroid is
+  inside the convex faces the test uses, but not inside every face; a point
+  from the face's own triangulation is.
 
 **Edge-to-face adjacency.** The map `TopExp.MapShapesAndAncestors` fills cannot
 be constructed. The adjacency can be built instead by walking each face's edges
 and grouping them by `HashCode`, confirming each pair with `IsSame`.
 
-**Shell's opened face.** `MakeThickSolid` reported that the face it opened was
-not deleted, although the result had the right eleven faces. Either the face
-was reported as modified into nothing, or the probe picked a different face.
-Check that before relying on `IsDeleted` there.
+**Shell's opened face** is settled: it is reported as modified into the
+ring-shaped rim that remains of it. The rim keeps the opened face's name, which
+is what a designer would call it too.
 
 **Operations wireCAD assembles itself.** Shell's modelled fallback and
 Thicken (`thicken.ts`) build bodies from parts, so no kernel history describes
@@ -283,6 +298,7 @@ Each step is merged on its own, and nothing visible changes until step 4.
 
 1. **Probe** the gaps above, and turn every probe in *What the kernel reports*
    into a kernel test, so a rebuilt kernel that loses a binding says so.
+   *Done: `src/geometry/history.kernel.test.ts`.*
 2. **Sketch ids.** Permanent entity ids, the load-time migration, and the edge
    back to its entity through profile building.
 3. **Names on bodies.** The naming layer, and names carried through extrude,
