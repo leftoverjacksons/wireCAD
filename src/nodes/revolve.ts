@@ -1,7 +1,9 @@
 import type { NodeDefinition, NodeSchema, Vec3 } from '../core/types.js';
-import { gathered, profileCurves, profileFaces } from '../geometry/forms.js';
+import { profileCurves, profileFaces } from '../geometry/forms.js';
 import type { OpenCascadeInstance, Shape } from '../geometry/kernel.js';
 import { geometry, geometryOf } from '../geometry/kernel.js';
+import { compoundOf } from '../geometry/build.js';
+import { sweepNames } from '../geometry/naming.js';
 import { cross, dot, normalize } from '../geometry/plane.js';
 import { asNumber } from './coerce.js';
 import { echoDimensions } from './echo.js';
@@ -141,7 +143,8 @@ export function createRevolveNodes(oc: OpenCascadeInstance): NodeDefinition[] {
 
   const revolve: NodeDefinition = {
     ...revolveSchema,
-    evaluate(inputs) {
+    names: true,
+    evaluate(inputs, { nodeId }) {
       const profile = geometryOf(inputs.profile ?? null, 'profile');
       const source = profile.handle as Shape;
       const angle = asNumber(inputs.angle ?? null, 'angle');
@@ -177,7 +180,11 @@ export function createRevolveNodes(oc: OpenCascadeInstance): NodeDefinition[] {
             : 'This sketch closes no outline to make a solid from — revolve it as a New surface',
         );
       }
-      const swept = gathered(oc, parts);
+      const swept = compoundOf(oc, parts);
+      const freeParts = (): void => {
+        if (parts.length > 1) swept.delete?.();
+        for (const part of parts) part.delete?.();
+      };
 
       // A profile on both sides of its axis meets itself half a turn round,
       // and the kernel builds that without complaint as a body that is wrong.
@@ -195,7 +202,7 @@ export function createRevolveNodes(oc: OpenCascadeInstance): NodeDefinition[] {
       }
       const tolerance = 1e-6 * Math.max(1, most - least);
       if (least < -tolerance && most > tolerance) {
-        swept.delete?.();
+        freeParts();
         throw new Error(
           `The profile crosses the ${choice === 'Line in sketch' ? 'axis line' : choice}, so revolving it would ` +
             'pass through itself — keep it to one side of the axis',
@@ -212,13 +219,18 @@ export function createRevolveNodes(oc: OpenCascadeInstance): NodeDefinition[] {
           : new oc.BRepPrimAPI_MakeRevol_1(swept, ax1, (angle * Math.PI) / 180, false);
       const done = maker.IsDone();
       const solid = done ? maker.Shape() : null;
+      // A whole turn has no ends: what would be its caps is the profile itself.
+      const capped = Math.abs(angle) !== 360 && operation !== 'New surface';
+      const named = solid === null ? undefined : sweepNames(oc, maker, nodeId, profile, parts, solid, capped);
       maker.delete();
       ax1.delete();
-      swept.delete?.();
+      freeParts();
       if (solid === null) throw new Error('Revolve failed to build');
 
-      if (operation === 'New body' || operation === 'New surface') return { solid: geometry(solid) };
-      return { solid: geometry(combineWithTarget(oc, operation, solid, inputs.target ?? null)) };
+      if (operation === 'New body' || operation === 'New surface') {
+        return { solid: geometry(solid, undefined, undefined, { faceNames: named }) };
+      }
+      return { solid: combineWithTarget(oc, operation, solid, inputs.target ?? null, named) };
     },
   };
 

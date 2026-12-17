@@ -34,12 +34,29 @@ export interface GeometryRef {
    * be named after (`docs/naming.md`).
    */
   readonly sketchEdges?: readonly SketchEdge[];
+  /**
+   * Every face of the body, with the names it answers to (`docs/naming.md`).
+   * A face carries more than one name where faces were merged, and none where
+   * an operation before it does not name what it makes yet. Absent from a
+   * body made by such an operation.
+   */
+  readonly faceNames?: readonly FaceName[];
 }
 
 export interface SketchEdge {
   /** A kernel edge of the profile, owned by the profile's cache entry. */
   readonly edge: unknown;
-  readonly entity: number;
+  /** `sketch:entity`, the entity by its permanent id. */
+  readonly name: string;
+  /** Where the entity comes in its sketch: the lowest names a region. */
+  readonly order: number;
+}
+
+export interface FaceName {
+  /** A kernel face of the body, owned by the body's cache entry. */
+  readonly face: unknown;
+  /** Sorted, so the first is the face's name wherever one is shown. */
+  readonly names: readonly string[];
 }
 
 export type Value =
@@ -124,7 +141,19 @@ export interface NodeSchema {
 }
 
 export interface NodeDefinition extends NodeSchema {
-  evaluate(inputs: Record<PortId, Value>): Record<PortId, Value>;
+  evaluate(inputs: Record<PortId, Value>, context: EvaluationContext): Record<PortId, Value>;
+  /**
+   * Puts the names of the faces it makes in its output, and those names hold
+   * its node id (`docs/naming.md`). So it is cached under its own id: two
+   * nodes alike in every input would otherwise share one result, and the
+   * second would hand on faces named after the first.
+   */
+  readonly names?: boolean;
+}
+
+export interface EvaluationContext {
+  /** The node being evaluated: what the faces it makes are named after. */
+  readonly nodeId: NodeId;
 }
 
 /** An unwired input port carries a literal in `inputs`; a wired one ignores it. */

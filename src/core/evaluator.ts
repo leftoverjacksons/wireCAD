@@ -51,7 +51,8 @@ export class Evaluator {
       const echoed = schema.outputs.filter((port) => port.echoes !== undefined);
 
       const inputs: Record<PortId, Value> = {};
-      const hashParts: string[] = [node.type];
+      // A naming node's result holds its id, so it is kept under its id too.
+      const hashParts: string[] = [definition.names === true ? `${node.type}#${nodeId}` : node.type];
       let blocked = false;
 
       for (const port of schema.inputs) {
@@ -128,7 +129,7 @@ export class Evaluator {
       }
 
       try {
-        const outputs = definition.evaluate(inputs);
+        const outputs = definition.evaluate(inputs, { nodeId });
         for (const port of echoed) outputs[port.id] = inputs[port.echoes!] ?? null;
         this.cache.set(hash, { outputs, error: null });
         results.set(nodeId, { status: 'evaluated', hash, outputs });

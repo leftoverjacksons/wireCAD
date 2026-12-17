@@ -1,6 +1,7 @@
-import type { NodeDefinition, NodeSchema, Vec3 } from '../core/types.js';
+import type { GeometryRef, NodeDefinition, NodeSchema, Vec3 } from '../core/types.js';
 import type { OpenCascadeInstance, Shape } from '../geometry/kernel.js';
 import { geometry, kernelCall, shapeOf, tessellate } from '../geometry/kernel.js';
+import { carryNames, faceNamesOf } from '../geometry/naming.js';
 import { requireSolid } from '../geometry/forms.js';
 import { asNumber, asPositive } from './coerce.js';
 import { echoDimensions } from './echo.js';
@@ -440,10 +441,13 @@ export function createModifyNodes(oc: OpenCascadeInstance): NodeDefinition[] {
         return maker.Shape();
       });
 
+      // A translated face is the same face somewhere else, so it keeps its names.
+      const named = faceNamesOf(inputs.solid as GeometryRef);
+      const faceNames = named.length === 0 ? undefined : carryNames(oc, maker, named, moved);
       vector.delete?.();
       trsf.delete?.();
       maker.delete?.();
-      return { result: geometry(moved) };
+      return { result: geometry(moved, undefined, undefined, { faceNames }) };
     },
   };
 
