@@ -56,7 +56,7 @@ Both are wanted. The first is far commoner and needs none of this machinery.
 Translation is the one transform that leaves our topological naming alone:
 edges are matched by bounding-box fraction and faces by normal and rank, and a
 rigid translation preserves both. Rotation would not be so kind, and wants its
-own thinking. `solid.move` is translation only for that reason, and the node
+own thinking: naming by history instead of by geometry, in `naming.md`. `solid.move` is translation only for that reason, and the node
 copies the shape it is given rather than transforming it in place: handing the
 input's own handle back would give one shape two owners, and the second cache
 entry to be evicted would free it twice.
