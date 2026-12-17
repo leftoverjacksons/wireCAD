@@ -2,7 +2,7 @@ import { givenName } from '../core/bodies.js';
 import { bodyKey, bodyOf, type BodyKey } from '../core/body.js';
 import type { Graph } from '../core/graph.js';
 import { removeAndHeal } from '../core/rewire.js';
-import { listOfNode, listRefs, setListRefs } from '../core/lists.js';
+import { listOfNode, listRefs, setListRefs, type RefEntry } from '../core/lists.js';
 import { PIECE_TYPE, addPieces, defaultPieceName, piecesOf } from '../core/pieces.js';
 import type { NodeId, PortId, PortRef, Value, Vec3 } from '../core/types.js';
 import type { FeatureSpec, OperandSpec, PlaneChoice, TextSpec } from './features.js';
@@ -20,7 +20,7 @@ import {
   slotPort,
   specForNode,
 } from './features.js';
-import { EDGE_STRIDE } from '../nodes/edges.js';
+import { edgeRefCount } from '../nodes/edges.js';
 import type { ContactAnswer, ContactRequest } from '../worker/protocol.js';
 import type { Stipulated } from './extrude-default.js';
 import { defaultExtrude } from './extrude-default.js';
@@ -128,7 +128,7 @@ export class FeatureDialog {
     nodeId: NodeId;
     before: Map<string, number | string>;
     /** The face or edge lists it held, by the port they are on. */
-    lists: Map<PortId, number[]>;
+    lists: Map<PortId, RefEntry[]>;
     /** The body each of those lists was picked off, which picking stays on. */
     sources: Map<string, { nodeId: NodeId; port?: PortId }>;
   } | null = null;
@@ -381,7 +381,7 @@ export class FeatureDialog {
       before.set(text.id, value);
     }
 
-    const lists = new Map<PortId, number[]>();
+    const lists = new Map<PortId, RefEntry[]>();
     const list = listOfNode(this.graph, nodeId);
     if (list !== null) lists.set(list.port, listRefs(this.graph, nodeId, list.port));
     this.editing = { nodeId, before, lists, sources: new Map() };
@@ -414,10 +414,11 @@ export class FeatureDialog {
         // Read where the node reads them: its own inputs, or the Face
         // Selection wired in when the list is out.
         const list = listOfNode(this.graph, nodeId);
+        // Faces are not named yet; any name in the list is not theirs to read.
         const refs =
           list === null
             ? FACE_SELECTOR_PORTS.map((port) => Number(this.graph.inputValue(nodeId, port) ?? 0))
-            : listRefs(this.graph, nodeId, list.port);
+            : listRefs(this.graph, nodeId, list.port).map(Number);
         const faces: PickedFace[] = [];
         for (let i = 0; i + 3 < refs.length; i += 4) {
           faces.push({ normal: { x: refs[i]!, y: refs[i + 1]!, z: refs[i + 2]! }, rank: refs[i + 3]! });
@@ -497,7 +498,7 @@ export class FeatureDialog {
   }
 
   /** The faces or edges picked, as the numbers a node's list holds; null when there is no such operand. */
-  private pickedRefs(): number[] | null {
+  private pickedRefs(): RefEntry[] | null {
     const spec = this.spec;
     if (spec === null) return null;
     for (const operand of spec.operands) {
@@ -1209,7 +1210,7 @@ export class FeatureDialog {
     const body = this.describePort(wire.from.node, wire.from.port);
 
     if (operand.type === 'edges') {
-      const count = listRefs(this.graph, nodeId, 'edges').length / EDGE_STRIDE;
+      const count = edgeRefCount(listRefs(this.graph, nodeId, 'edges'));
       if (count === 0) return `every edge of ${body}`;
       return `${count} edge${count === 1 ? '' : 's'} of ${body}`;
     }

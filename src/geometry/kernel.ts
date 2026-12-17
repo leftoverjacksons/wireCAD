@@ -28,6 +28,8 @@ export interface FaceInfo {
   normal: Vec3;
   area: number;
   planar: boolean;
+  /** Where the face came from (`docs/naming.md`), on a body that is named: see `nameMesh`. */
+  names?: readonly string[];
   /** Triangles for one face are contiguous, so this doubles as a render group. */
   triangleStart: number;
   triangleCount: number;
@@ -59,6 +61,11 @@ export interface EdgeInfo {
    * hole is dimensioned to.
    */
   centre: Vec3;
+  /**
+   * The names of the faces either side, on a body that is named: what an edge
+   * is called (`{a|b}`) and found again by. A seam has one face on both sides.
+   */
+  sides?: readonly [readonly string[], readonly string[]];
   /** Segments for one edge are contiguous, so this doubles as a render group. */
   segmentStart: number;
   segmentCount: number;

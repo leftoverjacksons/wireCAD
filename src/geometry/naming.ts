@@ -1,5 +1,5 @@
 import type { FaceName, GeometryRef } from '../core/types.js';
-import type { OpenCascadeInstance, Shape } from './kernel.js';
+import type { OpenCascadeInstance, Shape, Tessellation } from './kernel.js';
 import { tessellate } from './kernel.js';
 
 /**
@@ -407,4 +407,36 @@ function faceThrough(oc: OpenCascadeInstance, shape: Shape, edge: Shape, named: 
   if (found.length === 1) return found[0]!;
   for (const face of found) face.delete?.();
   return null;
+}
+
+/**
+ * Puts the body's names on its mesh: each face's names, and the names either
+ * side of each edge. What lets the interface record a name for what was
+ * clicked, and an operation find it again, by the same rule. A body with no
+ * names leaves the mesh as it was, and references on it stay geometric.
+ */
+export function nameMesh(oc: OpenCascadeInstance, tessellation: Tessellation, named: readonly FaceName[]): void {
+  if (named.length === 0) return;
+  const { mesh, faceHandles, edgeHandles } = tessellation;
+  const byFace = new ShapeIndex(named.map(({ face }) => face as Shape));
+  faceHandles.forEach((handle, at) => {
+    const info = mesh.faces[at];
+    if (info !== undefined) mesh.faces[at] = { ...info, names: named[byFace.find(handle)]?.names ?? [] };
+  });
+
+  const byEdge = new ShapeIndex(edgeHandles);
+  const sides = edgeHandles.map(() => [] as (readonly string[])[]);
+  for (const { face, names } of named) {
+    for (const edge of uniqueOf(oc, face as Shape, oc.TopAbs_ShapeEnum.TopAbs_EDGE)) {
+      const at = byEdge.find(edge);
+      if (at >= 0) sides[at]!.push(names);
+      edge.delete?.();
+    }
+  }
+  sides.forEach((either, at) => {
+    const info = mesh.edges[at];
+    if (info === undefined || either.length === 0) return;
+    const pair: [readonly string[], readonly string[]] = [either[0]!, either[1] ?? either[0]!];
+    mesh.edges[at] = { ...info, sides: pair };
+  });
 }

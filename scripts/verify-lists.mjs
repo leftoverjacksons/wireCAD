@@ -114,7 +114,8 @@ const nodeState = (type) =>
       const value = (port) => graph.inputValue(node.id, port);
       const lit = [...(window.wirecad.viewport.chosenEdges ?? new Map())].map(([, s]) => s.size);
       return {
-        edges: Array.isArray(value('edges')) ? value('edges').length / 7 : null,
+        // An edge is seven numbers, after its name where it has one.
+        edges: Array.isArray(value('edges')) ? value('edges').filter((entry) => typeof entry === 'number').length / 7 : null,
         faces: [value('nx'), value('ny'), value('nz'), value('rank'), ...(value('faces') ?? [])].join(','),
         lit: lit.reduce((a, b) => a + b, 0),
         errors: window.__errors(),

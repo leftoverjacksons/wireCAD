@@ -165,9 +165,12 @@ only what the owner has confirmed.
 - **Topological naming.** Faces are found by normal and rank, edges by
   bounding-box fraction, direction and length. Translation preserves both, which
   is why Move is safe mid-chain; rotation would not be. Bodies now also carry
-  face names by origin (`docs/naming.md`, `src/geometry/naming.ts`), which
-  nothing reads yet. A node that names faces sets `names: true` and builds
-  its id into them; such a node is no longer shared with an identical one.
+  face names by origin (`docs/naming.md`, `src/geometry/naming.ts`). Fillet
+  and Chamfer find a named edge by name (`{a|b}`, then the numbers as a
+  hint); faces are still found by place. A stored edge list may hold
+  strings, so count edges with `edgeRefCount`, never `length / 7`. A node
+  that names faces sets `names: true` and builds its id into them; such a
+  node is no longer shared with an identical one.
 - **A frame is two passes.** Opaque solid bodies are drawn first, tone-mapped
   and darkened by ambient occlusion (`src/occlusion.ts`); everything else is
   drawn over them untoned, depth-tested against them. A new opaque thing that

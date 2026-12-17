@@ -94,8 +94,10 @@ wireCAD's Structure panel.
   spacing is then one number the owner can change. A circular pattern turns
   its copies, so re-read `faces` / `edges` for features added after it on
   the same body.
-- **Modifying.** `solid.fillet` / `solid.chamfer` take `edges`: a flat list
-  of the seven numbers `edges` prints as each edge's `ref`, concatenated.
+- **Modifying.** `solid.fillet` / `solid.chamfer` take `edges`: each edge's
+  `ref` as `edges` prints it, concatenated. On a named body a `ref` starts
+  with the edge's name, and the edge is then found by that name, wherever
+  upstream changes move it.
   `solid.shell` takes `thickness` and the face to open as `nx ny nz rank`
   (the face's `byDirection` from `faces`). `solid.move`, `solid.mirror`,
   `solid.split` as their types say.
@@ -158,7 +160,8 @@ that geometry.
 it came from, such as `side(body,rect:top)` for the face an extrude swept
 from a rectangle's top edge, and `{a|b}` for the edge between faces a and b
 (`docs/naming.md`). They stay put when dimensions change, so they say which
-face a reference was meant for; no feature takes them as a reference yet.
+face a reference was meant for. Fillet and Chamfer find their edges by name
+(the `ref` carries it); faces are still found by place.
 Bodies from operations that do not name yet print empty names.
 
 ## Checking
