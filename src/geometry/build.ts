@@ -64,6 +64,12 @@ export interface Segment {
    * edge is the curve the sketch drew rather than one fitted through it.
    */
   poles?: Vec3[];
+  /**
+   * Whatever the caller wants to know this segment's edge by. Not read here:
+   * it rides along through reordering, so the edge can be traced back to what
+   * it was drawn from.
+   */
+  source?: number;
 }
 
 /**
@@ -127,6 +133,32 @@ function bezierChainEdge(oc: OpenCascadeInstance, poles: readonly Vec3[]): Shape
  * began.
  */
 export function wireFromSegments(oc: OpenCascadeInstance, segments: readonly Segment[]): Shape {
+  return buildWire(oc, segments, null);
+}
+
+/**
+ * A wire as `wireFromSegments` builds it, and the edge each segment became,
+ * in the same order: null for a segment too short to make one. The caller owns
+ * the edges.
+ *
+ * Asked of the wire builder rather than kept from before: joining an edge to
+ * the last one can replace it with a copy that shares the vertex, and only the
+ * edge in the wire is the one later features will be asked about.
+ */
+export function wireWithEdges(
+  oc: OpenCascadeInstance,
+  segments: readonly Segment[],
+): { wire: Shape; edges: Array<Shape | null> } {
+  const edges: Array<Shape | null> = [];
+  const wire = buildWire(oc, segments, edges);
+  return { wire, edges };
+}
+
+function buildWire(
+  oc: OpenCascadeInstance,
+  segments: readonly Segment[],
+  made: Array<Shape | null> | null,
+): Shape {
   if (segments.length === 0) throw new Error('A wire needs at least one edge');
   const wireMaker = new oc.BRepBuilderAPI_MakeWire_1();
   const point = (p: Vec3) => new oc.gp_Pnt_3(p.x, p.y, p.z);
@@ -135,9 +167,13 @@ export function wireFromSegments(oc: OpenCascadeInstance, segments: readonly Seg
     const { from, to, through, poles } = segment;
     if (poles !== undefined) {
       wireMaker.Add_1(bezierChainEdge(oc, poles));
+      made?.push(wireMaker.Edge());
       continue;
     }
-    if (from.x === to.x && from.y === to.y && from.z === to.z) continue;
+    if (from.x === to.x && from.y === to.y && from.z === to.z) {
+      made?.push(null);
+      continue;
+    }
     const p1 = point(from);
     const p2 = point(to);
     let edge: Shape;
@@ -164,6 +200,7 @@ export function wireFromSegments(oc: OpenCascadeInstance, segments: readonly Seg
       pm.delete();
     }
     wireMaker.Add_1(edge);
+    made?.push(wireMaker.Edge());
     p1.delete();
     p2.delete();
   }

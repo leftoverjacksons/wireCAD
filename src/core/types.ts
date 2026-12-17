@@ -28,6 +28,18 @@ export interface GeometryRef {
    * those faces, not the whole body it handed on.
    */
   readonly newFaces?: readonly unknown[];
+  /**
+   * On a sketch's profile: which entity each edge was built from, by the
+   * entity's permanent id (`Sketch.ids`). What a face swept from the edge will
+   * be named after (`docs/naming.md`).
+   */
+  readonly sketchEdges?: readonly SketchEdge[];
+}
+
+export interface SketchEdge {
+  /** A kernel edge of the profile, owned by the profile's cache entry. */
+  readonly edge: unknown;
+  readonly entity: number;
 }
 
 export type Value =

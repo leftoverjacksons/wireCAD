@@ -604,6 +604,8 @@ export class SketchSession {
       node.inputs.entities ?? [],
       node.inputs.constraints ?? [],
       node.inputs.refs ?? [],
+      node.inputs.ids ?? [],
+      node.inputs.nextId ?? 0,
     );
 
     const dimensions = new Map<string, number>();
@@ -906,6 +908,8 @@ export class SketchSession {
     this.graph.setInput(nodeId, 'entities', encoded.entities as Value[]);
     this.graph.setInput(nodeId, 'constraints', encoded.constraints as Value[]);
     this.graph.setInput(nodeId, 'refs', encoded.refs as Value[]);
+    this.graph.setInput(nodeId, 'ids', encoded.ids);
+    this.graph.setInput(nodeId, 'nextId', encoded.nextId);
     this.graph.setInput(nodeId, 'dims', dims as Value[]);
     this.graph.setInput(nodeId, 'places', encodePlaces(this.places) as Value[]);
     for (const [name, value] of draft.dimensions) {
